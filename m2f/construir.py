@@ -80,12 +80,27 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     except json.JSONDecodeError as e:
         raise ProyectoInvalido(f"proyecto.json no es un JSON válido (línea {e.lineno}, columna {e.colno}: {e.msg}). "
                                f"Si lo editaste a mano, revisa comas y comillas; hay una copia en proyecto.json.bak si volviste a extraer.")
+    from . import cronicas
+    if cronicas.objetivo(pr, para) == "ambos":
+        # un módulo para cada reglamento y un .zip que los reúne
+        hechos = []
+        for j in ("aventuras", "cronicas"):
+            progreso(f"— Módulo para {cronicas.nombre_juego(j)} —")
+            hechos.append(construir(carpeta_proyecto, salida, compilar_packs, zip_final, autor, progreso, instalar, para=j))
+        zips = [z for _, z in hechos if z]
+        conjunto = None
+        if len(zips) == 2:
+            import zipfile
+            conjunto = os.path.join(os.path.dirname(zips[0]), re.sub(r"-(cronicas|aventuras)$", "", os.path.basename(hechos[0][0])) + "-ambos.zip")
+            with zipfile.ZipFile(conjunto, "w", zipfile.ZIP_STORED) as z:
+                for x in zips:
+                    z.write(x, os.path.basename(x))
+        return [d for d, _ in hechos], conjunto
     validacion = validar(pr, carpeta_proyecto)
     for aviso in validacion:
         progreso(f"  ⚠ {aviso}")
     from .sistema import cargar_referencia
     ref = cargar_referencia()
-    from . import cronicas
     juego = cronicas.objetivo(pr, para)
     if juego != (pr.get("juego") or "aventuras") or juego == "cronicas":
         progreso(f"  construyendo para {cronicas.nombre_juego(juego)}")
@@ -223,14 +238,19 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                     if zona_actual:
                         encuentros.setdefault(zona_actual, []).append(b["actor"])
                     texto = b["texto"]
-                    if M.juego == "cronicas" and pr.get("juego_origen", "aventuras") != "cronicas":
-                        ori = a.get("a") or {}
-                        if ori.get("_cronicas") == "bestiario" and a.get("doc"):
-                            sy = a["doc"]["system"]
-                            texto = cronicas.texto_ficha(texto, {"ts_cat": sy.get("saveCat") or "F", "dg": (sy.get("hd") or {}).get("count") or 1},
-                                                         sy["ac"]["value"], "valores del bestiario de Crónicas en la ficha")
-                        else:
-                            texto = cronicas.texto_ficha(texto, ori.get("datos"))
+                    ori = a.get("a") or {}
+                    if pr.get("juego_origen", "aventuras") != M.juego:
+                        sy = a["doc"]["system"] if a.get("doc") else None
+                        if M.juego == "cronicas":
+                            if ori.get("_conversion") == "bestiario" and sy:
+                                texto = cronicas.texto_ficha(texto, {"ts_cat": sy.get("saveCat") or "F", "dg": (sy.get("hd") or {}).get("count") or 1},
+                                                             sy["ac"]["value"], "valores del bestiario de Crónicas en la ficha")
+                            elif ori.get("datos"):
+                                texto = cronicas.texto_ficha(texto, cronicas.efectivos(ori, "cronicas"))
+                        elif ori.get("datos"):
+                            texto = cronicas.texto_ficha_aventuras(texto, cronicas.efectivos(ori, "aventuras"))
+                            if ori.get("_conversion") == "bestiario":
+                                texto += " [valores del bestiario de Aventuras en la ficha]"
                     partes.append(f"<section class=\"marca-ficha\"><p><strong>@UUID[{a['uuid']}]{{{esc(a['name'])}}}</strong></p><p><em>{esc(texto)}</em></p></section>")
                 else:
                     partes.append(f"<p><em>{esc(b['texto'])}</em></p>")
@@ -294,8 +314,9 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     colocados, sin_pin = _pines_y_encuentros(M, pr, escenas, principal, zonas_pag, encuentros, actores)
     # Para el narrador: lo que hay que revisar a mano
     pag_narr = _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados, sin_pin, validacion)
-    if M.juego == "cronicas" and pr.get("juego_origen", "aventuras") != "cronicas":
-        pag_narr.insert(0, {"nombre": "Conversión a Crónicas", "html": cronicas.pagina_notas([v["a"] for v in actores.values()], pr["juego_origen"])})
+    if pr.get("juego_origen", "aventuras") != M.juego:
+        pag_narr.insert(0, {"nombre": "Conversión a Crónicas" if M.juego == "cronicas" else "Conversión a Aventuras",
+                            "html": cronicas.pagina_notas([v["a"] for v in actores.values()], pr["juego_origen"], M.juego)})
     M.diario("Para el narrador", pag_narr, orden=500)
     # Diario de ilustraciones y mapas (para enseñar a los jugadores)
     pi = [{"nombre": im["nombre"] if im["nombre"] else f"Imagen {k + 1}", "tipo": "image", "src": f"{ruta_assets}/{im['archivo']}", "leyenda": f"Pág. {im['pag']}"}

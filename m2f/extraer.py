@@ -165,12 +165,14 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     with reg.etapa("fichas"):
         conocidos = {}
         for e in ref.get("indice", []):
-            if e["type"] == "npc" and e["juego"] == "aventuras":
+            if e["type"] == "npc" and e["juego"] in ("aventuras", juego):
                 n = re.sub(r"\s*\(.*?\)", "", e["name"]).split(",")[0].strip()
                 if 3 < len(n) < 30:
                     conocidos.setdefault(norm(n), n)
         vistos = {}
         for d, idx in fichas.extraer(pars, lambda i: _limpia_titulo(seccion_de[i]), conocidos):
+            if juego == "cronicas":
+                _ca_cronicas(d)
             try:
                 notas = _notas_actor(d, pars, titulo, ref, juego)
                 equipo = []
@@ -323,6 +325,13 @@ def _revisar_ficha(d):
     if re.search(r"[<>{}|\\]|\d{3,}", n) or len(n) < 3:
         out.append(f"«{n}» (pág. {d['pag']}): el nombre parece mal leído")
     return out
+
+
+def _ca_cronicas(d):
+    """En las fichas de Crónicas la CA es ascendente aunque sea menor que 11 («CA 10»): la descendente se calcula (19 − CA)."""
+    m = re.search(r"(?:\bCA|Clase de armadura)\s*:?\s*(-?\d+)(\s*[\[(]\s*-?\d+)?", d.get("ficha") or "", re.I)
+    if m and not m.group(2):
+        d["ca_asc"] = int(m.group(1)); d["ca"] = 19 - d["ca_asc"]
 
 
 def _limpia_titulo(t):

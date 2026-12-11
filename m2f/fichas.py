@@ -136,6 +136,10 @@ def _dg(v, pg_txt):
 def _ts(v, nivel_def):
     """→ (clase, nivel, categoría F/M, texto)"""
     t = (v or "").strip()
+    mc = re.match(r"(?i)^\s*(f[ií]sicas?|mentales?|F|M)\b\.?\s*(?:\+?\s*(\d{1,2}))?", t)
+    if mc:                                   # Crónicas: «Físicas +2», «Mentales», «F»
+        cat = "F" if mc.group(1)[0] in "fF" else "M"
+        return ("Guerrero" if cat == "F" else "Mago"), int(mc.group(2)) if mc.group(2) else nivel_def, cat, t
     m = re.search(r"(?:como\s+(?:un|una)?\s*)?([A-Za-zÁÉÍÓÚáéíóúñ]+)\.?\s*(?:(?:de\s+)?nivel\s*)?(\d{1,2})", t, re.I)
     if not m:
         return "Guerrero", nivel_def, "F", t

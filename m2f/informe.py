@@ -7,8 +7,8 @@ PLANTILLA = r"""<!doctype html><html lang="es"><meta charset="utf-8"><meta name=
 :root{--r:#8a2a22;--f:#faf8f5;--b:#e2dcd3}
 body{font:14px/1.45 system-ui,sans-serif;margin:0;color:#222;background:var(--f)}
 header{position:sticky;top:0;background:var(--r);color:#fff;padding:8px 16px;display:flex;gap:12px;align-items:center;z-index:5;flex-wrap:wrap}
-header h1{font-size:17px;margin:0;flex:1;min-width:200px}header button{background:#fff;color:var(--r);border:0;border-radius:4px;padding:7px 12px;font-weight:600;cursor:pointer}
-header button.sec{background:#ffffff22;color:#fff}header input{padding:4px 6px;border-radius:3px;border:0;min-width:200px}
+header h1{font-size:16px;margin:0;flex:1;min-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header button{background:#fff;color:var(--r);border:0;border-radius:4px;padding:7px 12px;font-weight:600;cursor:pointer}
+header button.sec{background:#ffffff22;color:#fff}header input{padding:4px 6px;border-radius:3px;border:0;min-width:140px;width:180px}
 nav{display:flex;gap:4px;padding:8px 16px 0;max-width:1250px;margin:0 auto;flex-wrap:wrap}nav button{border:1px solid var(--b);border-bottom:0;background:#eee;padding:6px 12px;border-radius:6px 6px 0 0;cursor:pointer}
 nav button.on{background:#fff;font-weight:600;color:var(--r)}
 main{max-width:1250px;margin:0 auto;padding:0 16px 80px}.tab{display:none;background:#fff;border:1px solid var(--b);padding:12px}.tab.on{display:block}
@@ -24,6 +24,14 @@ details summary{cursor:pointer}#zoom{position:fixed;inset:0;background:#000c;dis
 .campos label input,.campos label select{width:100%}.ataque{display:flex;gap:6px;margin:3px 0}.ataque input:first-child{flex:1}
 button.p{border:1px solid #ccc;background:#f6f6f6;border-radius:3px;cursor:pointer;padding:1px 7px}.retr{width:46px;height:46px;object-fit:cover;border-radius:50%;background:#eee;vertical-align:middle}
 .bloques{font-size:12px;color:#555;max-height:260px;overflow:auto;border:1px solid var(--b);padding:4px;margin-top:4px}.bloques div{padding:1px 0}
+details.actor{border-bottom:1px solid var(--b);padding:6px 0}.dos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0}
+@media (max-width:900px){.dos{grid-template-columns:1fr}.dia{grid-template-columns:1fr}}
+fieldset.sis{border:1px solid var(--b);border-radius:6px;padding:4px 10px 8px;margin:0}fieldset.sis legend{font-weight:600;font-size:13px;padding:0 4px}
+.sis-aventuras{background:#fbf8f2}.sis-aventuras legend{color:#8a2a22}.sis-cronicas{background:#f3f6fb}.sis-cronicas legend{color:#1f4e8c}
+.sis .campos{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}.sis input::placeholder{color:#aaa}.best{font-size:12px;display:block;margin:4px 0}
+.tag.av{background:#f6e7e4;color:#7a2a22}.tag.cr{background:#e1eaf7;color:#1f4e8c}.sub{grid-column:1/-1;font-size:12px;color:#555}.campos label.chk{flex-direction:row;align-items:center;justify-content:flex-start}
+.barra{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;position:sticky;top:52px;background:#fff;z-index:2;padding:4px 0}.barra .fbus{max-width:260px}
+#bguardar.sucio::after{content:" •";color:#e67e22}
 .modal{position:fixed;inset:0;background:#000b;display:none;z-index:8;align-items:stretch;justify-content:center;padding:2vh 2vw}.modal.on{display:flex}
 .caja{background:#fff;border-radius:8px;display:flex;flex-direction:column;width:100%;max-width:1500px;overflow:hidden}.caja>h3{margin:0;padding:8px 12px;background:var(--r);color:#fff;font-size:15px;display:flex;gap:8px;align-items:center}
 .caja>h3 span{flex:1}.caja>h3 button{background:#fff;color:var(--r);border:0;border-radius:4px;padding:4px 10px;font-weight:600;cursor:pointer}
@@ -56,7 +64,7 @@ button.p{border:1px solid #ccc;background:#f6f6f6;border-radius:3px;cursor:point
 </style>
 <header><h1>Revisión: <span id="t"></span></h1>
 <label>Título <input id="titulo"></label><label>Id. <input id="idmod"></label>
-<label>Módulo para <select id="para"><option value="aventuras">Aventuras en la Marca del Este</option><option value="cronicas">Crónicas de la Marca</option></select></label>
+<label>Módulo para <select id="para"><option value="aventuras">Aventuras</option><option value="cronicas">Crónicas</option><option value="ambos">Los dos reglamentos</option></select></label>
 <button onclick="guardar()" id="bguardar">💾 Guardar proyecto.json</button><button class="sec" id="bconstruir" style="display:none" onclick="construir()">⚙ Construir módulo</button></header>
 <nav id="nav"></nav><main id="cont"></main><div id="zoom" onclick="this.style.display='none'"><img></div><div id="estado"></div>
 <div class="modal" id="mmapa"><div class="caja"><h3><span id="mm-t"></span><button id="mm-zm">−</button><button id="mm-zp">+</button><button id="mm-ok">Hecho</button></h3>
@@ -121,39 +129,104 @@ function miniRetrato(a) {
   if (r && r.lado && r.w) { const k = 46 / r.lado; return `<span class="mret" style="background-image:url('assets/${e(a.retrato)}');background-size:${r.w * k}px ${r.h * k}px;background-position:${-r.x * k}px ${-r.y * k}px"></span>`; }
   return `<img class="retr" src="assets/${e(a.retrato_cambiado ? a.retrato : (a.token || a.retrato))}">`;
 }
+// ----- valores de cada reglamento (lo mismo que cronicas.efectivos en Python)
+const ORIGEN = P.juego || 'aventuras';
+const NJ = {aventuras: 'Aventuras en la Marca del Este', cronicas: 'Crónicas de la Marca'};
+const FISICAS = ['Guerrero', 'Ladrón', 'Enano', 'Halfling', 'Explorador', 'Paladín', 'Asesino', 'Bárbaro', 'Místico'];
+const AL_CRON = ['Legal bueno (LB)', 'Neutral bueno (NB)', 'Caótico bueno (CB)', 'Legal neutral (LN)', 'Neutral (N)', 'Caótico neutral (CN)', 'Legal maligno (LM)', 'Neutral maligno (NM)', 'Caótico maligno (CM)', 'Cualquiera'];
+const aventurero = (d) => !!((d.caracteristicas && Object.keys(d.caracteristicas).length) || (d.salvaciones && Object.values(d.salvaciones).some(v => v)));
+const catDe = (d) => d.ts_clase === 'Elfo' && aventurero(d) ? (d.conjuros ? 'M' : 'F') : FISICAS.includes(d.ts_clase) ? 'F' : d.ts_clase ? 'M' : (d.ts_cat || 'F');
+const usaBest = (a, j) => j !== ORIGEN && a._bestiario && a._bestiario[j] && !aventurero(a.datos) && !/\(variante\)/.test(a.datos.nombre) && ((a.sistemas || {})[j] || {}).bestiario !== false;
+function defecto(a, j) {
+  const d = a.datos, dg = Math.max(1, d.dg || 1), asc = d.ca_asc ?? (19 - d.ca);
+  let v;
+  if (j === ORIGEN) v = j === 'aventuras' ? {ca: d.ca, ca_asc: asc, ba: d.ba || 0, ts_clase: d.ts_clase || 'Guerrero', ts_nivel: d.ts_nivel || 1, mov_texto: d.mov_texto || (d.mov ? d.mov + ' m' : ''), alineamiento: d.alineamiento}
+    : {ca: asc, ba: d.ba || dg, ts_cat: d.ts_cat || 'F', mov_texto: d.mov_texto || (d.mov ? d.mov + ' metros' : ''), alineamiento: d.alineamiento, tamano: d.tamano, inteligencia: d.inteligencia, tipo: ''};
+  else if (j === 'cronicas') v = {ca: asc, ba: dg, ts_cat: catDe(d), mov_texto: d.mov ? d.mov + ' metros' : d.mov_texto, alineamiento: d.alineamiento, tamano: d.tamano, inteligencia: d.inteligencia, tipo: ''};
+  else v = {ca: 19 - asc, ca_asc: asc, ba: 0, ts_clase: d.ts_cat === 'M' ? 'Mago' : 'Guerrero', ts_nivel: dg, mov_texto: d.mov ? d.mov + ' m' : d.mov_texto, alineamiento: d.alineamiento};
+  if (usaBest(a, j)) { const b = a._bestiario[j]; const m = String(b.ca).match(/(-?\d+)(?:\s*\[(-?\d+)\])?/);
+    Object.assign(v, j === 'cronicas' ? {ca: +m[1], ts_cat: /mental/i.test(b.salvacion) ? 'M' : 'F'} : {ca: +m[1], ca_asc: m[2] ? +m[2] : 19 - m[1], ts_clase: '', ts_nivel: ''},
+      {ba: b.ba, mov_texto: b.mov, alineamiento: b.al}); }
+  return v;
+}
+const efectivo = (a, j, k) => { const o = ((a.sistemas || {})[j] || {})[k]; return o !== undefined && o !== '' && o !== null ? o : defecto(a, j)[k]; };
+function panelSistema(a, j) {
+  const fuente = j === ORIGEN ? 'texto del PDF' : 'convertido', b = (a._bestiario || {})[j], ov = ((a.sistemas ??= {})[j] ??= {});
+  const best = j !== ORIGEN && b ? `<label class="best"><span><input type="checkbox" class="ubest" ${ov.bestiario !== false ? 'checked' : ''}> usar los valores del bestiario: <b>${e(b.nombre)}</b>
+    <small>(CA ${e(b.ca)} · DG ${e(b.dg)} · PG ${e(b.pg)} · ${e(b.salvacion)} · ${e(b.mov)})</small></span></label>` : (j !== ORIGEN ? '<p class="ficha">No está en el bestiario: se convierte con el apéndice.</p>' : (b ? `<p class="ficha">También está en el bestiario de ${NJ[j]}: ${e(b.nombre)}.</p>` : ''));
+  const campos = j === 'aventuras'
+    ? `<label>CA (descendente)<input type="number" data-o="ca"></label><label>CA ascendente<input type="number" data-o="ca_asc"></label><label>BA<input type="number" data-o="ba"></label>
+       <label>Salva como<select data-o="ts_clase"><option value="">(por defecto)</option>${CLASES.map(c => `<option>${c}</option>`).join('')}</select></label><label>Nivel de salvación<input type="number" data-o="ts_nivel"></label>
+       <label>Movimiento (texto)<input type="text" data-o="mov_texto"></label><label>Alineamiento<input type="text" data-o="alineamiento" list="al-av"></label>
+       ${SK.map(([k, n]) => `<label>TS ${n}<input type="number" data-o="salvaciones.${k}" placeholder="clase"></label>`).join('')}`
+    : `<label>CA (ascendente)<input type="number" data-o="ca"></label><label>BA<input type="number" data-o="ba"></label>
+       <label>Salvación<select data-o="ts_cat"><option value="">(por defecto)</option><option value="F">Físicas</option><option value="M">Mentales</option></select></label>
+       <label>Movimiento (texto)<input type="text" data-o="mov_texto"></label><label>Alineamiento<select data-o="alineamiento"><option value="">(por defecto)</option>${AL_CRON.map(x => `<option>${x}</option>`).join('')}</select></label>
+       <label>Tamaño<input type="text" data-o="tamano"></label><label>Inteligencia<input type="text" data-o="inteligencia"></label><label>Tipo<input type="text" data-o="tipo" placeholder="humanoide, muerto viviente…"></label>`;
+  const p = $(`<fieldset class="sis sis-${j}"><legend>${NJ[j]} <small>(${fuente})</small></legend>${best}<div class="campos">${campos}</div>
+    <small class="ficha">Vacío = valor por defecto (en gris). Lo que escribas aquí solo cambia el módulo de ${NJ[j]}.</small></fieldset>`);
+  const ph = () => { const dv = defecto(a, j); p.querySelectorAll('[data-o]').forEach(el => { const k = el.dataset.o; if (k.startsWith('salvaciones.')) return;
+    const v = dv[k]; if (el.tagName === 'SELECT') el.options[0].textContent = `(por defecto: ${k === 'ts_cat' ? (v === 'M' ? 'Mentales' : 'Físicas') : (v || '—')})`; else el.placeholder = v ?? ''; }); };
+  p.querySelectorAll('[data-o]').forEach(el => { const ruta = el.dataset.o.split('.'); const obj = () => ruta.length > 1 ? (ov[ruta[0]] ??= {}) : ov, k = ruta[ruta.length - 1];
+    const v = obj()[k]; if (v !== undefined && v !== null) el.value = v;
+    el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', () => { const o = obj(); if (el.value === '') delete o[k]; else o[k] = el.type === 'number' ? Number(el.value) : el.value; sucio(); }); });
+  const ub = p.querySelector('.ubest'); if (ub) ub.onchange = () => { if (ub.checked) delete ov.bestiario; else ov.bestiario = false; ph(); sucio(); };
+  p._ph = ph; ph(); return p;
+}
+function resumenActor(a) {
+  const d = a.datos, t = [];
+  ['aventuras', 'cronicas'].forEach(j => { const b = (a._bestiario || {})[j];
+    t.push(`<span class="tag ${j === 'cronicas' ? 'cr' : 'av'}" title="${NJ[j]}">${j === 'cronicas' ? 'CR' : 'AEM'} CA ${e(efectivo(a, j, 'ca'))}${j === 'aventuras' ? ' [' + e(efectivo(a, j, 'ca_asc')) + ']' : ''} · ${j === 'cronicas' ? (efectivo(a, j, 'ts_cat') === 'M' ? 'Mentales' : 'Físicas') : 'TS ' + e(efectivo(a, j, 'ts_clase') || '') + ' ' + e(efectivo(a, j, 'ts_nivel') ?? '')}${usaBest(a, j) ? ' · 📖 ' + e(b.nombre) : ''}</span>`); });
+  return `<b>${e(d.nombre)}</b> ${d.numero ? '(' + e(d.numero) + ')' : ''} <span class="tag">${e(a.carpeta)}</span> ${a.en_sistema ? `<span class="tag s">en el sistema: ${e(a.en_sistema.name)}</span>` : '<span class="tag n">nueva</span>'}
+    ${t.join(' ')} <small>DG ${d.dg} · PG ${d.pg} · PX ${d.px}${d.px_estimado ? '*' : ''} · pág. ${d.pag ?? ''}</small>`;
+}
+ta.appendChild($(`<datalist id="al-av"><option>Legal</option><option>Neutral</option><option>Caótico</option></datalist>`));
+const barra = $(`<div class="barra"><input type="text" placeholder="🔍 buscar por nombre…" class="fbus"><select class="ffil"><option value="">todas</option><option value="nueva">nuevas frente al sistema</option>
+  <option value="sistema">en el sistema</option><option value="bcr">en el bestiario de Crónicas</option><option value="pnj">PNJ</option><option value="cri">criaturas</option><option value="exc">excluidas</option><option value="sinret">sin retrato</option></select>
+  <button class="p" data-a="abre">▾ abrir todas</button><button class="p" data-a="cierra">▸ cerrar todas</button><span class="fcuenta ficha"></span></div>`);
+ta.appendChild(barra);
+const filtrarActores = () => { const q = barra.querySelector('.fbus').value.trim().toLowerCase(), f = barra.querySelector('.ffil').value; let n = 0;
+  ta.querySelectorAll('details.actor').forEach(el => { const a = P.actores[+el.dataset.i];
+    const ok = (!q || a.datos.nombre.toLowerCase().includes(q)) && (!f || (f === 'nueva' && !a.en_sistema) || (f === 'sistema' && a.en_sistema) || (f === 'bcr' && (a._bestiario || {}).cronicas)
+      || (f === 'pnj' && a.carpeta === 'PNJ') || (f === 'cri' && a.carpeta !== 'PNJ') || (f === 'exc' && a.incluir === false) || (f === 'sinret' && !a.retrato));
+    el.style.display = ok ? '' : 'none'; n += ok; });
+  barra.querySelector('.fcuenta').textContent = `${n} de ${P.actores.length}`; };
+barra.querySelector('.fbus').oninput = filtrarActores; barra.querySelector('.ffil').onchange = filtrarActores;
+barra.querySelector('[data-a=abre]').onclick = () => ta.querySelectorAll('details.actor').forEach(x => { if (x.style.display !== 'none') x.open = true; });
+barra.querySelector('[data-a=cierra]').onclick = () => ta.querySelectorAll('details.actor').forEach(x => x.open = false);
 P.actores.forEach((a, i) => {
-  const d = a.datos; d.salvaciones ??= {};
-  const f = $(`<details style="border-bottom:1px solid var(--b);padding:6px 0"><summary>
-    <input type="checkbox" class="inc" onclick="event.stopPropagation()"> <span class="mr">${miniRetrato(a)}</span>
-    <b>${e(d.nombre)}</b> ${d.numero ? '(' + e(d.numero) + ')' : ''} <span class="tag">${e(a.carpeta)}</span> ${a.en_sistema ? `<span class="tag s">en el sistema: ${e(a.en_sistema.name)}</span>` : '<span class="tag n">nueva</span>'}
-    <small>CA ${d.ca} · DG ${d.dg} · PG ${d.pg} · PX ${d.px}${d.px_estimado ? '*' : ''} · pág. ${d.pag ?? ''}</small></summary>
-    <div class="campos">
+  const d = a.datos;
+  const f = $(`<details class="actor" data-i="${i}"><summary>
+    <input type="checkbox" class="inc" onclick="event.stopPropagation()"> <span class="mr">${miniRetrato(a)}</span> <span class="res"></span></summary>
+    <div class="campos"><b class="sub">Común a los dos reglamentos</b>
       <label>Nombre<input type="text" data-k="datos.nombre"></label><label>Carpeta<select data-k="carpeta"><option>PNJ</option><option>Criaturas</option></select></label>
-      <label>Número<input type="text" data-k="datos.numero"></label><label>CA<input type="number" data-k="datos.ca"></label><label>CA ascendente<input type="number" data-k="datos.ca_asc"></label>
+      <label>Número<input type="text" data-k="datos.numero"></label>
       <label>DG<input type="number" data-k="datos.dg"></label><label>Caras del DG<input type="number" data-k="datos.caras"></label><label>Bonif. DG<input type="number" data-k="datos.dg_bonus"></label>
-      <label>PG<input type="number" data-k="datos.pg"></label><label>BA<input type="number" data-k="datos.ba"></label><label>Movimiento<input type="number" data-k="datos.mov"></label>
-      <label>Mov. (texto)<input type="text" data-k="datos.mov_texto"></label><label>Salva como<select data-k="datos.ts_clase">${CLASES.map(c => `<option>${c}</option>`).join('')}</select></label>
-      <label>Nivel de salvación<input type="number" data-k="datos.ts_nivel"></label><label>Física/Mental<select data-k="datos.ts_cat"><option value="F">Física</option><option value="M">Mental</option></select></label>
-      <label>Moral<input type="number" data-k="datos.moral"></label><label>PX<input type="number" data-k="datos.px"></label><label>Alineamiento<input type="text" data-k="datos.alineamiento"></label>
-      <label>Tesoro<input type="text" data-k="datos.tesoro"></label><label>Inteligencia<input type="text" data-k="datos.inteligencia"></label><label>Tamaño<input type="text" data-k="datos.tamano"></label>
+      <label>PG<input type="number" data-k="datos.pg"></label><label>Movimiento (m)<input type="number" data-k="datos.mov"></label>
+      <label>Moral<input type="number" data-k="datos.moral"></label><label>PX<input type="number" data-k="datos.px"></label><label>Tesoro<input type="text" data-k="datos.tesoro"></label>
     </div>
-    <div class="campos"><b style="grid-column:1/-1;font-size:12px">Salvaciones (vacío = las de la clase y nivel)</b>${SK.map(([k, n]) => `<label>${n}<input type="number" data-k="datos.salvaciones.${k}"></label>`).join('')}</div>
-    <b style="font-size:12px">Ataques</b><div class="ataques"></div><button class="p" data-a="add">+ ataque</button>
+    <div class="dos"></div>
+    <b style="font-size:12px">Ataques</b> <small class="ficha">(con el bestiario del otro reglamento se usan los suyos)</small><div class="ataques"></div><button class="p" data-a="add">+ ataque</button>
     <div style="margin-top:6px"><b style="font-size:12px">Conjuros</b> <span class="conj"></span></div>
     <label style="font-size:12px">Especial<textarea rows="2" data-k="datos.especial"></textarea></label>
     <div class="campos"><label>Retrato / token<button class="p retsel" type="button">🖼 Elegir retrato y recorte del token…</button></label>
-    ${a.en_sistema ? `<label><span><input type="checkbox" data-k="usar_sistema"> usar la ficha del sistema («${e(a.en_sistema.name)}») en vez de crear una</span></label>` : ''}</div>
-    <div class="ficha">${e(d.ficha)}</div></details>`);
-  enlazar(f, a); incluir(a, f);
+    ${a.en_sistema ? `<label class="chk" style="grid-column:span 3"><span><input type="checkbox" data-k="usar_sistema"> en el módulo de ${NJ[ORIGEN]}, enlazar la ficha del sistema («${e(a.en_sistema.name)}») en vez de crear una</span></label>` : ''}</div>
+    <div class="ficha">Texto del PDF: ${e(d.ficha)}</div></details>`);
+  const res = f.querySelector('.res'), pinta = () => { res.innerHTML = resumenActor(a); };
+  // los paneles se crean al abrir la ficha (hay módulos con muchas)
+  f.addEventListener('toggle', () => { if (f.open && !f._paneles) { f._paneles = ['aventuras', 'cronicas'].map(j => panelSistema(a, j)); f.querySelector('.dos').append(...f._paneles); } });
+  f.addEventListener('input', () => { pinta(); (f._paneles || []).forEach(p => p._ph()); }); f.addEventListener('change', () => { pinta(); (f._paneles || []).forEach(p => p._ph()); });
+  enlazar(f, a); incluir(a, f); pinta();
   const atq = f.querySelector('.ataques');
   const pintar = () => { atq.innerHTML = ''; d.ataques.forEach((x, j) => { const fila = $(`<div class="ataque"><input type="text" value="${e(x[0])}"><input type="text" value="${e(x[1])}" style="width:110px"><button class="p">✕</button></div>`);
-    const [n, dm] = fila.querySelectorAll('input'); n.oninput = () => x[0] = n.value; dm.oninput = () => x[1] = dm.value; fila.querySelector('button').onclick = () => { d.ataques.splice(j, 1); pintar(); }; atq.appendChild(fila); }); };
-  pintar(); f.querySelector('[data-a=add]').onclick = () => { d.ataques.push(['Ataque', '1d6', '']); pintar(); };
+    const [n, dm] = fila.querySelectorAll('input'); n.oninput = () => x[0] = n.value; dm.oninput = () => x[1] = dm.value; fila.querySelector('button').onclick = () => { d.ataques.splice(j, 1); pintar(); sucio(); }; atq.appendChild(fila); }); };
+  pintar(); f.querySelector('[data-a=add]').onclick = () => { d.ataques.push(['Ataque', '1d6', '']); pintar(); sucio(); };
   const cj = f.querySelector('.conj'); const pc = () => { cj.innerHTML = (a.conjuros || []).map((c, j) => `<span class="tag ${c.uuid_ref ? 's' : 'n'}">${e(c.nombre)} <a href="#" data-j="${j}">✕</a></span>`).join(' ') || '<small>—</small>';
-    cj.querySelectorAll('a').forEach(x => x.onclick = (ev) => { ev.preventDefault(); a.conjuros.splice(+x.dataset.j, 1); pc(); }); }; pc();
-  f.querySelector('.retsel').onclick = () => elegirRetrato(a, () => { f.querySelector('.mr').innerHTML = miniRetrato(a); });
+    cj.querySelectorAll('a').forEach(x => x.onclick = (ev) => { ev.preventDefault(); a.conjuros.splice(+x.dataset.j, 1); pc(); sucio(); }); }; pc();
+  f.querySelector('.retsel').onclick = () => elegirRetrato(a, () => { f.querySelector('.mr').innerHTML = miniRetrato(a); sucio(); });
   ta.appendChild(f);
 });
+filtrarActores();
 
 // ---------- tablas genéricas (objetos, tablas, tesoros)
 function lista(id, titulo, datos, cab, fila) {
@@ -334,7 +407,17 @@ function menuAnadir(row, p, j) {
 
 // ---------- construir para Aventuras o Crónicas
 const sp = document.getElementById('para'); sp.value = P.construir_para || P.juego || 'aventuras';
-sp.onchange = () => { P.construir_para = sp.value; aviso(sp.value === 'cronicas' ? 'Se construirá para Crónicas de la Marca (apéndice de conversión y compendios de Crónicas)' : 'Se construirá para Aventuras en la Marca del Este', 4000); };
+const etiqConstruir = () => { document.getElementById('bconstruir').textContent = sp.value === 'ambos' ? '⚙ Construir los dos módulos' : '⚙ Construir módulo'; };
+sp.onchange = () => { P.construir_para = sp.value; etiqConstruir(); sucio();
+  aviso({cronicas: 'Se construirá para Crónicas de la Marca', aventuras: 'Se construirá para Aventuras en la Marca del Este', ambos: 'Se construirá un módulo para cada reglamento'}[sp.value] + (sp.value !== 'ambos' && sp.value !== ORIGEN ? ' (convirtiendo las fichas con el apéndice)' : ''), 4000); };
+etiqConstruir();
+// ---------- cambios sin guardar, Ctrl+S
+let SUCIO = false;
+function sucio(v = true) { SUCIO = v; const b = document.getElementById('bguardar'); b.classList.toggle('sucio', v); b.title = v ? 'Hay cambios sin guardar' : ''; }
+document.addEventListener('input', (ev) => { if (ev.target.closest('main,header')) sucio(); });
+document.addEventListener('change', (ev) => { if (ev.target.closest('main,header')) sucio(); });
+window.addEventListener('beforeunload', (ev) => { if (SUCIO) { ev.preventDefault(); ev.returnValue = ''; } });
+window.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); guardar(); } });
 
 // ---------- editor de pines y cuadrícula de un mapa
 const M_ = {x: null, info: null, esc: 1, modo: null, sel: null, medida: []};
@@ -460,18 +543,25 @@ window.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { g$('mmap
 
 pintarImagenes();
 pintarDiario();
+// resumen por reglamento
+(() => { const filas = ['aventuras', 'cronicas'].map(j => { const inc = P.actores.filter(a => a.incluir !== false);
+    const best = inc.filter(a => usaBest(a, j)).length, man = inc.filter(a => Object.keys(((a.sistemas || {})[j]) || {}).some(k => k !== 'bestiario')).length;
+    return `<tr><td><b>${NJ[j]}</b></td><td>${j === ORIGEN ? 'del texto del PDF' : 'convertidas con el apéndice'}</td><td>${j === ORIGEN ? '—' : best}</td><td>${j === ORIGEN ? inc.length : inc.length - best}</td><td>${man}</td></tr>`; }).join('');
+  r.appendChild($(`<div><h3>Fichas en cada reglamento</h3><table style="width:auto"><tr><th>Módulo para</th><th>Origen de los valores</th><th>Del bestiario</th><th>Del texto / convertidas</th><th>Con cambios a mano</th></tr>${filas}</table>
+  <p class="ficha">El PDF es de <b>${NJ[ORIGEN]}</b>. Elige en la cabecera para qué reglamento se construye («Los dos» crea un módulo para cada uno). En cada ficha, los paneles de los dos reglamentos muestran los valores que tendrá en cada módulo y permiten cambiarlos por separado.</p>
+  <p class="ficha">Atajos: <b>Ctrl+S</b> guarda · <b>Esc</b> cierra las ventanas.</p></div>`)); })();
 
 // ---------- guardar / construir
 async function guardar() {
   const json = JSON.stringify(P, null, 1);
-  if (SERV) { const r = await fetch(`/api/proyecto/${window.M2F_PROYECTO}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: json}); aviso(r.ok ? 'Guardado' : 'Error al guardar'); return r.ok; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type: 'application/json'})); a.download = 'proyecto.json'; a.click(); return true;
+  if (SERV) { const r = await fetch(`/api/proyecto/${window.M2F_PROYECTO}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: json}); aviso(r.ok ? 'Guardado' : 'Error al guardar'); if (r.ok) sucio(false); return r.ok; }
+  sucio(false); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type: 'application/json'})); a.download = 'proyecto.json'; a.click(); return true;
 }
 async function construir() {
-  if (!await guardar()) return; aviso('Construyendo el módulo…', 0);
+  if (!await guardar()) return; aviso(P.construir_para === 'ambos' ? 'Construyendo los dos módulos…' : 'Construyendo el módulo…', 0);
   const r = await fetch(`/api/construir/${window.M2F_PROYECTO}`, {method: 'POST'}); const d = await r.json();
   if (d.error) { aviso('Error: ' + d.error, 8000); return; }
-  aviso('Módulo listo'); window.location.href = `/api/descargar/${window.M2F_PROYECTO}`;
+  aviso(P.construir_para === 'ambos' ? 'Módulos listos: se descarga un .zip con los dos' : 'Módulo listo'); window.location.href = `/api/descargar/${window.M2F_PROYECTO}`;
 }
 </script></html>"""
 
@@ -497,6 +587,12 @@ def generar(carpeta, servidor_id=None):
     with open(os.path.join(carpeta, "proyecto.json"), encoding="utf-8") as f:
         pr = json.load(f)
     pr = asegurar_galeria(carpeta, pr)
+    try:
+        from .sistema import cargar_referencia
+        from .cronicas import resumen_bestiarios
+        resumen_bestiarios(pr, cargar_referencia())
+    except Exception:  # noqa: BLE001  (sin referencia el editor funciona igual)
+        pass
     datos = json.dumps(pr, ensure_ascii=False).replace("</", "<\\/")
     pagina = PLANTILLA.replace("__TITULO__", html.escape(pr["titulo"])).replace("__DATOS__", datos)
     if servidor_id:

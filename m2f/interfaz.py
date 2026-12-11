@@ -26,7 +26,7 @@ button.s,a.s{background:#eee;color:#8a2a22}.ok{color:#2a6a22}.err{color:#a00}sma
 <main>
 <div id="zona"><b>Arrastra aquí el PDF de la aventura</b><br><small>o haz clic para elegirlo (puedes soltar varios)</small>
 <input type="file" id="fich" accept="application/pdf" multiple hidden>
-<div class="opc"><label>Juego <select id="juego"><option value="aventuras">Aventuras en la Marca del Este</option><option value="cronicas">Crónicas de la Marca</option><option value="aventuras>cronicas">Aventuras → módulo para Crónicas (conversión)</option></select></label>
+<div class="opc"><label>PDF → módulo <select id="juego"><option value="aventuras">Aventuras → Aventuras</option><option value="cronicas">Crónicas → Crónicas</option><option value="aventuras>cronicas">Aventuras → Crónicas (conversión)</option><option value="aventuras>ambos">Aventuras → los dos</option><option value="cronicas>aventuras">Crónicas → Aventuras (conversión)</option><option value="cronicas>ambos">Crónicas → los dos</option></select></label>
 <label>OCR <select id="ocr"><option value="auto">automático</option><option value="siempre">siempre</option><option value="nunca">nunca</option></select></label>
 <label><input type="checkbox" id="sinimg"> sin imágenes (más rápido)</label></div></div>
 <div id="trabajos"></div>
@@ -204,7 +204,7 @@ class Manejador(BaseHTTPRequestHandler):
                         return self._json({"error": "El archivo no es un PDF válido"}, 400)
                 j = q.get("juego", ["aventuras"])[0]
                 opciones = {"juego": j.split(">")[0] if j.split(">")[0] in ("aventuras", "cronicas") else "aventuras",
-                            "para": "cronicas" if j.endswith(">cronicas") else None, "ocr": q.get("ocr", ["auto"])[0], "imagenes_on": not q.get("sin_imagenes", [""])[0]}
+                            "para": j.split(">")[1] if ">" in j and j.split(">")[1] in ("aventuras", "cronicas", "ambos") else None, "ocr": q.get("ocr", ["auto"])[0], "imagenes_on": not q.get("sin_imagenes", [""])[0]}
                 _lanzar(pid, pdf, carpeta, opciones)
                 return self._json({"id": pid})
             if partes[:2] == ["api", "proyecto"] and len(partes) == 3:
@@ -223,14 +223,15 @@ class Manejador(BaseHTTPRequestHandler):
                     return self._json({"error": "proyecto no encontrado"}, 404)
                 with CANDADO:
                     destino, z = co.construir(c, progreso=lambda *a, **k: None)
-                return self._json({"ok": True, "modulo": os.path.basename(destino), "zip": os.path.basename(z or "")})
+                nombres = [os.path.basename(x) for x in (destino if isinstance(destino, list) else [destino])]
+                return self._json({"ok": True, "modulo": ", ".join(nombres), "zip": os.path.basename(z or "")})
             if partes[:2] == ["api", "instalar"] and len(partes) == 3:
                 c = self._carpeta(partes[2])
-                destino = self._modulo(c) if c else None
-                if not destino:
+                destinos = self._modulos(c) if c else []
+                if not destinos:
                     return self._json({"error": "Primero construye el módulo"}, 404)
                 ruta = (q.get("ruta", [""])[0] or "auto").strip()
-                return self._json({"ok": True, "ruta": co.instalar_modulo(destino, ruta)})
+                return self._json({"ok": True, "ruta": ", ".join(co.instalar_modulo(d, ruta) for d in destinos)})
             if partes[:2] == ["api", "actualizar"]:
                 msgs = []
                 sistema.actualizar(forzar=False, progreso=lambda *a, **k: msgs.append(" ".join(map(str, a)).strip()))
@@ -246,7 +247,20 @@ class Manejador(BaseHTTPRequestHandler):
         ms = [os.path.join(c, d) for d in os.listdir(c) if d.startswith("marca-") and os.path.isfile(os.path.join(c, d, "module.json"))]
         return max(ms, key=lambda m: os.path.getmtime(os.path.join(m, "module.json"))) if ms else None
 
+    def _modulos(self, c):
+        """Los módulos de la última construcción (dos si se construyó para los dos reglamentos)."""
+        ms = [os.path.join(c, d) for d in os.listdir(c) if d.startswith("marca-") and os.path.isfile(os.path.join(c, d, "module.json"))]
+        if not ms:
+            return []
+        t = max(os.path.getmtime(os.path.join(m, "module.json")) for m in ms)
+        return [m for m in ms if t - os.path.getmtime(os.path.join(m, "module.json")) < 120]
+
     def _zip(self, c):
+        ms = self._modulos(c)
+        if len(ms) > 1:
+            ambos = [os.path.join(c, f) for f in os.listdir(c) if f.endswith("-ambos.zip")]
+            if ambos:
+                return max(ambos, key=os.path.getmtime)
         m = self._modulo(c)
         return m + ".zip" if m and os.path.exists(m + ".zip") else None
 

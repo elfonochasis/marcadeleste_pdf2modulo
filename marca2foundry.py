@@ -10,7 +10,7 @@ en un módulo de Foundry VTT (v13/v14) para el sistema «La Marca del Este» (ma
   python3 marca2foundry.py interfaz                               # interfaz gráfica en el navegador (también sin argumentos)
   python3 marca2foundry.py actualizar                             # descarga el sistema y actualiza la referencia
 
-Opciones: --juego aventuras|cronicas  --para aventuras|cronicas  --ocr auto|siempre|nunca  --sin-imagenes  --autor NOMBRE
+Opciones: --juego aventuras|cronicas  --para aventuras|cronicas|ambos  --ocr auto|siempre|nunca  --sin-imagenes  --autor NOMBRE
           --instalar [RUTA|auto]  (copia el módulo a la carpeta Data/modules de Foundry)
           --abrir (abre revision.html)  --forzar (re-extrae aunque hayas editado proyecto.json)  -v (trazas de error)
 """
@@ -18,7 +18,7 @@ import argparse, glob, json, os, shutil, subprocess, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 
 
 def _ref():
@@ -87,7 +87,10 @@ def cmd_construir(a, carpeta=None):
     from m2f import construir as co
     carpeta = carpeta or a.proyecto
     destino, zipf = co.construir(carpeta, compilar_packs=not a.sin_compilar, autor=a.autor, instalar=a.instalar, para=getattr(a, "para", None))
-    print(f"Módulo: {destino}" + (f"\nZIP para instalar: {zipf}" if zipf else ""))
+    if isinstance(destino, list):
+        print("Módulos: " + ", ".join(destino) + (f"\nZIP con los dos: {zipf}" if zipf else ""))
+    else:
+        print(f"Módulo: {destino}" + (f"\nZIP para instalar: {zipf}" if zipf else ""))
     return destino, zipf
 
 
@@ -107,8 +110,8 @@ def main():
             p.add_argument("--autor", default="", help="autor que figura en el módulo")
             p.add_argument("--sin-compilar", action="store_true", help="no compilar los compendios (deja solo src/packs en JSON)")
             p.add_argument("--instalar", nargs="?", const="auto", default=None, metavar="RUTA", help="copia el módulo a Foundry (carpeta Data; sin RUTA la busca sola)")
-            p.add_argument("--para", choices=["aventuras", "cronicas"], default=None,
-                           help="reglamento del módulo: «cronicas» construye la versión para Crónicas de la Marca con el apéndice de conversión")
+            p.add_argument("--para", choices=["aventuras", "cronicas", "ambos"], default=None,
+                           help="reglamento del módulo («ambos»: uno para cada uno); el que no es el del PDF se convierte con el apéndice de conversión")
     p = sub.add_parser("extraer", help="PDF → proyecto editable"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p, construir=False)
     p = sub.add_parser("construir", help="proyecto → módulo de Foundry"); p.add_argument("proyecto"); comunes(p, extraer=False)
     p = sub.add_parser("convertir", help="PDF → módulo en un paso"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p)

@@ -87,7 +87,9 @@ class Modulo:
         return out
 
     def actor(self, a, ref_clases, ruta_assets=""):
-        d = a["datos"]
+        from . import cronicas
+        a.setdefault("_origen", self.pr.get("juego_origen") or self.pr.get("juego") or "aventuras")
+        d = cronicas.efectivos(a, self.juego)       # valores de este reglamento (convertidos y/o cambiados en el editor)
         _id = a.get("_id") or mkid(self.id, "actor", d["nombre"], d.get("pag"))
         usados, n = {x["_id"] for x in self.docs["actores"]}, 1
         while _id in usados:
@@ -140,13 +142,15 @@ class Modulo:
             "ac": {"value": d["ca_asc"] if cron else d["ca"], "alt": "" if cron else str(d["ca_asc"])},
             "ba": d["dg"] if cron else (d.get("ba") or 0), "attackBonus": 0,
             "movement": d.get("mov") or 9, "movementText": d.get("mov_texto") or f"{d.get('mov') or 9} m",
-            "saves": saves, "saveText": ("Físicas" if d.get("ts_cat") == "F" else "Mentales") if cron else (d.get("ts_texto") or f"G{nivel}"),
+            "saves": saves, "saveText": ("Físicas" if d.get("ts_cat") == "F" else "Mentales") if cron else (d.get("ts_texto") or f"{ {'Mago': 'Mag', 'Clérigo': 'Cle', 'Ladrón': 'Lad', 'Elfo': 'Elf', 'Druida': 'Dru'}.get(d.get('ts_clase'), 'G')}{nivel}"),
             "saveCat": d.get("ts_cat") or "F", "morale": d.get("moral") or 8, "treasure": d.get("tesoro") or "", "alignment": d.get("alineamiento") or "",
             "xp": d.get("px") or 0, "count": d.get("numero") or "", "size": d.get("tamano") or "", "intelligence": d.get("inteligencia") or "", "kind": "humanoide" if pnj else "",
             "hireling": False, "role": "", "loyalty": 7, "wage": "", "employer": "",
             "special": p(d["especial"]) if d.get("especial") else "", "notes": notas}
         if cron:
             sistema = self._cronicas(a, d, sistema, items, _id, notas)
+        elif a["_origen"] != self.juego:
+            sistema = self._desde_otro(a, d, sistema, items, _id, notas)
         sistema = self._plantilla("Actor.npc", sistema)
         if cron:
             sistema.pop("saves", None)      # en Crónicas la salvación es una sola tirada física o mental
@@ -160,39 +164,71 @@ class Modulo:
         self.docs["actores"].append(doc)
         return doc
 
+    def _bestiario(self, a, d, items, _id, notas, juego):
+        """Ficha del bestiario de `juego` para una criatura de un módulo del otro reglamento: sus valores, con el nombre, el número
+        y los PG del módulo y lo que se haya cambiado a mano. None si no está o se ha desactivado en el editor."""
+        from . import cronicas
+        if a["_origen"] == juego or not cronicas.usa_bestiario(a, juego) or cronicas.es_aventurero(a["datos"]):
+            return None
+        bdoc = cronicas.doc_bestiario(self.ref or {}, a, juego)
+        if not bdoc:
+            return None
+        nuevo = copy.deepcopy(bdoc["system"])
+        if (nuevo.get("hd") or {}).get("count") == d["dg"] and d.get("pg"):
+            nuevo["hp"] = {"value": d["pg"], "max": d["pg"]}
+        nuevo["count"] = d.get("numero") or nuevo.get("count", "")
+        nuevo["ruleset"] = juego
+        nombre = "Crónicas de la Marca" if juego == "cronicas" else "Aventuras en la Marca del Este"
+        nuevo["notes"] = notas + f"<p><em>Valores del bestiario de {nombre}: @UUID[{a['en_sistema']['uuid']}]{{{esc(a['en_sistema']['name'])}}}.</em></p>"
+        items[:] = [i for i in items if i["type"] != "weapon"]
+        for k, it in enumerate(bdoc.get("items") or []):
+            it = copy.deepcopy(it); iid = mkid(_id, "best", k, it.get("name", ""))
+            it.update({"_id": iid, "folder": None, "ownership": {"default": 0}, "flags": {}, "_stats": STATS, "_key": f"!actors.items!{_id}.{iid}"})
+            items.insert(k, it)
+        for k in ("hireling", "role", "loyalty", "wage", "employer"):
+            nuevo.setdefault(k, {"hireling": False, "role": "", "loyalty": 7, "wage": "", "employer": ""}[k])
+        # lo cambiado a mano en el editor manda sobre el bestiario
+        ov = (a.get("sistemas") or {}).get(juego) or {}
+        if not cronicas._vacio(ov.get("ca")):
+            nuevo["ac"] = {"value": d["ca_asc"], "alt": ""} if juego == "cronicas" else {"value": d["ca"], "alt": str(d["ca_asc"])}
+        for k, campo in (("ba", "ba"), ("mov_texto", "movementText"), ("alineamiento", "alignment"), ("tamano", "size"), ("inteligencia", "intelligence"), ("tipo", "kind")):
+            if not cronicas._vacio(ov.get(k)):
+                nuevo[campo] = d[k]
+        if juego == "cronicas" and ov.get("ts_cat") in ("F", "M"):
+            nuevo["saveCat"] = ov["ts_cat"]; nuevo["saveText"] = "Físicas" if ov["ts_cat"] == "F" else "Mentales"
+        a["_conversion"] = "bestiario"
+        return nuevo
+
     def _cronicas(self, a, d, sistema, items, _id, notas):
-        """Conversión a Crónicas: valores del bestiario de Crónicas si la criatura está en él; si no, CA 19 − CA y salvación F/M (+DG)."""
+        """Crónicas: bestiario de Crónicas si la criatura está en él; si no, CA ascendente, BA = DG y salvación física o mental."""
         from . import cronicas
         sistema.pop("saves", None)
         if (d.get("alineamiento") or "").lower() in ("neutral", "neutro"):
             sistema["alignment"] = "Neutral (N)"
-        bdoc = None if (a.get("valores_aventura") or cronicas.es_aventurero(d)) else cronicas.doc_bestiario(self.ref or {}, a)
-        if bdoc:
-            nuevo = copy.deepcopy(bdoc["system"])
-            if (nuevo.get("hd") or {}).get("count") == d["dg"] and d.get("pg"):
-                nuevo["hp"] = {"value": d["pg"], "max": d["pg"]}          # los PG que da la aventura (misma criatura, mismos DG)
-            nuevo["count"] = d.get("numero") or nuevo.get("count", "")
-            nuevo["ruleset"] = "cronicas"
-            nuevo["notes"] = (notas + f"<p><em>Valores del bestiario de Crónicas de la Marca: @UUID[{a['en_sistema']['uuid']}]{{{esc(a['en_sistema']['name'])}}}.</em></p>")
-            # ataques del bestiario en lugar de los leídos del texto de Aventuras
-            items[:] = [i for i in items if i["type"] != "weapon"]
-            for k, it in enumerate(bdoc.get("items") or []):
-                it = copy.deepcopy(it); iid = mkid(_id, "cro", k, it.get("name", ""))
-                it.update({"_id": iid, "folder": None, "ownership": {"default": 0}, "flags": {}, "_stats": STATS, "_key": f"!actors.items!{_id}.{iid}"})
-                items.insert(k, it)
-            a["_cronicas"] = "bestiario"
-            for k in ("hireling", "role", "loyalty", "wage", "employer"):
-                nuevo.setdefault(k, sistema.get(k))
+        nuevo = self._bestiario(a, d, items, _id, notas, "cronicas")
+        if nuevo:
             return nuevo
-        cat = d.get("ts_cat") or cronicas.categoria(d.get("ts_clase"))
-        ec = cronicas.especie_y_clase(d) if cronicas.es_aventurero(d) else None
+        ec = cronicas.especie_y_clase(a["datos"]) if a["_origen"] != "cronicas" and cronicas.es_aventurero(a["datos"]) else None
         if ec:
-            cat = cronicas.categoria(ec[1])
-            sistema["notes"] = notas + f"<p><em>En Crónicas: {ec[0].lower()} {ec[1].lower()} de nivel {d.get('ts_nivel') or d['dg']} (en Aventuras: {esc(d.get('ts_clase') or '')}).</em></p>"
+            sistema["notes"] = notas + f"<p><em>En Crónicas: {ec[0].lower()} {ec[1].lower()} de nivel {d.get('ts_nivel') or d['dg']} (en Aventuras: {esc(a['datos'].get('ts_clase') or '')}).</em></p>"
+        cat = d.get("ts_cat") or "F"
         sistema["saveCat"] = cat
         sistema["saveText"] = "Físicas" if cat == "F" else "Mentales"
-        sistema["ac"] = {"value": d.get("ca_asc") if d.get("ca_asc") is not None else cronicas.ca_cronicas(d["ca"]), "alt": ""}
-        a["_cronicas"] = "convertida"
+        sistema["ac"] = {"value": d["ca_asc"], "alt": ""}
+        sistema["ba"] = d["ba"]
+        for k, campo in (("tamano", "size"), ("inteligencia", "intelligence"), ("tipo", "kind")):
+            if d.get(k):
+                sistema[campo] = d[k]
+        a["_conversion"] = "convertida" if a["_origen"] != "cronicas" else "texto"
+        return sistema
+
+    def _desde_otro(self, a, d, sistema, items, _id, notas):
+        """Aventuras a partir de un módulo de Crónicas: bestiario de Aventuras si está; si no, CA descendente (19 − CA) y
+        salvaciones de guerrero (físicas) o mago (mentales) del nivel de sus DG (ya calculadas en `sistema`)."""
+        nuevo = self._bestiario(a, d, items, _id, notas, self.juego)
+        if nuevo:
+            return nuevo
+        a["_conversion"] = "convertida"
         return sistema
 
     # ---------- objetos ----------

@@ -204,3 +204,26 @@ class Cuadricula(unittest.TestCase):
             f = recortar_token(os.path.join(d, "a.png"), d, "Prueba", {"x": 120, "y": 20, "lado": 60})
             t = Image.open(os.path.join(d, f)).convert("RGB")
             self.assertEqual(t.size, (400, 400)); r, g_, b_ = t.getpixel((200, 200)); self.assertTrue(r > 240 and g_ < 15 and b_ < 15)
+
+
+class DosReglamentos(unittest.TestCase):
+    def test_efectivos_en_los_dos_sentidos(self):
+        from m2f.cronicas import efectivos
+        a = {"_origen": "aventuras", "datos": {"nombre": "Bicho", "ca": 5, "ca_asc": 14, "dg": 3, "ts_clase": "Mago", "ts_nivel": 3, "mov": 9}}
+        c = efectivos(a, "cronicas")
+        self.assertEqual((c["ca_asc"], c["ba"], c["ts_cat"], c["mov_texto"]), (14, 3, "M", "9 metros"))
+        a["sistemas"] = {"cronicas": {"ca": 16, "alineamiento": "Neutral (N)"}, "aventuras": {"ts_nivel": 4}}
+        c = efectivos(a, "cronicas"); v = efectivos(a, "aventuras")
+        self.assertEqual((c["ca_asc"], c["ca"], c["alineamiento"]), (16, 3, "Neutral (N)"))
+        self.assertEqual((v["ca"], v["ts_nivel"], v["ts_texto"]), (5, 4, None))
+        b = {"_origen": "cronicas", "datos": {"nombre": "Bicho", "ca": 6, "ca_asc": 13, "dg": 2, "ts_cat": "M", "ts_texto": "Mentales"}}
+        v = efectivos(b, "aventuras")
+        self.assertEqual((v["ca"], v["ca_asc"], v["ts_clase"], v["ts_nivel"], v["ts_texto"]), (6, 13, "Mago", 2, None))
+
+    def test_ca_de_cronicas_al_extraer(self):
+        from m2f.extraer import _ca_cronicas
+        d = {"ficha": "CA 10; DG 1; Salvación: Físicas", "ca": 10, "ca_asc": 9}; _ca_cronicas(d)
+        self.assertEqual((d["ca"], d["ca_asc"]), (9, 10))
+        d = {"ficha": "CA 7 [12]; DG 1", "ca": 7, "ca_asc": 12}; _ca_cronicas(d)
+        self.assertEqual((d["ca"], d["ca_asc"]), (7, 12))
+        self.assertEqual(fichas._ts("Mentales +2", 1)[2:3], ("M",))

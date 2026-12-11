@@ -100,9 +100,17 @@ Para trabajar sin red: variable de entorno `MARCA2FOUNDRY_SIN_RED=1`.
 
 La extracción es automática y conviene echarle un vistazo. **`revision.html`** (o «Revisar y editar» en la interfaz) es un editor por pestañas:
 
-- **Módulo para** (en la cabecera): *Aventuras en la Marca del Este* o *Crónicas de la Marca* (ver más abajo).
-- **PNJ y criaturas**: todos los datos de la ficha (CA, DG, PG, BA, movimiento, salvaciones —por clase y nivel o a mano—, moral, PX, alineamiento,
-  tesoro…), sus **ataques** (añadir, quitar, cambiar daño), sus conjuros y «usar la ficha del sistema».
+- **Módulo para** (en la cabecera): *Aventuras*, *Crónicas* o **los dos reglamentos** (un módulo para cada uno, ver más abajo).
+  **Ctrl+S** guarda; el botón Guardar avisa de los cambios sin guardar y el navegador también si cierras la pestaña con cambios.
+- **PNJ y criaturas**: buscador y filtros (nuevas, en el sistema, en el bestiario de Crónicas, PNJ, criaturas, excluidas, sin retrato), abrir/cerrar todas.
+  Cada ficha tiene los datos **comunes** (nombre, DG, PG, movimiento, moral, PX, tesoro, ataques, conjuros, especial) y **un panel por reglamento**
+  con lo que cambia entre ellos:
+  - *Aventuras*: CA descendente y ascendente, BA, «salva como» clase y nivel, las cinco salvaciones, movimiento y alineamiento (Legal/Neutral/Caótico).
+  - *Crónicas*: CA ascendente, BA, salvación física o mental, movimiento en metros, alineamiento de nueve casillas, tamaño, inteligencia y tipo.
+
+  Los campos vacíos muestran en gris el valor que tendrá (el del texto en el reglamento del PDF, el convertido en el otro, o el del bestiario).
+  Lo que escribas en un panel solo cambia el módulo de ese reglamento. En el panel del reglamento contrario se puede desactivar
+  «usar los valores del bestiario». La cabecera de cada ficha resume los dos (por ejemplo, `AEM CA 6 [13] · TS Guerrero 1` y `CR CA 15 · Físicas · 📖 Goblin`).
   **Elegir retrato y recorte del token…** abre la **galería con todas las imágenes del PDF** (las de la página de la ficha primero): eliges una
   y ajustas el círculo del token (arrastrar para moverlo, esquina o rueda del ratón para el tamaño). Al construir se recorta el token de 400×400.
 - **Objetos, tablas y tesoros**: incluir o no, nombre y tipo.
@@ -127,11 +135,23 @@ Antes de construir se valida todo: los valores imposibles se corrigen y se avisa
 Los identificadores de los documentos son estables: reconstruir no rompe los enlaces. Si vuelves a extraer, el OCR no se repite (se guarda en `.cache_ocr`),
 y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con `--forzar`.
 
-## Crónicas de la Marca
+## Aventuras y Crónicas: un módulo para cada reglamento
 
-Cualquier proyecto se puede construir para **Crónicas de la Marca**: en el editor, «Módulo para: Crónicas de la Marca», o en la línea de órdenes
-`construir <carpeta> --para cronicas` (también con `convertir` y `lote`). Se crea un módulo aparte (`…-cronicas`) que sigue el apéndice
-*Conversión de Aventuras en la Marca a Crónicas de la Marca* y usa los compendios `cronicas-*` del sistema:
+Cualquier proyecto se puede construir para **Aventuras**, para **Crónicas** o **para los dos a la vez**: en el editor («Módulo para»), al subir el PDF
+en la interfaz («Aventuras → los dos», «Crónicas → Aventuras»…) o en la línea de órdenes con `--para aventuras|cronicas|ambos`
+(en `construir`, `convertir` y `lote`). Con «los dos» se crean los dos módulos y un `…-ambos.zip` que los contiene; «Instalar en Foundry» instala los dos.
+
+Diferencias entre los dos reglamentos en las fichas:
+
+| | Aventuras en la Marca del Este | Crónicas de la Marca |
+|---|---|---|
+| CA | descendente, con la ascendente entre corchetes (`6 [13]`) | ascendente (`13`) = 19 − CA de Aventuras |
+| BA | la de la tabla de la clase | igual a los DG |
+| Salvación | como una clase y nivel (`G1`, `Mag3`) con cinco tiradas | física o mental, con los DG como bonificador |
+| Movimiento | `9 m` | `9 metros` |
+| Alineamiento | Legal, Neutral, Caótico | nueve casillas (`Caótico maligno (CM)`…) |
+
+**De Aventuras a Crónicas** (apéndice *Conversión de Aventuras en la Marca a Crónicas de la Marca*, compendios `cronicas-*`):
 
 - **Criaturas del bestiario de Crónicas** (*Goblin*, *Rata gigante*, *Zombi*…): la ficha toma los valores de Crónicas (CA, DG, ataques, salvación…),
   conservando el nombre, el número y los PG del módulo si los DG coinciden. Las variantes que el módulo modifica se convierten.
@@ -142,6 +162,10 @@ Cualquier proyecto se puede construir para **Crónicas de la Marca**: en el edit
 - Los bloques de estadísticas del diario muestran la CA y la salvación de Crónicas, y «Para el narrador» trae una página **Conversión a Crónicas**
   con la lista de criaturas tomadas del bestiario y convertidas, la equivalencia de salvaciones (parálisis → FUE, aliento → DES, veneno → CON,
   varitas → INT, conjuros → SAB, encantamiento y miedo → CAR) y la regla de las tiradas de característica (dificultad 1).
+
+**De Crónicas a Aventuras** (el apéndice a la inversa, compendios `aventuras-*`): las criaturas del bestiario de Aventuras toman sus valores;
+las demás tienen CA descendente 19 − CA y salvan como guerrero (salvación física) o mago (mental) del nivel de sus DG. Al extraer un PDF de Crónicas,
+la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físicas/Mentales» como su categoría. «Para el narrador» trae **Conversión a Aventuras**.
 
 ## Robustez
 

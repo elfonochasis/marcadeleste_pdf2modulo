@@ -113,3 +113,50 @@ class Nuevos(unittest.TestCase):
         out, desc = con_plantilla(REF, "Actor.npc", {"hp": {"value": 5, "max": 5}, "campo_inexistente": 1})
         self.assertEqual(out["hp"]["value"], 5)
         self.assertIn("campo_inexistente", desc)
+
+
+class FormatosNuevos(unittest.TestCase):
+    def test_etiquetas_largas_y_px(self):
+        d = fichas.analizar("Clase de armadura: 0 [19] Dados de Golpe: 12d8+2 (82pg) Ataque: mordisco + pisotón Daño: 1d10+4 mordisco, 2d6+4 pisotón "
+                            "Salvación: G12 Moral: 10 Alineamiento: Neutral Px: 1.500", "Elasmoterio")
+        self.assertEqual((d["dg"], d["pg"], d["px"]), (12, 82, 1500))
+
+    def test_dg_repetido_y_minimo(self):
+        d = fichas.analizar("Clase de armadura: 3 [16] Dados de golpe: 5 DG (35 PG) Movimiento: 10 metros Ataque: 1 ataque con hacha Daño: 1d8 Salvación: G5", "Ganor")
+        self.assertEqual((d["dg"], d["pg"]), (5, 35))
+        d = fichas.analizar("CA: -1 DG: 50 (mínimo 400 puntos de golpe) Ataque: 2 garras Daño: Garra 2d10+15 TS: Como un guerrero de nivel 20º Px: 40.000", "Avatar")
+        self.assertEqual((d["pg"], d["px"], d["ts_nivel"]), (400, 40000, 20))
+
+    def test_ts_con_nivel(self):
+        d = fichas.analizar("Clase de armadura: -2 Dados de golpe: 20 (190 pg) Ataque: 2 golpetazos Daño: Golpetazo 1d6+3 Salvación: Elfo nivel 13 Moral: -", "Zhora Ada")
+        self.assertEqual((d["ts_clase"], d["ts_nivel"]), ("Elfo", 13))
+
+    def test_pg_sin_dos_puntos_no_es_pg(self):
+        d = fichas.analizar("CA: 3 DG: 7 (38 PG) Ataque: 1 mordedura / veneno Daño: 2D6+4 / pérdida automática de 1 PG durante 1D8 turnos Salvación: G7", "Naga")
+        self.assertEqual(d["pg"], 38)
+
+    def test_lista_de_danos(self):
+        d = fichas.analizar("CA: 5 DG: 3 (16 PG) Ataque: 1 Daño: Mordisco 1D6, Tridente 1D8, Cola 1D8 + veneno (salvación contra venenos o muere en 1D4 asaltos) Salvación: G3", "Profundos")
+        self.assertEqual([a[0] for a in d["ataques"]], ["Mordisco", "Tridente", "Cola"])
+
+    def test_otra_edicion(self):
+        self.assertTrue(fichas.OTRA_EDICION.search("Clase de armadura: 12 (armadura natural) Puntos de golpe: 45 (6D10+12) Velocidad: 0 pies, nadar 40 pies"))
+        self.assertTrue(fichas.OTRA_EDICION.search("CA 15 (-1 tamaño, +2 Des, +4 natural), toque 11, desprevenido 13 PG 38 (7D8+7) Fort +8, Ref +7"))
+        self.assertFalse(fichas.OTRA_EDICION.search("CA: 4 DG: 8 (42 PG) Movimiento: 60 metros Ataque: 1 mordisco"))
+
+    def test_salvaciones_pj(self):
+        sv = fichas.salvaciones_pj("Salvación: Arma de aliento 13; Veneno o muerte 13; Petrificación o parálisis 14; Varita 15; Conjuro, bastón o cetro 16")
+        self.assertEqual(sv, {"veneno": 13, "varitas": 15, "paralisis": 14, "aliento": 13, "conjuros": 16})
+
+    def test_no_es_nombre(self):
+        for t in ("Iniciativa +2;", "Explorador nivel 4", "Paladín de Valion, nivel 20", "Fuerza 16 +2", "Nota para el narrador", "(con forma de fragmento)"):
+            self.assertTrue(fichas.NO_NOMBRE.match(t), t)
+        for t in ("Centauro guerrero nivel 2", "Machete Connor", "Gran tiburón blanco"):
+            self.assertFalse(fichas.NO_NOMBRE.match(t), t)
+
+    def test_zonas_texto(self):
+        import pymupdf
+        from m2f.imagenes import zonas_texto
+        lineas = [("1", pymupdf.Rect(90, 90, 110, 110), 30), ("2", pymupdf.Rect(190, 290, 210, 310), 30), ("Sala", pymupdf.Rect(0, 0, 50, 10), 30)]
+        z = zonas_texto(lineas, pymupdf.Rect(0, 0, 400, 400), {"1", "2"})
+        self.assertEqual([(x["clave"], x["x"], x["y"]) for x in z], [("1", 0.25, 0.25), ("2", 0.5, 0.75)])

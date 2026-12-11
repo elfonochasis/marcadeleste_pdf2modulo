@@ -284,6 +284,62 @@ def _texto_cerca(page, rect):
     return page.get_textbox(zona) or ""
 
 
+def norm_t(s):
+    import unicodedata
+    s = unicodedata.normalize("NFD", s or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"^(?:\d+[a-z]?\s*[.\-–)]+\s*)|^(?:la|el|los|las)\s+", "", re.sub(r"\s+", " ", s)).strip()
+
+
+def _lineas_pagina(page):
+    out = []
+    try:
+        for b in page.get_text("dict")["blocks"]:
+            for l in b.get("lines", []):
+                t = "".join(sp["text"] for sp in l["spans"]).strip()
+                if t:
+                    out.append((t, pymupdf.Rect(l["bbox"]), max(sp["size"] for sp in l["spans"])))
+    except Exception:
+        pass
+    return out
+
+
+NUM_ZONA = re.compile(r"\d{1,3}[a-z]?")
+
+
+def zonas_texto(lineas, rect, claves):
+    """Números de zona escritos como texto real encima del plano: posición exacta (confianza 100)."""
+    mejor = {}
+    for t, bb, tam in lineas:
+        if not NUM_ZONA.fullmatch(t) or tam < 7 or (claves and t not in claves):
+            continue
+        c = pymupdf.Point((bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2)
+        if not rect.contains(c) or t in mejor:
+            continue
+        mejor[t] = ((c.x - rect.x0) / rect.width, (c.y - rect.y0) / rect.height)
+    return [{"clave": t, "x": round(x, 4), "y": round(y, 4), "confianza": 100, "dudosa": False}
+            for t, (x, y) in sorted(mejor.items(), key=lambda kv: (len(kv[0]), kv[0]))]
+
+
+def _leyenda(lineas, bb, minimo=0):
+    """Pie o título de la lámina: línea corta justo encima o debajo de la imagen («Aldea de hombres lagarto»)."""
+    cands = []
+    for t, r, tam in lineas:
+        if tam < minimo or NUM_ZONA.fullmatch(t) or len(t.split()) > 8 or t.endswith((".", ",", ";")) or not re.search(r"[A-Za-zÁÉÍÓÚáéíóúñ]{3}", t):
+            continue
+        solape = min(r.x1, bb.x1) - max(r.x0, bb.x0)
+        if solape < 0.3 * min(r.width, bb.width):
+            continue
+        if r.y1 <= bb.y0 + 10 and -10 <= bb.y0 - r.y1 <= 45:
+            cands.append((0, bb.y0 - r.y1, -tam, t))      # encima (lo habitual en las láminas)
+        elif r.y0 >= bb.y1 - 10 and -10 <= r.y0 - bb.y1 <= 40:
+            cands.append((1, r.y0 - bb.y1, -tam, t))      # debajo
+    if not cands:
+        return ""
+    t = min(cands)[3]
+    t = re.sub(r"\s+", " ", t).strip()
+    return t[:1].upper() + t[1:].lower() if t.isupper() or (sum(ch.isupper() for ch in t) > len(t) / 2) else t
+
+
 def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: None, ocr_mapas=True, claves=None, cache=None):
     """Guarda las imágenes relevantes en `carpeta` y devuelve [{archivo, pag, ancho, alto, tipo, nombre, puntos}]."""
     os.makedirs(carpeta, exist_ok=True)
@@ -307,6 +363,21 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
             ndib = 0
         letras = len(texto_pag.strip())
         es_pag_ocr = (pn + 1) in doc.paginas_ocr
+        lineas = _lineas_pagina(page)
+        palabras_pag = sum(len(t.split()) for t, _, _ in lineas if not NUM_ZONA.fullmatch(t))
+        zt = zonas_texto(lineas, page.rect, claves) if claves else []
+        if len(zt) >= 4 and palabras_pag < 120 and not es_pag_ocr and 0 < pn < len(pdf) - 1:
+            # «La casa del mago»: plano (vectorial o imagen) con los números de las zonas como texto → página entera, pines exactos
+            pix = page.get_pixmap(dpi=150)
+            img = _pix_a_pil(pix)
+            nombre = f"{prefijo}-p{pn + 1:02d}.webp"
+            ancho, alto = _guardar(img, os.path.join(carpeta, nombre))
+            grande = max((l for l in lineas if not NUM_ZONA.fullmatch(l[0])), key=lambda l: l[2], default=None)
+            leyenda = grande[0] if grande and len(grande[0].split()) <= 8 else ""
+            out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": 6, "nums": len(zt), "tipo": "mapa",
+                        "nombre": (leyenda[:1].upper() + leyenda[1:]) if leyenda else titulo or f"Mapa (pág. {pn + 1})", "pagina_completa": True,
+                        "zonas": zt, "zonas_texto": True})
+            continue
         if (mosaico and (letras < 300 or es_pag_ocr)) or (ndib > 400 and letras < 600):
             if pn + 1 in doc.paginas_ocr and not PALABRAS_MAPA.search(titulo + " " + texto_pag[:400]):
                 continue   # página de texto escaneada: el texto ya sale por OCR
@@ -367,12 +438,18 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
                 ancho, alto = _guardar(img, ruta)
             cerca = _texto_cerca(page, bb)
             nums, pal, pos = _ocr_numeros(img) if ocr_mapas and cob > 0.12 else (set(), 0, [])
+            zt = zonas_texto(lineas, bb, claves) if claves else []
+            pie = _leyenda(lineas, bb, (getattr(doc, "cuerpo", 10) or 10) * 1.25)
+            # lámina: página casi sin texto (los planos del final del módulo), con la imagen grande
+            lamina = palabras_pag - len((pie or "").split()) < 40 and cob >= 0.25 and 1 < pn < len(pdf) - 2
+            titulos = {norm_t(t) for t in titulos_por_pagina.values() if t}
+            pie_es_lugar = bool(pie) and any(norm_t(pie) in t or t in norm_t(pie) for t in titulos if len(t) > 4)
             puntos = (_puntos_numeros(nums, claves) + _palabras(cerca) + (1 if cob > 0.5 else 0) + (_puntos_eje(img) if cob > 0.12 else 0)
-                      - (2 if pn == 0 or pn == len(pdf) - 1 else 0))
-            leyenda = next((l.strip() for l in cerca.splitlines() if PALABRAS_MAPA.search(l) and len(l.strip()) < 60), "")
+                      - (2 if pn == 0 or pn == len(pdf) - 1 else 0) + (3 if len(zt) >= 3 else 0) + (2 if lamina else 0) + (1 if lamina and pie else 0) + (1 if lamina and pie_es_lugar else 0))
+            leyenda = next((l.strip() for l in cerca.splitlines() if PALABRAS_MAPA.search(l) and len(l.strip()) < 60), "") or (pie if lamina or pie_es_lugar else "")
             out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums),
                         "tipo": "mapa" if puntos >= 3 else "ilustracion", "nombre": leyenda or (f"Mapa (pág. {pn + 1})" if puntos >= 3 else titulo or f"Ilustración (pág. {pn + 1})"), "pagina_completa": False,
-                        "zonas": zonas_de(pos, claves), "bbox": [round(v, 1) for v in bb], "cobertura": round(cob, 3), "transparente": img.mode == "RGBA",
+                        "zonas": zt if len(zt) >= 3 else zonas_de(pos, claves), **({"zonas_texto": True} if len(zt) >= 3 else {}), "bbox": [round(v, 1) for v in bb], "cobertura": round(cob, 3), "transparente": img.mode == "RGBA",
                         "texto_cerca": re.sub(r"\s+", " ", cerca)[:300]})
             _pos_previas[nombre] = pos
         progreso(f"  imágenes: página {pn + 1}/{len(pdf)}", fin="\r")
@@ -381,7 +458,7 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
             try:
                 with Image.open(os.path.join(carpeta, im["archivo"])) as i:
                     im["cuadricula"] = datos_cuadricula(i)
-                    if claves:
+                    if claves and not im.get("zonas_texto"):
                         progreso(f"  buscando las zonas numeradas del mapa de la pág. {im['pag']}…", fin="\r")
                         im["zonas"] = zonas_de(_componentes_con_cache(i), claves)
             except Exception:  # noqa: BLE001

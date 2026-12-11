@@ -8,17 +8,44 @@ LICENCIA = re.compile(r"open game license|designation (?:of|and) product identit
 CAPITULO = re.compile(r"^(?:\d{1,2}\s*[.\-–)]|[IVX]{1,4}\s*[.\-–)]|cap[ií]tulo|parte|ap[eé]ndice|acto|ep[ií]logo|pr[oó]logo|anexo)", re.I)
 
 
+def _limpiar_titulo(t):
+    """Quita restos del logotipo («… Aventuras», «el.») y arregla las mayúsculas («El Ojo De SANNA» → «El ojo de Sanna»)."""
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+(?:aventuras|cl[aá]sicos|cr[oó]nicas)\b.*$", "", t, flags=re.I)
+    t = re.sub(r"\s+\w{1,3}\.$", "", t).strip(" .")
+    pal = t.split()
+    if pal and (t.isupper() or any(w.isupper() and len(w) > 2 for w in pal) or sum(w[:1].isupper() for w in pal[1:]) >= max(2, len(pal) - 2)):
+        menores = {"de", "del", "la", "las", "el", "los", "y", "en", "a", "con", "por"}
+        pal = [w.lower() if i and w.lower() in menores else (w[:1].upper() + w[1:].lower()) for i, w in enumerate(pal)]
+        t = " ".join(pal)
+    return t[:1].upper() + t[1:]
+
+
 def titulo_del_pdf(doc, ruta):
+    # 1) Los módulos de la Marca ponen el título, en grande, justo encima de «Créditos» (la portada suele ser una imagen
+    #    y su OCR no es fiable: «Duesos De IxAMBEL»).
+    lineas = [l for l in doc.lineas if l.pag <= 4]
+    for i, l in enumerate(lineas):
+        if re.fullmatch(r"\s*cr[ée]ditos\s*:?\s*", l.texto, re.I) and i:
+            bloque = []
+            j = i - 1
+            while j >= 0 and lineas[j].pag == l.pag and lineas[j].tam >= max(l.tam, doc.cuerpo) * 1.5:
+                bloque.insert(0, lineas[j])
+                j -= 1
+            if bloque:
+                mayor = max(x.tam for x in bloque)
+                t = _limpiar_titulo(" ".join(x.texto for x in bloque if abs(x.tam - mayor) < 0.6))
+                if 3 < len(t) < 90:
+                    return t
     cand = [l for l in doc.lineas if l.pag <= 3 and re.search(r"[A-Za-zÁÉÍÓÚáéíóú]{3}", l.texto) and not re.search(r"m[oó]dulo para|para su uso|compatible|nivel", l.texto, re.I)]
     if cand:
         mayor = max(l.tam for l in cand)
         if mayor >= doc.cuerpo * 1.6:
             partes = [l for l in cand if abs(l.tam - mayor) < 0.6]
             pag = partes[0].pag
-            t = " ".join(l.texto for l in partes if l.pag == pag)
-            t = re.sub(r"\s+", " ", t).strip()
+            t = _limpiar_titulo(" ".join(l.texto for l in partes if l.pag == pag))
             if 3 < len(t) < 90:
-                return t[:1].upper() + t[1:]
+                return t
     base = os.path.splitext(os.path.basename(ruta))[0]
     base = re.sub(r"^[0-9a-f]{8}-", "", base)
     base = re.sub(r"^[a-z]{1,3}\d{1,3}[-_ ]", "", base, flags=re.I)

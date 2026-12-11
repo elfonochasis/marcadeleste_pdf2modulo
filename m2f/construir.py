@@ -172,6 +172,8 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     zonas_pag = {}        # clave → [(índice de página, pág. del PDF, título)]
     encuentros = {}       # clave → [índices de actor]
     zona_actual = None
+    # «Rastilones (4)» es el número de criaturas de una ficha, no la zona 4
+    nombres_fichas = {norm(re.sub(r"\s*\(.*$", "", a["datos"]["nombre"])) for a in pr.get("actores", [])}
     for pg in pr.get("diario", []):
         hechos = set()
         partes = []
@@ -181,6 +183,8 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                 plano = re.sub(r"<[^>]+>", "", b.get("texto") or b.get("html") or "").strip()
                 m1 = re.match(r"^(\d{1,2}[a-z]?)\s*[.\-–)]+\s*[-–.]?\s*(\S.{0,60})", plano)
                 m2 = None if m1 else re.search(r"^(.{2,60}?)\s*\((\d{1,2}[a-z]?)\)\s*$", plano)
+                if m2 and norm(m2.group(1)) in nombres_fichas:
+                    m2 = None
                 clave, tit = (m1.group(1), m1.group(2)) if m1 else (m2.group(2), m2.group(1)) if m2 else (None, None)
                 if clave and (t == "h" or len(plano) > 20):
                     if clave in claves:
@@ -345,12 +349,22 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
         W, H = sc["width"], sc["height"]
         padx = math.ceil(sc.get("padding", 0) * W / g) * g
         pady = math.ceil(sc.get("padding", 0) * H / g) * g
-        ocupadas = set()
+        ocupadas, vistas = set(), set()
+        # páginas del diario que se llaman como el plano («Base rastilona»)
+        nombre_mapa = set(re.findall(r"[a-z]{5,}", norm(sc["name"]))) - {"mapa", "plano", "nivel", "planta"}
+        seccion_mapa = {i for i, pg in enumerate(pags) if nombre_mapa & set(re.findall(r"[a-z]{5,}", norm(pg["name"])))}
         for z in im.get("zonas") or []:
+            if z["clave"] in vistas:
+                continue
+            vistas.add(z["clave"])
             cands = zonas_pag.get(z["clave"])
             if not cands:
                 continue
-            idx, _, tit = min(cands, key=lambda c: abs((c[1] or 0) - im["pag"]))
+            # el plano se llama como una sección («Base rastilona»): las zonas de esa sección; si no, las más cercanas en el PDF
+            propias = [c for c in cands if c[0] in seccion_mapa]
+            if seccion_mapa and not propias:
+                continue      # el plano es de otra sección: ese número no es una de sus zonas (ruido del OCR)
+            idx, _, tit = min(propias or cands, key=lambda c: abs((c[1] or 0) - im["pag"]))
             if idx >= len(pags):
                 continue
             x, y = padx + z["x"] * W, pady + z["y"] * H
@@ -363,7 +377,7 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
             celdas = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1), (2, 0), (2, 1), (0, 2), (-2, 0)]
             cx, cy = int(x // g), int(y // g)
             n = 0
-            for ai in encuentros.get(z["clave"], []):
+            for ai in dict.fromkeys(encuentros.get(z["clave"], [])):
                 ac = actores.get(ai)
                 if not ac or not ac["_id"]:
                     continue
@@ -375,7 +389,7 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
                         break
                     dx, dy = celdas[n]; n += 1
                     ocupadas.add((cx + dx, cy + dy))
-                    tid = mkid(sc["_id"], "token", z["clave"], ai, j)
+                    tid = mkid(sc["_id"], "token", z["clave"], ai, j, len(sc["tokens"]))
                     pt = doc["prototypeToken"]
                     sc["tokens"].append({"_id": tid, "name": doc["name"], "actorId": doc["_id"], "actorLink": pt["actorLink"], "x": (cx + dx) * g, "y": (cy + dy) * g,
                                          "width": 1, "height": 1, "texture": {"src": pt["texture"]["src"]}, "hidden": True, "disposition": pt["disposition"],

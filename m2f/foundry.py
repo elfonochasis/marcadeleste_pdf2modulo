@@ -75,6 +75,10 @@ class Modulo:
     def actor(self, a, ref_clases, ruta_assets=""):
         d = a["datos"]
         _id = a.get("_id") or mkid(self.id, "actor", d["nombre"], d.get("pag"))
+        usados, n = {x["_id"] for x in self.docs["actores"]}, 1
+        while _id in usados:
+            n += 1
+            _id = mkid(self.id, "actor", d["nombre"], d.get("pag"), n)
         a["_id"] = _id
         pnj = a.get("carpeta", "PNJ" if d.get("pnj") else "Criaturas") == "PNJ"
         cron = self.juego == "cronicas"
@@ -141,7 +145,12 @@ class Modulo:
     # ---------- objetos ----------
     def objeto(self, o):
         doc = copy.deepcopy(o["doc"])
+        usados = {d["_id"] for d in self.docs["objetos"]}
         _id = o.get("_id") or mkid(self.id, "obj", doc["name"])
+        n = 1
+        while _id in usados:  # dos objetos con el mismo nombre (p. ej. dos tesoros de «Gemas (100 mo)»)
+            n += 1
+            _id = mkid(self.id, "obj", doc["name"], n)
         o["_id"] = _id
         carpeta = o.get("carpeta") or {"weapon": "Armas", "armor": "Armaduras", "consumable": "Consumibles"}.get(doc["type"], "Objetos maravillosos")
         doc.update({"_id": _id, "img": doc.get("img") or IMG.get(doc["type"], IMG["equipment"]), "effects": doc.get("effects", []), "folder": self.carpeta("objetos", carpeta),
@@ -155,6 +164,10 @@ class Modulo:
     # ---------- tablas ----------
     def tabla(self, t, enlazar):
         _id = t.get("_id") or mkid(self.id, "tabla", t["nombre"])
+        usados, n = {x["_id"] for x in self.docs["tablas"]}, 1
+        while _id in usados:
+            n += 1
+            _id = mkid(self.id, "tabla", t["nombre"], n)
         t["_id"] = _id
         resultados = []
         for k, f in enumerate(t["filas"]):

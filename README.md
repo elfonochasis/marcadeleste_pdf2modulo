@@ -128,10 +128,17 @@ y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con
 
 - **Fichas** en los formatos de la Marca: `CA: 7 [12]; DG: 2 (6 PG); Mov: …; Ataque: …; Daño: …; Salvación: Lad3; Moral: 7; Tesoro: …; Al: …; PX: 20`,
   la variante con comas y `ATQ`/`TS`, la compacta (`CA 8[11]; Dg 2d8 (10); Ba +1 …`), la de dos columnas (`Clase de armadura: … / Dados de golpe: …`)
+  la de un campo por línea (`Clase de armadura: 4 [15]` / `Dados de golpe: 10d8 (120 pg)` / … / `Valor P.X: 600`), la de paréntesis (`CA: 6 (13); DG: 1 (8 PG)`)
   y las de PNJ con características (`FUE 15 (+1) DES …`), `Conjuros:` y `Equipo:`. Si el módulo no da los PX, se estiman por los DG (y se avisa en la ficha).
+- **Hojas de personaje** (pregenerados, PNJ de nivel alto): nombre, clase y nivel («Explorador nivel 4»), salvaciones de la hoja
+  (`Veneno o muerte 13; Varitas 15; …`) y ataques cuerpo a cuerpo / a distancia.
+- Las fichas de **otras ediciones** que algunos módulos traen en un apéndice (5.ª edición, 3.5/OGL) se ignoran.
 - **Tablas** con cabecera de dado (`1d8 Rumor`, `1d6 Encuentro aleatorio`, también de varias columnas) y listas numeradas tras un «tira 1d6».
 - **Títulos y texto para leer**: por tipo y tamaño de letra; el texto para leer se detecta por recuadros sombreados o párrafos en cursiva.
-- **Mapas**: imágenes con números de zona (OCR), con «mapa/plano/planta/nivel» cerca, y páginas con planos vectoriales o escaneados.
+- **Mapas**: imágenes con números de zona (OCR), con «mapa/plano/planta/nivel» cerca, páginas con planos vectoriales o escaneados,
+  las láminas del final del módulo (página casi sin texto, con su título encima: «Aldea de hombres lagarto») y planos con los números
+  de las zonas escritos como texto (entonces los pines van exactamente sobre cada número). Si el plano se llama como una sección
+  («Base rastilona»), sus pines enlazan con las zonas de esa sección.
 
 ## Limitaciones
 

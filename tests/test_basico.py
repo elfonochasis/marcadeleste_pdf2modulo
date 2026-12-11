@@ -160,3 +160,47 @@ class FormatosNuevos(unittest.TestCase):
         lineas = [("1", pymupdf.Rect(90, 90, 110, 110), 30), ("2", pymupdf.Rect(190, 290, 210, 310), 30), ("Sala", pymupdf.Rect(0, 0, 50, 10), 30)]
         z = zonas_texto(lineas, pymupdf.Rect(0, 0, 400, 400), {"1", "2"})
         self.assertEqual([(x["clave"], x["x"], x["y"]) for x in z], [("1", 0.25, 0.25), ("2", 0.5, 0.75)])
+
+
+class Cronicas(unittest.TestCase):
+    """Apéndice «Conversión de Aventuras en la Marca a Crónicas de la Marca»."""
+    def test_ca_y_salvacion(self):
+        from m2f import cronicas
+        self.assertEqual((cronicas.ca_cronicas(5), cronicas.ca_cronicas(-3)), (14, 22))
+        self.assertEqual([cronicas.categoria(c) for c in ("Guerrero", "Halfling", "Elfo", "Mago", "Clérigo")], ["F", "F", "M", "M", "M"])
+        t = cronicas.texto_ficha("CA: 6; DG: 1; Salvación: G1; Moral: 7", {"ts_clase": "Guerrero", "dg": 1})
+        self.assertEqual(t, "CA: 13; DG: 1; Salvación: física +1; Moral: 7")
+        self.assertIn("CA: 12", cronicas.texto_ficha("CA 7 [12]; DG 2"))
+
+    def test_clases_de_especie(self):
+        from m2f import cronicas
+        self.assertEqual(cronicas.especie_y_clase({"ts_clase": "Enano"}), ("Enano", "Guerrero"))
+        self.assertEqual(cronicas.especie_y_clase({"ts_clase": "Halfling"}), ("Mediano", "Ladrón"))
+        self.assertEqual(cronicas.especie_y_clase({"ts_clase": "Elfo", "conjuros": "dormir"}), ("Elfo", "Mago"))
+
+    def test_criatura_del_bestiario(self):
+        from m2f import cronicas
+        pr = {"id_modulo": "marca-x", "titulo": "X", "juego": "aventuras", "objetos": [],
+              "actores": [{"datos": {"nombre": "Ratas gigantes"}}, {"datos": {"nombre": "Bicho inventado"}}]}
+        p2 = cronicas.preparar(pr, REF, "cronicas")
+        self.assertEqual((p2["id_modulo"], p2["juego"]), ("marca-x-cronicas", "cronicas"))
+        self.assertEqual(p2["actores"][0]["en_sistema"]["name"], "Rata gigante")
+        self.assertIsNotNone(cronicas.doc_bestiario(REF, p2["actores"][0]))
+        self.assertIsNone(p2["actores"][1]["en_sistema"])
+        self.assertEqual(pr["juego"], "aventuras")          # el proyecto no se modifica
+
+
+class Cuadricula(unittest.TestCase):
+    def test_desfase_del_fondo(self):
+        from m2f.foundry import desfase
+        self.assertEqual(desfase({"tam": 100, "escala": 2, "offset_x": 10, "offset_y": 30}), (-20, 40))
+        self.assertEqual(desfase({}), (0, 0))
+
+    def test_recorte_del_token(self):
+        from PIL import Image
+        from m2f.enriquecer import recortar_token
+        with tempfile.TemporaryDirectory() as d:
+            im = Image.new("RGB", (200, 100), "white"); im.paste((255, 0, 0), (120, 20, 180, 80)); im.save(os.path.join(d, "a.png"))
+            f = recortar_token(os.path.join(d, "a.png"), d, "Prueba", {"x": 120, "y": 20, "lado": 60})
+            t = Image.open(os.path.join(d, f)).convert("RGB")
+            self.assertEqual(t.size, (400, 400)); r, g_, b_ = t.getpixel((200, 200)); self.assertTrue(r > 240 and g_ < 15 and b_ < 15)

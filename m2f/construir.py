@@ -67,7 +67,8 @@ def _tabla_html(t):
     return f"<table><thead><tr><th>{esc(t['dado'])}</th>{cab}</tr></thead><tbody>{filas}</tbody></table>"
 
 
-def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True, autor="", progreso=print, instalar=None):
+def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True, autor="", progreso=print, instalar=None, para=None):
+    """`para`: «aventuras» o «cronicas» (por defecto, el que se eligió en el editor o al extraer)."""
     from .validar import validar, ProyectoInvalido
     ruta_pr = os.path.join(carpeta_proyecto, "proyecto.json")
     if not os.path.exists(ruta_pr):
@@ -83,6 +84,11 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
         progreso(f"  ⚠ {aviso}")
     from .sistema import cargar_referencia
     ref = cargar_referencia()
+    from . import cronicas
+    juego = cronicas.objetivo(pr, para)
+    if juego != (pr.get("juego") or "aventuras") or juego == "cronicas":
+        progreso(f"  construyendo para {cronicas.nombre_juego(juego)}")
+    pr = cronicas.preparar(pr, ref, juego)
     M = Modulo(pr, ref)
     assets_src = os.path.join(carpeta_proyecto, "assets")
     ruta_assets = f"modules/{M.id}/assets"
@@ -96,7 +102,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     for a in pr.get("actores", []):
         if a.get("retrato") and (a.get("retrato_cambiado") or not a.get("token") or not os.path.exists(os.path.join(assets_src, a["token"]))):
             try:
-                a["token"] = recortar_token(os.path.join(assets_src, a["retrato"]), assets_src, a["datos"]["nombre"])
+                a["token"] = recortar_token(os.path.join(assets_src, a["retrato"]), assets_src, a["datos"]["nombre"], a.get("recorte"))
             except Exception as e:  # noqa: BLE001
                 progreso(f"  ⚠ no se ha podido recortar el token de {a['datos']['nombre']}: {e}"); a["token"] = None
         elif not a.get("retrato"):
@@ -213,7 +219,16 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                     hechos.add(a["uuid"])
                     if zona_actual:
                         encuentros.setdefault(zona_actual, []).append(b["actor"])
-                    partes.append(f"<section class=\"marca-ficha\"><p><strong>@UUID[{a['uuid']}]{{{esc(a['name'])}}}</strong></p><p><em>{esc(b['texto'])}</em></p></section>")
+                    texto = b["texto"]
+                    if M.juego == "cronicas" and pr.get("juego_origen", "aventuras") != "cronicas":
+                        ori = a.get("a") or {}
+                        if ori.get("_cronicas") == "bestiario" and a.get("doc"):
+                            sy = a["doc"]["system"]
+                            texto = cronicas.texto_ficha(texto, {"ts_cat": sy.get("saveCat") or "F", "dg": (sy.get("hd") or {}).get("count") or 1},
+                                                         sy["ac"]["value"], "valores del bestiario de Crónicas en la ficha")
+                        else:
+                            texto = cronicas.texto_ficha(texto, ori.get("datos"))
+                    partes.append(f"<section class=\"marca-ficha\"><p><strong>@UUID[{a['uuid']}]{{{esc(a['name'])}}}</strong></p><p><em>{esc(texto)}</em></p></section>")
                 else:
                     partes.append(f"<p><em>{esc(b['texto'])}</em></p>")
             elif t == "tabla":
@@ -275,7 +290,10 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     # Pines de zona y encuentros preparados en las escenas
     colocados, sin_pin = _pines_y_encuentros(M, pr, escenas, principal, zonas_pag, encuentros, actores)
     # Para el narrador: lo que hay que revisar a mano
-    M.diario("Para el narrador", _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados, sin_pin, validacion), orden=500)
+    pag_narr = _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados, sin_pin, validacion)
+    if M.juego == "cronicas" and pr.get("juego_origen", "aventuras") != "cronicas":
+        pag_narr.insert(0, {"nombre": "Conversión a Crónicas", "html": cronicas.pagina_notas([v["a"] for v in actores.values()], pr["juego_origen"])})
+    M.diario("Para el narrador", pag_narr, orden=500)
     # Diario de ilustraciones y mapas (para enseñar a los jugadores)
     pi = [{"nombre": im["nombre"] if im["nombre"] else f"Imagen {k + 1}", "tipo": "image", "src": f"{ruta_assets}/{im['archivo']}", "leyenda": f"Pág. {im['pag']}"}
           for k, im in enumerate(pr.get("imagenes", [])) if im.get("incluir", True)]
@@ -339,7 +357,7 @@ def _num_criaturas(n):
 def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
     """Pone en cada escena una nota por zona numerada (enlazada a su página del diario) y, si en esa zona hay criaturas con ficha,
     sus tokens (ocultos) junto al pin."""
-    from .foundry import mkid, STATS
+    from .foundry import mkid, STATS, desfase
     import math
     colocados, sin_pin = {}, {}
     pags = diario["pages"]
@@ -349,6 +367,8 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
         W, H = sc["width"], sc["height"]
         padx = math.ceil(sc.get("padding", 0) * W / g) * g
         pady = math.ceil(sc.get("padding", 0) * H / g) * g
+        dx, dy = desfase(im.get("cuadricula") or {})
+        padx, pady = padx + dx, pady + dy
         ocupadas, vistas = set(), set()
         # páginas del diario que se llaman como el plano («Base rastilona»)
         nombre_mapa = set(re.findall(r"[a-z]{5,}", norm(sc["name"]))) - {"mapa", "plano", "nivel", "planta"}
@@ -362,7 +382,7 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
                 continue
             # el plano se llama como una sección («Base rastilona»): las zonas de esa sección; si no, las más cercanas en el PDF
             propias = [c for c in cands if c[0] in seccion_mapa]
-            if seccion_mapa and not propias:
+            if seccion_mapa and not propias and not z.get("manual"):
                 continue      # el plano es de otra sección: ese número no es una de sus zonas (ruido del OCR)
             idx, _, tit = min(propias or cands, key=lambda c: abs((c[1] or 0) - im["pag"]))
             if idx >= len(pags):

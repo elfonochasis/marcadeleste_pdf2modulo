@@ -31,6 +31,20 @@ def p(t):
     return "".join(f"<p>{esc(x)}</p>" for x in str(t).split("\n") if x.strip())
 
 
+def desfase(cuad):
+    """Desplazamiento (px de la escena) del fondo para que las líneas de la cuadrícula dibujada en el mapa coincidan con las de
+    Foundry. `offset_x/offset_y` son la posición (px de la imagen) de una línea de la cuadrícula del mapa."""
+    tam = cuad.get("tam", 100)
+    out = []
+    for k in ("offset_x", "offset_y"):
+        v = (cuad.get(k) or 0) * cuad.get("escala", 1)
+        d = -(v % tam)
+        if d < -tam / 2:
+            d += tam
+        out.append(round(d))
+    return tuple(out)
+
+
 class Modulo:
     def __init__(self, proyecto, ref=None):
         self.pr = proyecto
@@ -62,7 +76,7 @@ class Modulo:
     # ---------- actores ----------
     def _ref_doc(self, uuid):
         if not hasattr(self, "_por_uuid"):
-            self._por_uuid = {o["uuid"]: o["doc"] for o in (self.ref or {}).get("objetos", [])}
+            self._por_uuid = {o["uuid"]: o["doc"] for o in (self.ref or {}).get("objetos", []) + (self.ref or {}).get("actores", [])}
         return self._por_uuid.get(uuid)
 
     def _plantilla(self, clave, datos):
@@ -131,7 +145,11 @@ class Modulo:
             "xp": d.get("px") or 0, "count": d.get("numero") or "", "size": d.get("tamano") or "", "intelligence": d.get("inteligencia") or "", "kind": "humanoide" if pnj else "",
             "hireling": False, "role": "", "loyalty": 7, "wage": "", "employer": "",
             "special": p(d["especial"]) if d.get("especial") else "", "notes": notas}
+        if cron:
+            sistema = self._cronicas(a, d, sistema, items, _id, notas)
         sistema = self._plantilla("Actor.npc", sistema)
+        if cron:
+            sistema.pop("saves", None)      # en Crónicas la salvación es una sola tirada física o mental
         img = a.get("img") or (f"{ruta_assets}/{a['retrato']}" if a.get("retrato") else (IMG["pnj"] if pnj else IMG["criatura"]))
         token_img = f"{ruta_assets}/{a['token']}" if a.get("token") else img
         doc = {"_id": _id, "name": d["nombre"], "type": "npc", "img": img, "system": sistema, "items": items, "effects": [],
@@ -141,6 +159,41 @@ class Modulo:
                "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": d.get("pag")}}, "_stats": STATS, "_key": f"!actors!{_id}"}
         self.docs["actores"].append(doc)
         return doc
+
+    def _cronicas(self, a, d, sistema, items, _id, notas):
+        """Conversión a Crónicas: valores del bestiario de Crónicas si la criatura está en él; si no, CA 19 − CA y salvación F/M (+DG)."""
+        from . import cronicas
+        sistema.pop("saves", None)
+        if (d.get("alineamiento") or "").lower() in ("neutral", "neutro"):
+            sistema["alignment"] = "Neutral (N)"
+        bdoc = None if (a.get("valores_aventura") or cronicas.es_aventurero(d)) else cronicas.doc_bestiario(self.ref or {}, a)
+        if bdoc:
+            nuevo = copy.deepcopy(bdoc["system"])
+            if (nuevo.get("hd") or {}).get("count") == d["dg"] and d.get("pg"):
+                nuevo["hp"] = {"value": d["pg"], "max": d["pg"]}          # los PG que da la aventura (misma criatura, mismos DG)
+            nuevo["count"] = d.get("numero") or nuevo.get("count", "")
+            nuevo["ruleset"] = "cronicas"
+            nuevo["notes"] = (notas + f"<p><em>Valores del bestiario de Crónicas de la Marca: @UUID[{a['en_sistema']['uuid']}]{{{esc(a['en_sistema']['name'])}}}.</em></p>")
+            # ataques del bestiario en lugar de los leídos del texto de Aventuras
+            items[:] = [i for i in items if i["type"] != "weapon"]
+            for k, it in enumerate(bdoc.get("items") or []):
+                it = copy.deepcopy(it); iid = mkid(_id, "cro", k, it.get("name", ""))
+                it.update({"_id": iid, "folder": None, "ownership": {"default": 0}, "flags": {}, "_stats": STATS, "_key": f"!actors.items!{_id}.{iid}"})
+                items.insert(k, it)
+            a["_cronicas"] = "bestiario"
+            for k in ("hireling", "role", "loyalty", "wage", "employer"):
+                nuevo.setdefault(k, sistema.get(k))
+            return nuevo
+        cat = d.get("ts_cat") or cronicas.categoria(d.get("ts_clase"))
+        ec = cronicas.especie_y_clase(d) if cronicas.es_aventurero(d) else None
+        if ec:
+            cat = cronicas.categoria(ec[1])
+            sistema["notes"] = notas + f"<p><em>En Crónicas: {ec[0].lower()} {ec[1].lower()} de nivel {d.get('ts_nivel') or d['dg']} (en Aventuras: {esc(d.get('ts_clase') or '')}).</em></p>"
+        sistema["saveCat"] = cat
+        sistema["saveText"] = "Físicas" if cat == "F" else "Mentales"
+        sistema["ac"] = {"value": d.get("ca_asc") if d.get("ca_asc") is not None else cronicas.ca_cronicas(d["ca"]), "alt": ""}
+        a["_cronicas"] = "convertida"
+        return sistema
 
     # ---------- objetos ----------
     def objeto(self, o):
@@ -191,8 +244,9 @@ class Modulo:
         im["_id"] = _id
         src = f"{ruta_assets}/{im['archivo']}"
         cuad = im.get("cuadricula") or {}
+        dx, dy = desfase(cuad)
         doc = {"_id": _id, "name": im["nombre"], "active": False, "navigation": False, "navName": "", "thumb": f"{ruta_assets}/thumbs/{im['archivo']}",
-               "background": {"src": src, "fit": "fill", "anchorX": 0.5, "anchorY": 0.5, "offsetX": 0, "offsetY": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "tint": "#ffffff", "alphaThreshold": 0},
+               "background": {"src": src, "fit": "fill", "anchorX": 0.5, "anchorY": 0.5, "offsetX": dx, "offsetY": dy, "scaleX": 1, "scaleY": 1, "rotation": 0, "tint": "#ffffff", "alphaThreshold": 0},
                "width": round(im["ancho"] * cuad.get("escala", 1)), "height": round(im["alto"] * cuad.get("escala", 1)), "padding": 0.1, "backgroundColor": "#1e1e1e",
                "grid": {"type": cuad.get("tipo", 1), "size": cuad.get("tam", 100), "style": "solidLines", "thickness": 1, "color": "#000000",
                         "alpha": cuad.get("opacidad", 0), "distance": cuad.get("distancia", 1.5), "units": cuad.get("unidades", "m")},
@@ -266,7 +320,14 @@ class Modulo:
                           "ownership": {"PLAYER": "NONE" if k in ("aventura", "diarios", "actores", "escenas", "tablas") else "OBSERVER", "ASSISTANT": "OWNER"}})
             usados.append(k)
         if assets_origen and os.path.isdir(assets_origen):
-            shutil.copytree(assets_origen, os.path.join(destino, "assets"))
+            # la galería (todas las imágenes del PDF) solo se copia en lo que usa el módulo (retratos elegidos en el editor)
+            shutil.copytree(assets_origen, os.path.join(destino, "assets"), ignore=shutil.ignore_patterns("galeria"))
+            texto = json.dumps(self.docs, ensure_ascii=False)
+            for rel in set(re.findall(r"/assets/(galeria/[^\s\"']+?\.webp)", texto)):
+                o = os.path.join(assets_origen, rel)
+                if os.path.exists(o):
+                    os.makedirs(os.path.dirname(os.path.join(destino, "assets", rel)), exist_ok=True)
+                    shutil.copy2(o, os.path.join(destino, "assets", rel))
         manifest = {"id": self.id, "title": self.pr["titulo"], "description": f"<p>Compendio generado automáticamente a partir del PDF «{esc(os.path.basename(self.pr.get('fuente', '')))}» para el sistema La Marca del Este.</p>",
                     "version": self.pr.get("version", "1.0.0"), "authors": [{"name": autor or "marca2foundry"}],
                     "compatibility": {"minimum": "13", "verified": "14"},

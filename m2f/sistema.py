@@ -140,6 +140,9 @@ def generar_referencia(repo, destino=REF_USUARIO, progreso=print):
                 ref["formato"].setdefault(k, set()).update(cl)
             if resto in COMPLETOS and tipo == "Item":
                 ref["objetos"].append({"juego": juego, "pack": pack, "uuid": uuid, "doc": _limpia(doc)})
+            elif resto == "bestiario" and tipo == "Actor" and "system" in doc:
+                # fichas completas del bestiario: en Crónicas se usan sus valores para las criaturas que ya existen
+                ref.setdefault("actores", []).append({"juego": juego, "pack": pack, "uuid": uuid, "doc": _limpia(doc)})
         if resto == "clases":
             for f in glob.glob(os.path.join(src, pack, "*.json")):
                 doc = json.load(open(f, encoding="utf-8"))
@@ -153,7 +156,8 @@ def generar_referencia(repo, destino=REF_USUARIO, progreso=print):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(ref, f, ensure_ascii=False, separators=(",", ":"))
     os.replace(tmp, destino)
-    progreso(f"  referencia del sistema {sysj['version']}: {len(ref['indice'])} entradas, {len(ref['objetos'])} objetos y conjuros completos")
+    progreso(f"  referencia del sistema {sysj['version']}: {len(ref['indice'])} entradas, {len(ref['objetos'])} objetos y conjuros completos, "
+             f"{len(ref.get('actores', []))} criaturas de los bestiarios")
     return ref
 
 

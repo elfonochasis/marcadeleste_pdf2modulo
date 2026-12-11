@@ -15,6 +15,12 @@ def _variantes(n):
         vs |= {n[:-2], n[:-1]}
     elif n.endswith("s") and len(n) > 4:
         vs.add(n[:-1])
+    palabras = n.split()
+    if 1 < len(palabras) <= 3:          # «ratas gigantes» → «rata gigante»
+        import itertools
+        opciones = [[w] + ([w[:-1]] if w.endswith("s") and len(w) > 3 else []) + ([w[:-2]] if w.endswith("es") and len(w) > 5 else [])
+                    for w in palabras]
+        vs |= {" ".join(c) for c in itertools.product(*opciones)}
     return vs
 
 
@@ -107,10 +113,18 @@ def retratos(actores, imgs, assets, progreso=lambda *a, **k: None):
             im["retrato_de"] = d["nombre"]
 
 
-def recortar_token(ruta, assets, nombre):
+def recortar_token(ruta, assets, nombre, recorte=None):
+    """Token cuadrado de 400 px. `recorte` = {x, y, lado} en px de la imagen (elegido en el editor); sin él, recorte automático."""
     from .foundry import slug
     with Image.open(ruta) as im:
         im = im.convert("RGBA")
+        if recorte and recorte.get("lado"):
+            x, y, l = (int(round(recorte.get(k) or 0)) for k in ("x", "y", "lado"))
+            t = im.crop((x, y, x + l, y + l)).resize((400, 400), Image.LANCZOS)   # fuera de la imagen queda transparente
+            os.makedirs(os.path.join(assets, "tokens"), exist_ok=True)
+            archivo = f"tokens/{slug(nombre, 40)}.webp"
+            t.save(os.path.join(assets, archivo), "WEBP", quality=88)
+            return archivo
         bb = im.getchannel("A").getbbox()
         if bb:
             im = im.crop(bb)

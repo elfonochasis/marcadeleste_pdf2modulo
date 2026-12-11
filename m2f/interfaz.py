@@ -26,7 +26,7 @@ button.s,a.s{background:#eee;color:#8a2a22}.ok{color:#2a6a22}.err{color:#a00}sma
 <main>
 <div id="zona"><b>Arrastra aquí el PDF de la aventura</b><br><small>o haz clic para elegirlo (puedes soltar varios)</small>
 <input type="file" id="fich" accept="application/pdf" multiple hidden>
-<div class="opc"><label>Juego <select id="juego"><option value="aventuras">Aventuras en la Marca del Este</option><option value="cronicas">Crónicas de la Marca</option></select></label>
+<div class="opc"><label>Juego <select id="juego"><option value="aventuras">Aventuras en la Marca del Este</option><option value="cronicas">Crónicas de la Marca</option><option value="aventuras>cronicas">Aventuras → módulo para Crónicas (conversión)</option></select></label>
 <label>OCR <select id="ocr"><option value="auto">automático</option><option value="siempre">siempre</option><option value="nunca">nunca</option></select></label>
 <label><input type="checkbox" id="sinimg"> sin imágenes (más rápido)</label></div></div>
 <div id="trabajos"></div>
@@ -202,7 +202,9 @@ class Manejador(BaseHTTPRequestHandler):
                 with open(pdf, "rb") as f:
                     if f.read(5) != b"%PDF-":
                         return self._json({"error": "El archivo no es un PDF válido"}, 400)
-                opciones = {"juego": q.get("juego", ["aventuras"])[0], "ocr": q.get("ocr", ["auto"])[0], "imagenes_on": not q.get("sin_imagenes", [""])[0]}
+                j = q.get("juego", ["aventuras"])[0]
+                opciones = {"juego": j.split(">")[0] if j.split(">")[0] in ("aventuras", "cronicas") else "aventuras",
+                            "para": "cronicas" if j.endswith(">cronicas") else None, "ocr": q.get("ocr", ["auto"])[0], "imagenes_on": not q.get("sin_imagenes", [""])[0]}
                 _lanzar(pid, pdf, carpeta, opciones)
                 return self._json({"id": pid})
             if partes[:2] == ["api", "proyecto"] and len(partes) == 3:
@@ -240,10 +242,9 @@ class Manejador(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ util
     def _modulo(self, c):
-        for d in os.listdir(c):
-            if d.startswith("marca-") and os.path.isfile(os.path.join(c, d, "module.json")):
-                return os.path.join(c, d)
-        return None
+        """El último módulo construido (puede haber uno para Aventuras y otro para Crónicas)."""
+        ms = [os.path.join(c, d) for d in os.listdir(c) if d.startswith("marca-") and os.path.isfile(os.path.join(c, d, "module.json"))]
+        return max(ms, key=lambda m: os.path.getmtime(os.path.join(m, "module.json"))) if ms else None
 
     def _zip(self, c):
         m = self._modulo(c)
@@ -282,9 +283,14 @@ def _lanzar(pid, pdf, carpeta, opciones):
             with CANDADO:
                 ex.extraer(pdf, carpeta, juego=opciones["juego"], ocr=opciones["ocr"], imagenes_on=opciones["imagenes_on"],
                            ref=sistema.cargar_referencia(), progreso=reg, forzar=True)
+                if opciones.get("para"):          # que el editor y «Construir módulo» recuerden la elección
+                    import json as _j
+                    rp = os.path.join(carpeta, "proyecto.json"); pj = _j.load(open(rp, encoding="utf-8")); pj["construir_para"] = opciones["para"]
+                    with open(rp, "w", encoding="utf-8") as f:
+                        _j.dump(pj, f, ensure_ascii=False, indent=1)
                 informe.generar(carpeta)
                 estado["fase"] = "Construyendo el módulo…"
-                co.construir(carpeta, progreso=salida)
+                co.construir(carpeta, progreso=salida, para=opciones.get("para"))
             estado["fase"] = "Listo"
         except Exception as e:  # noqa: BLE001
             estado["error"] = str(e).splitlines()[0]

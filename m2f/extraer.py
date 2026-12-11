@@ -237,6 +237,10 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             for im in imgs:
                 im["incluir"] = True
         progreso(f"  imágenes: {len(imgs)} ({sum(1 for i in imgs if i['tipo'] == 'mapa')} mapas)")
+    galeria = []
+    if imagenes_on:
+        with reg.etapa("galería"):
+            galeria = imagenes.galeria(ruta_pdf, os.path.join(salida, "assets"), progreso=progreso)
     # 6b) comparación con el sistema, conjuros, retratos y tesoros
     with reg.etapa("comparación con el sistema"):
         if ref:
@@ -286,7 +290,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     proyecto = {"version_formato": 1, "version": "1.0.0", "titulo": titulo, "codigo": codigo, "id_modulo": "marca-" + slug((codigo + " " if codigo else "") + titulo, 40),
                 "juego": juego, "fuente": os.path.abspath(ruta_pdf), "paginas_pdf": doc.paginas, "paginas_ocr": doc.paginas_ocr,
                 "diario": paginas, "tablas_html": {str(k): {"dado": v["dado"], "columnas": v["columnas"], "filas": [{"rango": f["rango"], "celdas": f["celdas"]} for f in v["filas"]]} for k, v in tablas_html.items()},
-                "actores": actores, "objetos": objs, "tablas": tablas_out, "imagenes": imgs, "tesoros": tesoros_out,
+                "actores": actores, "objetos": objs, "tablas": tablas_out, "imagenes": imgs, "galeria": galeria, "tesoros": tesoros_out,
                 "claves_zona": sorted(claves_zona, key=lambda x: (len(x), x)), "avisos": reg.avisos}
     previo = os.path.join(salida, "proyecto.json.bak")
     if os.path.exists(previo):   # se mantiene la versión del módulo para que Foundry vea la actualización

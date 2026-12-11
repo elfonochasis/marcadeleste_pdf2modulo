@@ -100,10 +100,17 @@ Para trabajar sin red: variable de entorno `MARCA2FOUNDRY_SIN_RED=1`.
 
 La extracción es automática y conviene echarle un vistazo. **`revision.html`** (o «Revisar y editar» en la interfaz) es un editor por pestañas:
 
+- **Módulo para** (en la cabecera): *Aventuras en la Marca del Este* o *Crónicas de la Marca* (ver más abajo).
 - **PNJ y criaturas**: todos los datos de la ficha (CA, DG, PG, BA, movimiento, salvaciones —por clase y nivel o a mano—, moral, PX, alineamiento,
-  tesoro…), sus **ataques** (añadir, quitar, cambiar daño), sus conjuros, el **retrato/token** y «usar la ficha del sistema».
+  tesoro…), sus **ataques** (añadir, quitar, cambiar daño), sus conjuros y «usar la ficha del sistema».
+  **Elegir retrato y recorte del token…** abre la **galería con todas las imágenes del PDF** (las de la página de la ficha primero): eliges una
+  y ajustas el círculo del token (arrastrar para moverlo, esquina o rueda del ratón para el tamaño). Al construir se recorta el token de 400×400.
 - **Objetos, tablas y tesoros**: incluir o no, nombre y tipo.
-- **Imágenes y mapas**: mapa o ilustración, nombre, pines detectados.
+- **Imágenes y mapas**: mapa o ilustración y nombre. En los mapas, **Pines y cuadrícula…** abre el plano a pantalla completa:
+  - **pines**: arrástralos para recolocarlos; pulsa una clave (en rojo las que faltan) y después el punto del mapa para colocarla; «quitar» borra el seleccionado.
+  - **cuadrícula**: se superpone al plano. Ajusta el tamaño de la casilla (px del plano), el desplazamiento X/Y, la distancia por casilla, las unidades
+    y la opacidad en Foundry, o usa **📏 Medir**: pulsa dos cruces de la cuadrícula a N casillas en la misma fila o columna. Al construir, la escena
+    se escala para que la casilla mida 100 px y el fondo se desplaza para que la cuadrícula del plano coincida con la de Foundry (pines y tokens incluidos).
 - **Diario**: renombrar páginas, **fusionar** una página con la siguiente o **dividirla** por uno de sus subtítulos.
 
 Fuera de la interfaz, **Guardar proyecto.json** descarga el archivo corregido; dentro, guarda directamente. Muestra también los avisos de la extracción.
@@ -114,6 +121,22 @@ Antes de construir se valida todo: los valores imposibles se corrigen y se avisa
 
 Los identificadores de los documentos son estables: reconstruir no rompe los enlaces. Si vuelves a extraer, el OCR no se repite (se guarda en `.cache_ocr`),
 y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con `--forzar`.
+
+## Crónicas de la Marca
+
+Cualquier proyecto se puede construir para **Crónicas de la Marca**: en el editor, «Módulo para: Crónicas de la Marca», o en la línea de órdenes
+`construir <carpeta> --para cronicas` (también con `convertir` y `lote`). Se crea un módulo aparte (`…-cronicas`) que sigue el apéndice
+*Conversión de Aventuras en la Marca a Crónicas de la Marca* y usa los compendios `cronicas-*` del sistema:
+
+- **Criaturas del bestiario de Crónicas** (*Goblin*, *Rata gigante*, *Zombi*…): la ficha toma los valores de Crónicas (CA, DG, ataques, salvación…),
+  conservando el nombre, el número y los PG del módulo si los DG coinciden. Las variantes que el módulo modifica se convierten.
+- **Criaturas que no están**: conservan DG y ataques, **CA = 19 − CA** de Aventuras (CA 5 → 14, CA −3 → 22), BA = DG y salvación **física**
+  (salvan como guerrero, ladrón, enano o halfling) o **mental** (elfo, clérigo, druida o mago) con los DG como bonificador.
+- **Aventureros**: conservan el nivel; un enano pasa a enano guerrero, un mediano a mediano ladrón y un elfo a elfo mago (si lanza conjuros) o elfo guerrero.
+- **Objetos y conjuros** se enlazan con su equivalente de los compendios de Crónicas (por nombre).
+- Los bloques de estadísticas del diario muestran la CA y la salvación de Crónicas, y «Para el narrador» trae una página **Conversión a Crónicas**
+  con la lista de criaturas tomadas del bestiario y convertidas, la equivalencia de salvaciones (parálisis → FUE, aliento → DES, veneno → CON,
+  varitas → INT, conjuros → SAB, encantamiento y miedo → CAR) y la regla de las tiradas de característica (dificultad 1).
 
 ## Robustez
 
@@ -143,12 +166,13 @@ y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con
 ## Limitaciones
 
 - Es una conversión automática: revisa las fichas raras (atributos fuera de lo normal, ataques sin daño claro) y los objetos detectados.
-- Las escenas se crean sin muros ni luces. Si no se detecta la cuadrícula, queda oculta: ajústala con la herramienta de cuadrícula de Foundry.
+- Las escenas se crean sin muros ni luces. Si no se detecta la cuadrícula (cuadrículas de puntos o muy tenues), ajústala en el editor con **Pines y cuadrícula…**.
 - La detección de mapas es la parte menos fiable: revisa en el editor qué imágenes son mapas.
 - Los **pines de zona** se colocan leyendo los números dibujados en el plano: funciona bien con números grandes y claros sobre fondo limpio
   (planos de mazmorra), peor con letra a mano muy pequeña, planos isométricos o escaneados. Los pines dudosos llevan «?» y «Para el narrador»
-  lista las zonas sin pin (arrastra su página del diario a la escena para crearlo).
-- Los **retratos** se asignan por cercanía (misma página o pie de imagen con el nombre): revísalos en el editor.
+  lista las zonas sin pin: colócalos o recolócalos en el editor con **Pines y cuadrícula…**.
+- Los **retratos** se asignan por cercanía (misma página o pie de imagen con el nombre): cámbialos en el editor desde la galería del PDF.
+  Los proyectos extraídos con versiones anteriores crean la galería al abrir el editor si el PDF sigue en el mismo sitio.
 - Los **tesoros** de otras divisas (dinares…) se muestran tal cual, sin convertir a mo.
 - Los PDF escaneados dependen de la calidad del OCR (los títulos con letra decorativa pueden salir mal).
 - Los PDF del Codex son de sus autores y de La Marca del Este: usa el módulo para tu mesa y no lo redistribuyas sin permiso.

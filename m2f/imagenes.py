@@ -465,3 +465,70 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
                 pass
     progreso("", fin="\r")
     return out
+
+
+# ---------------------------------------------------------------- galería
+def galeria(ruta_pdf, carpeta_assets, progreso=lambda *a, **k: None, minimo=64):
+    """Todas las imágenes del PDF (sin duplicados ni fondos de página repetidos) en assets/galeria/, con miniatura, para elegir
+    retratos en el editor. → [{archivo, min, pag, ancho, alto}] (rutas relativas a assets)."""
+    import hashlib
+    dest = os.path.join(carpeta_assets, "galeria")
+    os.makedirs(os.path.join(dest, "min"), exist_ok=True)
+    pdf = pymupdf.open(ruta_pdf)
+    usos = collections.Counter()
+    for page in pdf:
+        for x in {i[0] for i in page.get_images()}:
+            usos[x] += 1
+    out, vistos, hechos = [], set(), set()
+    for pn, page in enumerate(pdf):
+        area = page.rect.width * page.rect.height
+        for info in page.get_image_info(xrefs=True):
+            x = info.get("xref")
+            if not x or x in hechos:
+                continue
+            hechos.add(x)
+            r = pymupdf.Rect(info["bbox"]) & page.rect
+            if usos[x] >= 3 and r.get_area() > 0.8 * area:
+                continue                      # fondo de página o marco repetido
+            try:
+                pix = pymupdf.Pixmap(pdf, x)
+                if pix.width < minimo or pix.height < minimo:
+                    continue
+                smask = pdf.xref_get_key(x, "SMask")
+                if smask[0] == "xref":
+                    try:
+                        mask = pymupdf.Pixmap(pdf, int(smask[1].split()[0]))
+                        if pix.alpha:
+                            pix = pymupdf.Pixmap(pix, 0)
+                        if pix.colorspace and pix.colorspace.n not in (1, 3):
+                            pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+                        pix = pymupdf.Pixmap(pix, mask)
+                    except Exception:  # noqa: BLE001
+                        pass
+                if pix.alpha:
+                    img = Image.frombytes("RGBA", (pix.width, pix.height), pix.samples)
+                    if pix.colorspace and pix.colorspace.n == 1:
+                        img = Image.frombytes("LA", (pix.width, pix.height), pix.samples).convert("RGBA")
+                else:
+                    img = _pix_a_pil(pix)
+            except Exception:  # noqa: BLE001
+                continue
+            from PIL import ImageStat
+            if ImageStat.Stat(img.convert("L")).stddev[0] < 4:
+                continue                      # imagen casi de un solo color (máscaras, rellenos, papel)
+            firma = hashlib.md5(img.convert("L").resize((32, 32)).tobytes()).hexdigest()
+            if firma in vistos:
+                continue
+            vistos.add(firma)
+            nombre = f"p{pn + 1:03d}-{x}.webp"
+            if img.mode not in ("RGB", "RGBA", "L"):
+                img = img.convert("RGBA" if "A" in img.mode else "RGB")
+            if max(img.size) > 2048:
+                f = 2048 / max(img.size)
+                img = img.resize((int(img.width * f), int(img.height * f)), Image.LANCZOS)
+            img.save(os.path.join(dest, nombre), "WEBP", quality=85, method=4)
+            mini = img.copy(); mini.thumbnail((180, 180))
+            mini.save(os.path.join(dest, "min", nombre), "WEBP", quality=70)
+            out.append({"archivo": f"galeria/{nombre}", "min": f"galeria/min/{nombre}", "pag": pn + 1, "ancho": img.width, "alto": img.height})
+    progreso(f"  galería: {len(out)} imágenes del PDF para elegir retratos")
+    return out

@@ -18,7 +18,7 @@ import argparse, glob, json, os, shutil, subprocess, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 
 
 def _ref():

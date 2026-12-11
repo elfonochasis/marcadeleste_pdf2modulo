@@ -132,7 +132,9 @@ class Manejador(BaseHTTPRequestHandler):
             shutil.copyfileobj(f, self.wfile)
 
     def _carpeta(self, pid):
-        if not re.fullmatch(r"[a-z0-9\-]+", pid or ""):
+        # carpetas creadas desde la interfaz o con «convertir … -o» (mayúsculas, «_»); nunca rutas («..», «/»)
+        pid = urllib.parse.unquote(pid or "")
+        if not re.fullmatch(r"[A-Za-z0-9_\-][A-Za-z0-9_.\-]*", pid) or ".." in pid:
             return None
         c = os.path.join(self.servidor_carpeta, pid)
         return c if os.path.isdir(c) else None

@@ -227,3 +227,52 @@ class DosReglamentos(unittest.TestCase):
         d = {"ficha": "CA 7 [12]; DG 1", "ca": 7, "ca_asc": 12}; _ca_cronicas(d)
         self.assertEqual((d["ca"], d["ca_asc"]), (7, 12))
         self.assertEqual(fichas._ts("Mentales +2", 1)[2:3], ("M",))
+
+
+class TablasTesorosObjetos(unittest.TestCase):
+    def _linea(self, texto, x, y, pag=1, tam=10.0, negrita=False, col=0):
+        from types import SimpleNamespace
+        return SimpleNamespace(texto=texto, x0=x, x1=x + 5.5 * len(texto), y0=y, y1=y + tam, pag=pag, tam=tam, negrita=negrita,
+                               decorativa=False, col=col, cursiva=False, spans=[(texto, negrita, False)])
+
+    def _doc(self, lineas):
+        from types import SimpleNamespace
+        return SimpleNamespace(lineas=lineas, ancho=595, cuerpo=10.0)
+
+    def test_tabla_con_titulo_d100_y_rangos(self):
+        from m2f import tablas
+        L = [self._linea("Tabla de encuentros en el bosque", 150, 100, negrita=True)]
+        y = 116
+        for a, b, t in [("01 - 20", None, "1d6 Lobos."), ("21 - 60", None, "Clima/Terreno."), ("61 - 99", None, "2d4 Orcos."), ("00", None, "Un dragón.")]:
+            L += [self._linea(a, 42, y), self._linea(t, 84, y)]; y += 15
+        tb = tablas.detectar_maquetadas(self._doc(L))
+        self.assertEqual(len(tb), 1)
+        t = tb[0]
+        self.assertEqual((t["dado"], t["titulo"]), ("1d100", "Tabla de encuentros en el bosque"))
+        self.assertEqual([f["rango"] for f in t["filas"]], [[1, 20], [21, 60], [61, 99], [100, 100]])
+        self.assertEqual(t["filas"][0]["celdas"], ["1d6 Lobos"])
+
+    def test_celda_con_dados_no_es_cabecera(self):
+        from m2f import tablas
+        L = [self._linea("1d6", 42, 100, negrita=True), self._linea("Resultado", 84, 100, negrita=True)]
+        L += [self._linea("1", 45, 115), self._linea("2d6 orcos", 84, 115), self._linea("2-5", 42, 130), self._linea("Nada", 84, 130), self._linea("6", 45, 145), self._linea("1 troll", 84, 145)]
+        tb = tablas.detectar_maquetadas(self._doc(L))
+        self.assertEqual(len(tb), 1)
+        self.assertEqual([f["rango"] for f in tb[0]["filas"]], [[1, 1], [2, 5], [6, 6]])
+
+    def test_tesoros(self):
+        from m2f.enriquecer import tesoro_de_frase, valor_tesoro
+        mon, objs, notas = tesoro_de_frase("En el cofre hay 300 mo, 2d6 x 10 mp, 2 ópalos con valor 1.000 mo cada uno y un collar de perlas (500 mo).")
+        self.assertEqual(mon["oro"], 300); self.assertEqual(mon["plata"], "2d6x10")
+        self.assertIn((2, "ópalos", 1000, "gema"), [(o["cantidad"], o["que"], o["valor_unidad"], o["tipo"]) for o in objs])
+        self.assertIn(("collar de perlas", "joya"), [(o["que"], o["tipo"]) for o in objs])
+        self.assertEqual(valor_tesoro(mon, objs), 300 + 2000 + 500 + 7)
+        mon, objs, notas = tesoro_de_frase("En guarida: 5.000 monedas de oro, 5 gemas, 1 joya, 30% de posibilidades de 5 objetos mágicos.")
+        self.assertEqual(mon, {"oro": 5000}); self.assertEqual(len(objs), 2); self.assertTrue(notas and notas[0].startswith("30%"))
+
+    def test_nombres_de_objetos(self):
+        from m2f.objetos import recortar
+        self.assertEqual(recortar("Anillo de Almacenar conjuros Bastón de defensa 8 Kg"), ("Anillo de Almacenar conjuros", 1))
+        self.assertEqual(recortar("Poción de curación x3"), ("Poción de curación", 3))
+        self.assertEqual(recortar("Pociones de curar heridas moderadas")[0], "Poción de curar heridas moderadas")
+        self.assertEqual(recortar("Libro de los muertos durante los siguientes tres días")[0], "Libro de los muertos")

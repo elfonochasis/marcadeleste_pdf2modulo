@@ -105,7 +105,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     abrir_pdf(ruta_pdf)
     proteger_ediciones(salida, forzar)
     progreso(f"Leyendo {os.path.basename(ruta_pdf)}…")
-    doc = pdfdoc.cargar(ruta_pdf, ocr=ocr, progreso=progreso, cache=os.path.join(salida, ".cache_ocr"))
+    doc = pdfdoc.cargar(ruta_pdf, ocr=ocr, progreso=progreso, cache=_dir_cache(salida))
     if doc.paginas_ocr:
         progreso(f"  páginas leídas por OCR: {', '.join(map(str, doc.paginas_ocr))}")
     if sum(len(l.texto) for l in doc.lineas) < 200:
@@ -132,12 +132,20 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     with reg.etapa("tablas aleatorias"):
         listas = tablas.detectar_listas(pars)
         for k, t in enumerate(tabs):
-            nombre_base = _nombre_tabla(pars, f"⟦TABLA:{k}⟧", seccion_de)
-            for c, col in enumerate(t["columnas"]):
-                nombre = nombre_base if len(t["columnas"]) == 1 else f"{nombre_base}: {col}"
-                tablas_out.append({"incluir": True, "nombre": nombre, "dado": t["dado"], "pag": t["pag"], "grupo": k, "columna": col,
-                                   "filas": [{"rango": f["rango"], "texto": f["celdas"][c] if c < len(f["celdas"]) else ""} for f in t["filas"]]})
-            tablas_html[k] = t
+            nombre_base = _limpia_titulo(t["titulo"]) if t.get("titulo") else _nombre_tabla(pars, f"⟦TABLA:{k}⟧", seccion_de)
+            cols = t["columnas"]
+            largas = [sum(len(f["celdas"][c]) for f in t["filas"] if c < len(f["celdas"])) / max(1, len(t["filas"])) for c in range(len(cols))]
+            if len(cols) == 2 and largas[1] > 30 and largas[0] < 30:
+                # «Resultado | Efecto»: una sola tabla con las dos celdas
+                tablas_out.append({"incluir": True, "nombre": nombre_base, "dado": t["dado"], "pag": t["pag"], "grupo": k, "columna": " / ".join(cols),
+                                   "filas": [{"rango": f["rango"], "texto": (f"{f['celdas'][0]}: {f['celdas'][1]}" if f["celdas"][0] else f["celdas"][1])}
+                                             for f in t["filas"]]})
+            else:
+                for c, col in enumerate(cols):
+                    nombre = nombre_base if len(cols) == 1 else f"{nombre_base}: {col}"
+                    tablas_out.append({"incluir": True, "nombre": nombre, "dado": t["dado"], "pag": t["pag"], "grupo": k, "columna": col,
+                                       "filas": [{"rango": f["rango"], "texto": f["celdas"][c] if c < len(f["celdas"]) else ""} for f in t["filas"]]})
+            tablas_html[k] = {x: v for x, v in t.items() if x not in ("ancla", "lineas")}
         for t in listas:
             k = len(tabs) + len(lista_idx)
             nombre = _limpia_titulo(seccion_de[t["inicio"]]) or "Tabla"
@@ -205,6 +213,8 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     with reg.etapa("objetos"):
         if cat:
             for e in objetos.detectar(pars, cat, titulo):
+                if e.get("cantidad", 1) > 1:
+                    e["doc"]["system"]["quantity"] = e["cantidad"]
                 objs.append({"incluir": True, **e})
             nombres = {norm(o["doc"]["name"]) for o in objs}
             for a in actores:
@@ -235,7 +245,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
                 if m and (p.tipo == "titulo" or len(p.texto) > 20):
                     claves.add(m.group(1))
             imgs = imagenes.extraer(doc, os.path.join(salida, "assets"), slug(titulo, 30), titulos_pag, progreso=progreso, claves=claves if len(claves) >= 4 else None,
-                                    cache=os.path.join(salida, ".cache_ocr"))
+                                    cache=_dir_cache(salida))
             for im in imgs:
                 im["incluir"] = True
         progreso(f"  imágenes: {len(imgs)} ({sum(1 for i in imgs if i['tipo'] == 'mapa')} mapas)")
@@ -252,7 +262,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     with reg.etapa("conjuros"):
         n = 0
         for a in actores:
-            a["conjuros"] = enriquecer.conjuros_de(a["datos"].get("conjuros"), cat)
+            a["conjuros"] = enriquecer.conjuros_de(a["datos"].get("conjuros"), cat, a["datos"].get("ts_clase"))
             n += len(a["conjuros"])
             for c in a["conjuros"]:
                 if not c["uuid_ref"]:
@@ -268,6 +278,10 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     tesoros_out = []
     with reg.etapa("tesoros"):
         tesoros_out = enriquecer.tesoros(pars, seccion_de, actores, excluir=set(par_ficha))
+        # los objetos mágicos que nombra cada tesoro (para enlazarlos)
+        for t in tesoros_out:
+            fn = norm(t["frase"])
+            t["magicos"] = [o["clave"] for o in objs if len(o["clave"]) > 5 and re.sub(r"\s*\+\d", "", o["clave"]) in fn]
         progreso(f"  tesoros: {len(tesoros_out)} (≈ {round(sum(t['valor_mo'] for t in tesoros_out)):,} mo)".replace(",", "."))
 
     # el texto que el OCR leyó dentro de un plano (rótulos sueltos) no va al diario
@@ -291,7 +305,8 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     paginas = _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo)
     proyecto = {"version_formato": 1, "version": "1.0.0", "titulo": titulo, "codigo": codigo, "id_modulo": "marca-" + slug((codigo + " " if codigo else "") + titulo, 40),
                 "juego": juego, "fuente": os.path.abspath(ruta_pdf), "paginas_pdf": doc.paginas, "paginas_ocr": doc.paginas_ocr,
-                "diario": paginas, "tablas_html": {str(k): {"dado": v["dado"], "columnas": v["columnas"], "filas": [{"rango": f["rango"], "celdas": f["celdas"]} for f in v["filas"]]} for k, v in tablas_html.items()},
+                "diario": paginas, "tablas_html": {str(k): {"dado": v["dado"], "columnas": v["columnas"], "titulo": v.get("titulo"), "pag": v.get("pag"),
+                                                     "filas": [{"rango": f["rango"], "celdas": f["celdas"]} for f in v["filas"]]} for k, v in tablas_html.items()},
                 "actores": actores, "objetos": objs, "tablas": tablas_out, "imagenes": imgs, "galeria": galeria, "tesoros": tesoros_out,
                 "claves_zona": sorted(claves_zona, key=lambda x: (len(x), x)), "avisos": reg.avisos}
     previo = os.path.join(salida, "proyecto.json.bak")
@@ -332,6 +347,24 @@ def _ca_cronicas(d):
     m = re.search(r"(?:\bCA|Clase de armadura)\s*:?\s*(-?\d+)(\s*[\[(]\s*-?\d+)?", d.get("ficha") or "", re.I)
     if m and not m.group(2):
         d["ca_asc"] = int(m.group(1)); d["ca"] = 19 - d["ca_asc"]
+
+
+def _dir_cache(salida):
+    """Caché del OCR compartida por todos los proyectos (las claves son resúmenes del contenido, así que volver a extraer el mismo PDF
+    en otra carpeta no repite el OCR). MARCA2FOUNDRY_CACHE la cambia; si no se puede escribir, la del proyecto."""
+    d = os.environ.get("MARCA2FOUNDRY_CACHE") or os.path.join(os.path.expanduser("~"), ".marca2foundry", "cache_ocr")
+    try:
+        os.makedirs(d, exist_ok=True)
+        # lo que ya hubiera en la caché del proyecto (versiones anteriores) se aprovecha
+        vieja = os.path.join(salida, ".cache_ocr")
+        if os.path.isdir(vieja):
+            import shutil
+            for f in os.listdir(vieja):
+                if not os.path.exists(os.path.join(d, f)):
+                    shutil.copy2(os.path.join(vieja, f), os.path.join(d, f))
+        return d
+    except OSError:
+        return os.path.join(salida, ".cache_ocr")
 
 
 def _limpia_titulo(t):

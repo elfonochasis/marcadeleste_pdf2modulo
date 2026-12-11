@@ -60,6 +60,16 @@ fieldset.sis{border:1px solid var(--b);border-radius:6px;padding:4px 10px 8px;ma
 .vista{max-width:760px;font-family:Georgia,serif;font-size:15px;line-height:1.55}.vista img{max-width:100%}.vista blockquote{background:#f5efe3;border-left:4px solid #b08a50;margin:8px 0;padding:6px 12px;font-style:italic}
 .vista h1,.vista h2,.vista h3,.vista h4{color:var(--r);font-family:system-ui,sans-serif}.vficha{background:#f4f4f8;padding:6px 10px;border-radius:4px;margin:6px 0;font-size:13px}
 .vista table{width:auto;margin:6px 0}
+details.card{border:1px solid var(--b);border-radius:6px;padding:4px 8px;margin:4px 0;background:#fff}details.card[open]{box-shadow:0 1px 6px #0001}
+details.card>summary{cursor:pointer;padding:2px 0}details.card.off{opacity:.55}.campos.tipo{background:#f7f5f0;border-radius:6px;padding:4px 6px}
+table.filas{width:100%;margin:4px 0}table.filas td{vertical-align:top;padding:2px}table.filas textarea{width:100%;min-height:26px;resize:vertical;font:inherit}
+table.filas tr.sel td{background:#fff3c4}.tirada{margin-left:8px;font-size:13px}.modf{display:inline-flex;gap:2px;margin:2px 6px 2px 0}
+input.mini{width:62px!important}details.tbl table.filas td:nth-child(1),details.tbl table.filas td:nth-child(2){width:70px}
+details.tbl table.filas td:nth-child(4){width:200px}details.tbl table.filas td:nth-child(4) select{width:100%}details.tbl table.filas td:nth-child(5){width:90px}
+details.tes table.filas td:nth-child(1){width:70px}details.tes table.filas td:nth-child(3){width:110px}details.tes table.filas td:nth-child(4){width:130px}
+.esc-cuerpo{display:grid;grid-template-columns:260px 1fr;gap:10px}.esc-img{width:100%;max-height:300px;object-fit:contain;background:#333;border-radius:4px}
+table.pines input[type=text]{width:100%}@media (max-width:900px){.esc-cuerpo{grid-template-columns:1fr}}
+ul.revision{list-style:none;padding:0}ul.revision li{padding:3px 0}ul.revision li.ok{color:#5a8a4a}ul.revision button{margin-left:6px}
 #estado{position:fixed;bottom:12px;right:12px;background:#222;color:#fff;padding:8px 14px;border-radius:6px;display:none;z-index:10}
 </style>
 <header><h1>Revisión: <span id="t"></span></h1>
@@ -72,6 +82,9 @@ fieldset.sis{border:1px solid var(--b);border-radius:6px;padding:4px 10px 8px;ma
 <div class="lado"><h4>📍 Pines de zona</h4><p class="ficha" id="mm-ayuda">Arrastra un pin para moverlo. Pulsa una clave y luego el mapa para colocarla (o recolocarla). Verde: colocado a mano · naranja: dudoso · rojo: falta.</p>
 <div class="claves" id="mm-claves"></div><label>Otra clave <input type="text" id="mm-nueva" style="width:80px"><button class="p" id="mm-add">colocar</button></label>
 <label><span>Pin seleccionado: <b id="mm-sel">—</b></span><button class="p" id="mm-del">🗑 quitar</button></label>
+<div id="mm-pin" style="display:none"><label>Texto<input type="text" id="mm-ptx" placeholder="(clave + título)" style="width:170px"></label>
+<label>Entrada del diario<select id="mm-ppg" style="width:170px"></select></label><label>Icono<select id="mm-pic"></select></label>
+<label><span><input type="checkbox" id="mm-pgl"> visible para todos</span></label></div>
 <h4>▦ Cuadrícula</h4><label><span><input type="checkbox" id="mm-ver" checked> ver cuadrícula</span></label>
 <label><span><input type="checkbox" id="mm-tiene"> el mapa tiene cuadrícula</span></label>
 <label>Casilla (px del mapa)<input type="number" id="mm-c" step="0.1" min="4"></label>
@@ -86,10 +99,20 @@ fieldset.sis{border:1px solid var(--b);border-radius:6px;padding:4px 10px 8px;ma
 <div style="position:relative;overflow:hidden" id="mr-in"><img id="mr-img" style="display:block;max-width:100%;max-height:80vh"><div class="rec" id="mr-rec"><i></i></div></div></div></div></div></div>
 <script id="datos" type="application/json">__DATOS__</script>
 <script>
-const P = JSON.parse(document.getElementById('datos').textContent);
+let P = JSON.parse(document.getElementById('datos').textContent);
+// borrador automático: si el navegador se cerró con cambios sin guardar, se ofrecen al volver
+const CLAVE_BORRADOR = 'm2f-borrador-' + (window.M2F_PROYECTO || P.id_modulo || P.titulo);
+try {
+  const b = JSON.parse(localStorage.getItem(CLAVE_BORRADOR) || 'null');
+  if (b && b.base === (P._guardado || 0) && b.P) {
+    if (confirm(`Hay cambios sin guardar de este proyecto (${new Date(b.t).toLocaleString('es')}). ¿Recuperarlos?`)) P = b.P;
+    else localStorage.removeItem(CLAVE_BORRADOR);
+  }
+} catch (_) {}
 const SERV = window.location.protocol.startsWith('http') && window.M2F_PROYECTO !== undefined;
 const e = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstElementChild; };
+const $ = (h) => { h = h.trim(); if (/^<tr[\s>]/i.test(h)) { const t = document.createElement('tbody'); t.innerHTML = h; return t.firstElementChild; }
+  const d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild; };
 const aviso = (t, ms = 2500) => { const s = document.getElementById('estado'); s.textContent = t; s.style.display = 'block'; clearTimeout(s._t); if (ms) s._t = setTimeout(() => s.style.display = 'none', ms); };
 document.getElementById('t').textContent = P.titulo;
 const ti = document.getElementById('titulo'); ti.value = P.titulo; ti.oninput = () => { P.titulo = ti.value; document.getElementById('t').textContent = ti.value; };
@@ -228,20 +251,207 @@ P.actores.forEach((a, i) => {
 });
 filtrarActores();
 
-// ---------- tablas genéricas (objetos, tablas, tesoros)
-function lista(id, titulo, datos, cab, fila) {
-  const t = pestana(id, titulo, datos.length);
-  const tb = $(`<table><thead><tr><th>✓</th>${cab.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody></tbody></table>`);
-  datos.forEach((x, i) => { const tr = $(`<table><tbody><tr><td><input type="checkbox" class="inc"></td>${fila(x, i)}</tr></tbody></table>`).querySelector('tr'); enlazar(tr, x); incluir(x, tr); tb.tBodies[0].appendChild(tr); });
-  t.appendChild(tb); return t;
+// ---------- utilidades de listas con tarjetas
+function barraLista(t, opciones, onFiltro, botones) {
+  const b = $(`<div class="barra"><input type="text" class="fbus" placeholder="🔍 buscar…"><select class="ffil"><option value="">todos</option>${opciones.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
+    ${botones.map(([id, n]) => `<button class="p" data-b="${id}">${n}</button>`).join('')}<button class="p" data-b="abre">▾ abrir todos</button><button class="p" data-b="cierra">▸ cerrar</button><span class="fcuenta ficha"></span></div>`);
+  const f = () => onFiltro(b.querySelector('.fbus').value.trim().toLowerCase(), b.querySelector('.ffil').value, b.querySelector('.fcuenta'));
+  b.querySelector('.fbus').oninput = f; b.querySelector('.ffil').onchange = f;
+  b.querySelector('[data-b=abre]').onclick = () => t.querySelectorAll('details.card').forEach(x => { if (x.style.display !== 'none') x.open = true; });
+  b.querySelector('[data-b=cierra]').onclick = () => t.querySelectorAll('details.card').forEach(x => x.open = false);
+  t.appendChild(b); b._filtrar = f; return b;
 }
-lista('obj', 'Objetos', P.objetos, ['Nombre', 'Tipo', 'Sistema', 'Frase del módulo', 'Pág.'], (o) => `<td><input type="text" data-k="doc.name"></td>
-  <td><select data-k="doc.type"><option value="weapon">arma</option><option value="armor">armadura</option><option value="equipment">equipo</option><option value="consumable">consumible</option></select></td>
-  <td>${o.en_sistema ? '<span class="tag s">existe</span>' : '<span class="tag n">nuevo</span>'}</td><td class="ficha">${e((o.frase || '').slice(0, 220))}</td><td>${o.pag ?? ''}</td>`);
-lista('tab', 'Tablas', P.tablas, ['Nombre', 'Dado', 'Resultados'], (t) => `<td><input type="text" data-k="nombre"></td><td><input type="text" data-k="dado" class="mini" style="width:60px!important"></td>
-  <td><details><summary>${t.filas.length} resultados</summary>${t.filas.map(f => `<div>${f.rango[0]}${f.rango[1] !== f.rango[0] ? '–' + f.rango[1] : ''}: ${e(f.texto)}</div>`).join('')}</details></td>`);
-lista('tes', 'Tesoros', P.tesoros || [], ['Dónde', 'Tesoro', 'Valor (mo)', 'Pág.'], (t) => `<td><input type="text" data-k="seccion"><div class="ficha">${e(t.frase.slice(0, 200))}</div></td>
-  <td>${e(Object.entries(t.monedas).map(([k, v]) => v + ' ' + k).concat(t.objetos.map(o => o.cantidad + ' × ' + o.que + ' (' + o.valor_unidad + ' ' + o.unidad + ')')).join(', '))}</td><td><input type="number" data-k="valor_mo"></td><td>${t.pag ?? ''}</td>`);
+const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? 0 : n; };
+const mediaDados = (t) => { const m = String(t).replace(/\s/g, '').match(/^(\d*)d(\d+)(?:[x×*](\d+))?([+-]\d+)?$/i); if (!m) return num(t); return (+(m[1] || 1)) * (+m[2] + 1) / 2 * (+(m[3] || 1)) + (+(m[4] || 0)); };
+function tirar(formula) { const m = String(formula).replace(/\s/g, '').match(/^(\d*)d(\d+)([+-]\d+)?$/i); if (!m) return null;
+  let s = 0; for (let i = 0; i < (+(m[1] || 1)); i++) s += 1 + Math.floor(Math.random() * +m[2]); return s + (+(m[3] || 0)); }
+
+// ---------- objetos (armas, armaduras, consumibles, equipo y objetos maravillosos)
+const OBJ_TIPOS = {weapon: 'Arma', armor: 'Armadura / escudo', consumable: 'Consumible', equipment: 'Equipo / objeto maravilloso'};
+const OBJ_ICO = {weapon: '⚔', armor: '🛡', consumable: '🧪', equipment: '💍'};
+const OBJ_DEF = {
+  weapon: {damage: '1d6', bonus: 0, ranged: false, thrown: false, range: '', equipped: true, crit: '', size: '', damageType: '', properties: '', magic: ''},
+  armor: {acBonus: 1, maxDex: 99, checkPenalty: 0, equipped: false, onlyFor: '', forbidden: '', slot: 'body'},
+  consumable: {formula: '', heals: false, spell: '', charges: {enabled: false, value: 0, max: 0}},
+  equipment: {equipped: false, acBonus: 0, saveBonus: 0, abilityMods: [], spell: '', charges: {enabled: false, value: 0, max: 0}}};
+const CARPETAS = ['Armas', 'Armaduras', 'Consumibles', 'Objetos maravillosos', 'Tesoros', 'Equipo'];
+function asegurarTipo(o) { const s = (o.doc.system ??= {}); Object.entries({quantity: 1, weight: 0, cost: 0, description: ''}).forEach(([k, v]) => s[k] ??= v);
+  Object.entries(OBJ_DEF[o.doc.type] || OBJ_DEF.equipment).forEach(([k, v]) => { if (s[k] === undefined) s[k] = JSON.parse(JSON.stringify(v)); }); }
+function resumenObjeto(o) { const s = o.doc.system || {}, t = o.doc.type; let v = '';
+  if (t === 'weapon') v = `daño ${s.damage || '—'}${s.bonus ? ` · +${s.bonus}` : ''}${s.ranged ? ' · distancia' : ''}`;
+  else if (t === 'armor') v = `CA +${s.acBonus ?? 0}${s.slot === 'shield' ? ' · escudo' : ''}`;
+  else if (t === 'consumable') v = `${s.formula ? 'fórmula ' + s.formula : ''}${s.heals ? ' (cura)' : ''}${s.charges?.enabled ? ` · ${s.charges.value}/${s.charges.max} cargas` : ''}`;
+  else v = `${s.acBonus ? 'CA +' + s.acBonus + ' ' : ''}${s.saveBonus ? 'TS +' + s.saveBonus + ' ' : ''}${(s.abilityMods || []).map(m => m.ability.toUpperCase() + (m.mode === 'set' ? '=' : '+') + m.value).join(' ')}${s.charges?.enabled ? ` · ${s.charges.value}/${s.charges.max} cargas` : ''}`;
+  return `${OBJ_ICO[t] || '•'} <b>${e(o.doc.name)}</b> <span class="tag">${OBJ_TIPOS[t] || t}</span> ${o.uuid_ref ? '<span class="tag s">del compendio</span>' : '<span class="tag n">nuevo</span>'}
+    ${(s.quantity || 1) > 1 ? `<span class="tag">× ${s.quantity}</span>` : ''} <small>${e(v)}${s.cost ? ` · ${s.cost} mo` : ''}${s.weight ? ` · ${s.weight} kg` : ''}${o.pag ? ` · pág. ${o.pag}` : ''}</small>`; }
+function camposTipo(o) {
+  const t = o.doc.type, k = (c) => `data-k="doc.system.${c}"`;
+  if (t === 'weapon') return `<label>Daño<input type="text" ${k('damage')} placeholder="1d8"></label><label>Bonificador mágico<input type="number" ${k('bonus')}></label>
+    <label>Tipo de daño<input type="text" ${k('damageType')} placeholder="cortante, perforante…"></label><label>Crítico<input type="text" ${k('crit')}></label>
+    <label>Tamaño<input type="text" ${k('size')} placeholder="pequeña, mediana…"></label><label>Alcance<input type="text" ${k('range')} placeholder="15/30/45"></label>
+    <label class="chk"><span><input type="checkbox" ${k('ranged')}> a distancia</span></label><label class="chk"><span><input type="checkbox" ${k('thrown')}> arrojadiza</span></label>
+    <label class="chk"><span><input type="checkbox" ${k('equipped')}> equipada</span></label><label style="grid-column:span 2">Propiedades<input type="text" ${k('properties')}></label>`;
+  if (t === 'armor') return `<label>Bonif. a la CA<input type="number" ${k('acBonus')}></label><label>Ranura<select ${k('slot')}><option value="body">cuerpo</option><option value="shield">escudo</option><option value="head">cabeza</option></select></label>
+    <label>Destreza máx.<input type="number" ${k('maxDex')}></label><label>Penalización<input type="number" ${k('checkPenalty')}></label>
+    <label>Solo para<input type="text" ${k('onlyFor')} placeholder="clases"></label><label>Prohibida para<input type="text" ${k('forbidden')}></label><label class="chk"><span><input type="checkbox" ${k('equipped')}> equipada</span></label>`;
+  const cargas = `<label class="chk"><span><input type="checkbox" ${k('charges.enabled')}> tiene cargas</span></label><label>Cargas<input type="number" ${k('charges.value')}></label><label>Máximo<input type="number" ${k('charges.max')}></label>`;
+  if (t === 'consumable') return `<label>Fórmula<input type="text" ${k('formula')} placeholder="1d6+1"></label><label class="chk"><span><input type="checkbox" ${k('heals')}> cura PG</span></label>
+    <label>Conjuro<input type="text" ${k('spell')} list="dl-conj"></label>${cargas}`;
+  return `<label>Bonif. a la CA<input type="number" ${k('acBonus')}></label><label>Bonif. a las salvaciones<input type="number" ${k('saveBonus')}></label>
+    <label>Conjuro<input type="text" ${k('spell')} list="dl-conj"></label><label class="chk"><span><input type="checkbox" ${k('equipped')}> equipado</span></label>${cargas}
+    <div class="mods" style="grid-column:1/-1"></div>`;
+}
+function pintarMods(o, cont) {
+  const s = o.doc.system; s.abilityMods ??= []; cont.innerHTML = '<b style="font-size:12px">Modificadores de característica</b> ';
+  s.abilityMods.forEach((m, j) => { const f = $(`<span class="modf"><select>${['fue', 'des', 'con', 'int', 'sab', 'car'].map(a => `<option ${a === m.ability ? 'selected' : ''}>${a}</option>`).join('')}</select>
+    <select><option value="add" ${m.mode !== 'set' ? 'selected' : ''}>+</option><option value="set" ${m.mode === 'set' ? 'selected' : ''}>=</option></select><input type="number" value="${m.value ?? 0}" style="width:60px"><button class="p">✕</button></span>`);
+    const [a, md] = f.querySelectorAll('select'), v = f.querySelector('input');
+    a.onchange = () => m.ability = a.value; md.onchange = () => m.mode = md.value; v.oninput = () => m.value = Number(v.value);
+    f.querySelector('button').onclick = () => { s.abilityMods.splice(j, 1); pintarMods(o, cont); sucio(); }; cont.appendChild(f); });
+  const b = $('<button class="p">+ modificador</button>'); b.onclick = () => { s.abilityMods.push({ability: 'fue', mode: 'add', value: 1}); pintarMods(o, cont); sucio(); }; cont.appendChild(b);
+}
+const to = pestana('obj', 'Objetos', P.objetos.length);
+function tarjetaObjeto(o, i) {
+  asegurarTipo(o);
+  const f = $(`<details class="card obj" data-i="${i}"><summary><input type="checkbox" class="inc" onclick="event.stopPropagation()"> <span class="res"></span></summary>
+    <div class="campos"><b class="sub">Común</b><label style="grid-column:span 2">Nombre<input type="text" data-k="doc.name"></label>
+      <label>Tipo<select class="otipo">${Object.entries(OBJ_TIPOS).map(([v, n]) => `<option value="${v}" ${v === o.doc.type ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label>Carpeta<input type="text" data-k="carpeta" list="dl-carp" placeholder="(según el tipo)"></label>
+      <label>Cantidad<input type="number" data-k="doc.system.quantity" min="0"></label><label>Coste (mo)<input type="number" data-k="doc.system.cost" step="0.01"></label>
+      <label>Peso (kg)<input type="number" data-k="doc.system.weight" step="0.1"></label><label>Icono<input type="text" data-k="doc.img" placeholder="icons/…"></label></div>
+    <div class="campos tipo"><b class="sub">${OBJ_TIPOS[o.doc.type] || ''}</b>${camposTipo(o)}</div>
+    <label style="font-size:12px">Descripción (HTML)<textarea rows="4" data-k="doc.system.description"></textarea></label>
+    <div class="dbot" style="margin-top:4px"><button class="p" data-a="dup">⧉ duplicar</button><button class="p" data-a="borra">🗑 quitar</button></div>
+    ${o.uuid_ref ? `<p class="ficha">Basado en el compendio del sistema (${e(o.uuid_ref.split('.').slice(-3, -2)[0] || '')}): los cambios de aquí se guardan en el objeto del módulo.</p>` : ''}
+    ${o.frase ? `<div class="ficha">Texto del PDF${o.pag ? ` (pág. ${o.pag})` : ''}: ${e(o.frase.slice(0, 400))}</div>` : ''}</details>`);
+  const res = f.querySelector('.res'), pinta = () => res.innerHTML = resumenObjeto(o);
+  enlazar(f, o); incluir(o, f); pinta();
+  f.addEventListener('input', pinta); f.addEventListener('change', pinta);
+  const mods = f.querySelector('.mods'); if (mods) pintarMods(o, mods);
+  f.querySelector('.otipo').onchange = (ev) => { o.doc.type = ev.target.value; asegurarTipo(o); const n = tarjetaObjeto(o, i); n.open = true; f.replaceWith(n); sucio(); };
+  f.querySelector('[data-a=dup]').onclick = () => { const c = JSON.parse(JSON.stringify(o)); c.doc.name += ' (copia)'; c.clave = (c.clave || '') + '-copia-' + Date.now(); delete c._id;
+    P.objetos.splice(i + 1, 0, c); pintarObjetos(); sucio(); };
+  f.querySelector('[data-a=borra]').onclick = () => { if (!confirm(`¿Quitar «${o.doc.name}» del módulo?`)) return; P.objetos.splice(i, 1); pintarObjetos(); sucio(); };
+  return f;
+}
+const barraObj = barraLista(to, [['weapon', 'armas'], ['armor', 'armaduras'], ['consumable', 'consumibles'], ['equipment', 'equipo y maravillosos'], ['nuevo', 'nuevos'], ['ref', 'del compendio'], ['exc', 'excluidos']],
+  (q, fl, cnt) => { let n = 0; to.querySelectorAll('details.obj').forEach(el => { const o = P.objetos[+el.dataset.i];
+    const ok = (!q || o.doc.name.toLowerCase().includes(q)) && (!fl || o.doc.type === fl || (fl === 'nuevo' && !o.uuid_ref) || (fl === 'ref' && o.uuid_ref) || (fl === 'exc' && o.incluir === false));
+    el.style.display = ok ? '' : 'none'; n += ok; }); cnt.textContent = `${n} de ${P.objetos.length}`; },
+  [['nuevo', '+ objeto nuevo']]);
+barraObj.querySelector('[data-b=nuevo]').onclick = () => { P.objetos.unshift({incluir: true, clave: 'nuevo-' + Date.now(), doc: {name: 'Objeto nuevo', type: 'equipment', system: {}}, uuid_ref: null, pag: null, frase: '', puntos: 3});
+  pintarObjetos(); to.querySelector('details.obj').open = true; sucio(); };
+to.appendChild($(`<datalist id="dl-carp">${CARPETAS.map(c => `<option>${c}</option>`).join('')}</datalist>`));
+to.appendChild($(`<datalist id="dl-conj">${[...new Set(P.actores.flatMap(a => (a.conjuros || []).map(c => c.nombre)))].map(c => `<option>${e(c)}</option>`).join('')}</datalist>`));
+const listaObj = $('<div></div>'); to.appendChild(listaObj);
+function pintarObjetos() { listaObj.innerHTML = ''; P.objetos.forEach((o, i) => listaObj.appendChild(tarjetaObjeto(o, i))); tabs.obj[0].querySelector('small').textContent = `(${P.objetos.length})`; barraObj._filtrar(); }
+pintarObjetos();
+
+// ---------- tablas aleatorias
+const tt = pestana('tab', 'Tablas', P.tablas.length);
+function rangoDado(d) { const m = String(d).replace(/\s/g, '').match(/^(\d*)d(\d+)([+-]\d+)?$/i); if (!m) return null; const n = +(m[1] || 1), c = +m[2], b = +(m[3] || 0); return [n + b, n * c + b]; }
+function cobertura(t) { const r = rangoDado(t.dado); if (!r) return {ok: true, txt: 'fórmula libre'};
+  const cub = new Map(); t.filas.forEach(f => { for (let v = f.rango[0]; v <= f.rango[1]; v++) cub.set(v, (cub.get(v) || 0) + 1); });
+  const huecos = [], dobles = []; for (let v = r[0]; v <= r[1]; v++) { if (!cub.get(v)) huecos.push(v); else if (cub.get(v) > 1) dobles.push(v); }
+  const fuera = t.filas.some(f => f.rango[0] < r[0] || f.rango[1] > r[1]);
+  const res = (a) => { const out = []; a.forEach(v => { const u = out[out.length - 1]; if (u && u[1] === v - 1) u[1] = v; else out.push([v, v]); }); return out.map(([a, b]) => a === b ? a : `${a}–${b}`).join(', '); };
+  const ok = !huecos.length && !dobles.length && !fuera;
+  return {ok, txt: ok ? `${r[0]}–${r[1]} completo` : [huecos.length ? `faltan ${res(huecos)}` : '', dobles.length ? `repetidos ${res(dobles)}` : '', fuera ? 'rangos fuera del dado' : ''].filter(Boolean).join(' · ')}; }
+function opcVinculo(sel) { return `<option value="">(automático)</option><option value="-" ${sel === '-' ? 'selected' : ''}>ninguno</option>
+  <optgroup label="Fichas">${P.actores.map((a, j) => `<option value="a:${j}" ${sel === 'a:' + j ? 'selected' : ''}>${e(a.datos.nombre)}</option>`).join('')}</optgroup>
+  <optgroup label="Objetos">${P.objetos.map(o => `<option value="o:${e(o.clave)}" ${sel === 'o:' + o.clave ? 'selected' : ''}>${e(o.doc.name)}</option>`).join('')}</optgroup>`; }
+function tarjetaTabla(t, i) {
+  const f = $(`<details class="card tbl" data-i="${i}"><summary><input type="checkbox" class="inc" onclick="event.stopPropagation()"> 🎲 <b class="tn"></b> <span class="tag td"></span> <span class="tag cob"></span> <small class="nf"></small></summary>
+    <div class="campos"><label style="grid-column:span 3">Nombre<input type="text" data-k="nombre"></label><label>Dado / fórmula<input type="text" data-k="dado" placeholder="1d20"></label>
+      <label style="grid-column:span 2">Descripción<input type="text" data-k="descripcion"></label></div>
+    <table class="filas"><thead><tr><th>Desde</th><th>Hasta</th><th>Resultado</th><th>Enlace</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="dbot"><button class="p" data-a="add">+ resultado</button><button class="p" data-a="renum" title="Rangos seguidos desde el mínimo del dado, uno por resultado">1, 2, 3… renumerar</button>
+      <button class="p" data-a="tira">🎲 probar tirada</button><button class="p" data-a="dup">⧉ duplicar</button><button class="p" data-a="borra">🗑 quitar</button><span class="tirada"></span></div></details>`);
+  const tb = f.querySelector('tbody');
+  const pinta = () => { f.querySelector('.tn').textContent = t.nombre; f.querySelector('.td').textContent = t.dado; f.querySelector('.nf').textContent = `${t.filas.length} resultados${t.pag ? ' · pág. ' + t.pag : ''}`;
+    const c = cobertura(t), cb = f.querySelector('.cob'); cb.textContent = (c.ok ? '✓ ' : '⚠ ') + c.txt; cb.className = 'tag cob ' + (c.ok ? 's' : 'n'); };
+  const filas = () => { tb.innerHTML = ''; t.filas.forEach((r, j) => {
+    const tr = $(`<tr><td><input type="number" value="${r.rango[0]}" class="mini"></td><td><input type="number" value="${r.rango[1]}" class="mini"></td>
+      <td><textarea rows="1">${e(r.texto)}</textarea></td><td><select>${opcVinculo(r.vinculo)}</select></td>
+      <td style="white-space:nowrap"><button class="p" data-x="sube" ${j ? '' : 'disabled'}>↑</button><button class="p" data-x="baja" ${j < t.filas.length - 1 ? '' : 'disabled'}>↓</button><button class="p" data-x="borra">✕</button></td></tr>`);
+    const [a, b] = tr.querySelectorAll('input'), ta = tr.querySelector('textarea'), sl = tr.querySelector('select');
+    a.oninput = () => { r.rango[0] = +a.value; pinta(); }; b.oninput = () => { r.rango[1] = +b.value; pinta(); };
+    ta.oninput = () => { r.texto = ta.value; ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; }; sl.onchange = () => { if (sl.value) r.vinculo = sl.value; else delete r.vinculo; };
+    tr.querySelectorAll('[data-x]').forEach(x => x.onclick = () => { const k = x.dataset.x;
+      if (k === 'borra') t.filas.splice(j, 1); else { const o = k === 'sube' ? j - 1 : j + 1; [t.filas[o], t.filas[j]] = [t.filas[j], t.filas[o]]; }
+      filas(); pinta(); sucio(); });
+    tb.appendChild(tr); }); };
+  enlazar(f, t); incluir(t, f); pinta();
+  f.addEventListener('toggle', () => { if (f.open && !f._hecho) { f._hecho = true; filas(); tb.querySelectorAll('textarea').forEach(x => { x.style.height = x.scrollHeight + 'px'; }); } });
+  f.addEventListener('input', pinta);
+  const acc = {add: () => { const u = t.filas[t.filas.length - 1]; const a = u ? u.rango[1] + 1 : (rangoDado(t.dado) || [1])[0]; t.filas.push({rango: [a, a], texto: ''}); filas(); },
+    renum: () => { let a = (rangoDado(t.dado) || [1])[0]; t.filas.forEach(r => { r.rango = [a, a]; a++; }); filas(); },
+    tira: () => { const v = tirar(t.dado); const r = t.filas.find(x => v >= x.rango[0] && v <= x.rango[1]); f.querySelector('.tirada').innerHTML = v === null ? 'Fórmula no válida' : `<b>${v}</b>: ${e(r ? r.texto : '(ningún resultado)')}`;
+      tb.querySelectorAll('tr').forEach((x, j) => x.classList.toggle('sel', t.filas[j] === r)); },
+    dup: () => { const c = JSON.parse(JSON.stringify(t)); c.nombre += ' (copia)'; delete c._id; P.tablas.splice(i + 1, 0, c); pintarTablas(); },
+    borra: () => { if (!confirm(`¿Quitar la tabla «${t.nombre}»?`)) return false; P.tablas.splice(i, 1); pintarTablas(); }};
+  f.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { if (acc[b.dataset.a]() !== false) { pinta(); if (b.dataset.a !== 'tira') sucio(); } });
+  return f;
+}
+const barraTab = barraLista(tt, [['mal', 'con huecos o repetidos'], ['exc', 'excluidas']], (q, fl, cnt) => { let n = 0;
+  tt.querySelectorAll('details.tbl').forEach(el => { const t = P.tablas[+el.dataset.i];
+    const ok = (!q || t.nombre.toLowerCase().includes(q) || t.filas.some(f => (f.texto || '').toLowerCase().includes(q))) && (!fl || (fl === 'mal' && !cobertura(t).ok) || (fl === 'exc' && t.incluir === false));
+    el.style.display = ok ? '' : 'none'; n += ok; }); cnt.textContent = `${n} de ${P.tablas.length}`; }, [['nueva', '+ tabla nueva']]);
+barraTab.querySelector('[data-b=nueva]').onclick = () => { P.tablas.unshift({incluir: true, nombre: 'Tabla nueva', dado: '1d6', filas: [1, 2, 3, 4, 5, 6].map(v => ({rango: [v, v], texto: ''})), pag: null, grupo: null});
+  pintarTablas(); tt.querySelector('details.tbl').open = true; sucio(); };
+const listaTab = $('<div></div>'); tt.appendChild(listaTab);
+function pintarTablas() { listaTab.innerHTML = ''; P.tablas.forEach((t, i) => listaTab.appendChild(tarjetaTabla(t, i))); tabs.tab[0].querySelector('small').textContent = `(${P.tablas.length})`; barraTab._filtrar(); }
+pintarTablas();
+
+// ---------- tesoros
+const ts = pestana('tes', 'Tesoros', (P.tesoros || []).length); P.tesoros ??= [];
+const MONEDAS = [['platino', 'mpt', 5], ['oro', 'mo', 1], ['electro', 'me', 0.5], ['plata', 'mp', 0.1], ['cobre', 'mc', 0.01]];
+const TIPO_VAL = {gema: '💎 gema', joya: '📿 joya', arte: '🏺 arte', objeto: '📦 objeto', magico: '✨ mágico'};
+function valorTesoro(t) { let v = 0; MONEDAS.forEach(([k, , r]) => { const c = (t.monedas || {})[k]; if (c !== undefined && c !== '') v += mediaDados(String(c).split('+')[0]) * r; });
+  (t.objetos || []).forEach(o => v += num(o.valor_unidad) * num(o.cantidad || 1)); return Math.round(v * 100) / 100; }
+function tarjetaTesoro(t, i) {
+  t.monedas ??= {}; t.objetos ??= []; t.notas ??= []; t.magicos ??= [];
+  const f = $(`<details class="card tes" data-i="${i}"><summary><input type="checkbox" class="inc" onclick="event.stopPropagation()"> 💰 <b class="tn"></b> <small class="tr"></small> <span class="tag s tv"></span></summary>
+    <div class="campos"><label style="grid-column:span 3">Dónde<input type="text" data-k="seccion"></label><label>Página<input type="number" data-k="pag"></label></div>
+    <div class="campos"><b class="sub">Monedas (número o dados: 2d20, 3d6x10)</b>${MONEDAS.map(([k, ab]) => `<label>${k} (${ab})<input type="text" data-m="${k}"></label>`).join('')}</div>
+    <b style="font-size:12px">Objetos de valor</b><table class="filas"><thead><tr><th>Cant.</th><th>Qué</th><th>Valor c/u (mo)</th><th>Tipo</th><th></th></tr></thead><tbody></tbody></table>
+    <button class="p" data-a="add">+ objeto de valor</button>
+    <div style="margin-top:6px"><b style="font-size:12px">Objetos mágicos del tesoro</b> <span class="mag"></span> <select class="addmag"><option value="">+ añadir…</option>${P.objetos.map(o => `<option value="${e(o.clave)}">${e(o.doc.name)}</option>`).join('')}</select></div>
+    <label style="font-size:12px">Notas (una por línea: «30% de posibilidades de…»)<textarea rows="2" class="notas"></textarea></label>
+    <div class="dbot"><button class="p" data-a="dup">⧉ duplicar</button><button class="p" data-a="borra">🗑 quitar</button></div>
+    ${t.frase ? `<div class="ficha">Texto del PDF: ${e(t.frase)}</div>` : ''}</details>`);
+  const pinta = () => { f.querySelector('.tn').textContent = t.seccion || 'Tesoro'; t.valor_mo = valorTesoro(t);
+    f.querySelector('.tv').textContent = `≈ ${t.valor_mo.toLocaleString('es')} mo`;
+    f.querySelector('.tr').textContent = [Object.entries(t.monedas).filter(([, v]) => v !== '' && v !== 0).map(([k, v]) => `${v} ${(MONEDAS.find(m => m[0] === k) || [, k])[1]}`).join(', '),
+      t.objetos.map(o => `${o.cantidad} × ${o.que}`).join(', '), t.magicos.length ? `${t.magicos.length} mágico(s)` : ''].filter(Boolean).join(' · '); };
+  f.querySelectorAll('[data-m]').forEach(x => { const k = x.dataset.m; if (t.monedas[k] !== undefined) x.value = t.monedas[k];
+    x.oninput = () => { const v = x.value.trim(); if (!v) delete t.monedas[k]; else t.monedas[k] = /^\d+$/.test(v) ? +v : v; pinta(); }; });
+  const tb = f.querySelector('tbody');
+  const filas = () => { tb.innerHTML = ''; t.objetos.forEach((o, j) => { const tr = $(`<tr><td><input type="number" class="mini" value="${o.cantidad ?? 1}"></td><td><input type="text" value="${e(o.que)}"></td>
+      <td><input type="number" class="mini" style="width:90px!important" value="${o.valor_unidad ?? ''}"></td><td><select>${Object.entries(TIPO_VAL).map(([v, n]) => `<option value="${v}" ${v === o.tipo ? 'selected' : ''}>${n}</option>`).join('')}</select></td><td><button class="p">✕</button></td></tr>`);
+    const [c, q, v] = tr.querySelectorAll('input'), s = tr.querySelector('select');
+    c.oninput = () => { o.cantidad = +c.value || 1; pinta(); }; q.oninput = () => o.que = q.value; v.oninput = () => { o.valor_unidad = v.value === '' ? null : +v.value; o.valor = num(o.valor_unidad) * num(o.cantidad); o.unidad = 'mo'; pinta(); };
+    s.onchange = () => o.tipo = s.value; tr.querySelector('button').onclick = () => { t.objetos.splice(j, 1); filas(); pinta(); sucio(); }; tb.appendChild(tr); }); };
+  const mag = () => { const c = f.querySelector('.mag'); c.innerHTML = t.magicos.map((k, j) => { const o = P.objetos.find(x => x.clave === k); return `<span class="tag s">${e(o ? o.doc.name : k)} <a href="#" data-j="${j}">✕</a></span>`; }).join(' ') || '<small>—</small>';
+    c.querySelectorAll('a').forEach(a => a.onclick = (ev) => { ev.preventDefault(); t.magicos.splice(+a.dataset.j, 1); mag(); pinta(); sucio(); }); };
+  f.querySelector('.addmag').onchange = (ev) => { if (ev.target.value && !t.magicos.includes(ev.target.value)) t.magicos.push(ev.target.value); ev.target.value = ''; mag(); pinta(); };
+  const nt = f.querySelector('.notas'); nt.value = t.notas.join('\n'); nt.oninput = () => t.notas = nt.value.split('\n').map(x => x.trim()).filter(Boolean);
+  enlazar(f, t); incluir(t, f); filas(); mag(); pinta(); f.addEventListener('input', pinta);
+  const acc = {add: () => { t.objetos.push({cantidad: 1, que: 'gema', valor_unidad: 100, valor: 100, unidad: 'mo', tipo: 'gema'}); filas(); },
+    dup: () => { const c = JSON.parse(JSON.stringify(t)); c.seccion += ' (copia)'; P.tesoros.splice(i + 1, 0, c); pintarTesoros(); },
+    borra: () => { if (!confirm('¿Quitar este tesoro?')) return false; P.tesoros.splice(i, 1); pintarTesoros(); }};
+  f.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { if (acc[b.dataset.a]() !== false) { pinta(); sucio(); } });
+  return f;
+}
+const barraTes = barraLista(ts, [['texto', 'del texto'], ['ficha', 'de las fichas'], ['exc', 'excluidos']], (q, fl, cnt) => { let n = 0, v = 0;
+  ts.querySelectorAll('details.tes').forEach(el => { const t = P.tesoros[+el.dataset.i];
+    const ok = (!q || (t.seccion + ' ' + (t.frase || '')).toLowerCase().includes(q)) && (!fl || t.origen === fl || (fl === 'exc' && t.incluir === false));
+    el.style.display = ok ? '' : 'none'; n += ok; if (ok && t.incluir !== false) v += valorTesoro(t); }); cnt.textContent = `${n} de ${P.tesoros.length} · ≈ ${Math.round(v).toLocaleString('es')} mo`; }, [['nuevo', '+ tesoro nuevo']]);
+barraTes.querySelector('[data-b=nuevo]').onclick = () => { P.tesoros.unshift({seccion: 'Tesoro nuevo', pag: null, frase: '', monedas: {}, objetos: [], notas: [], magicos: [], valor_mo: 0, origen: 'editor', incluir: true});
+  pintarTesoros(); ts.querySelector('details.tes').open = true; sucio(); };
+const listaTes = $('<div></div>'); ts.appendChild(listaTes);
+function pintarTesoros() { listaTes.innerHTML = ''; P.tesoros.forEach((t, i) => listaTes.appendChild(tarjetaTesoro(t, i))); tabs.tes[0].querySelector('small').textContent = `(${P.tesoros.length})`; barraTes._filtrar(); }
+pintarTesoros();
 
 // ---------- imágenes: las detectadas y la galería con todas las imágenes del PDF
 const ti2 = pestana('img', 'Imágenes y mapas', P.imagenes.length);
@@ -281,6 +491,54 @@ function pintarImagenes() {
     gg.appendChild(f); });
   ti2.appendChild(gg);
 }
+
+// ---------- escenas (los mapas que se convierten en escenas de Foundry)
+const tsc = pestana('esc', 'Escenas', P.imagenes.filter(i => i.tipo === 'mapa' && i.incluir !== false).length);
+const ICONOS_PIN = {libro: '📖', puerta: '🚪', cofre: '🧰', calavera: '💀', combate: '⚔', trampa: '🪤', escaleras: '🪜', estrella: '⭐', casa: '🏠', ojo: '👁', fuego: '🔥', agua: '💧', ciudad: '🏙', cueva: '🕳', tienda: '🪙', templo: '⛩'};
+function opcPaginas(sel) { return `<option value="">(automática)</option>${P.diario.map((p, j) => `<option value="${j}" ${String(sel) === String(j) ? 'selected' : ''}>${e(p.nombre)}</option>`).join('')}`; }
+function pintarEscenas() {
+  tsc.innerHTML = '';
+  const mapas = P.imagenes.map((x, k) => [x, k]).filter(([x]) => x.tipo === 'mapa');
+  tabs.esc[0].querySelector('small').textContent = `(${mapas.filter(([x]) => x.incluir !== false).length})`;
+  tsc.appendChild($(`<p class="ficha">Cada mapa incluido es una escena de Foundry. Aquí eliges su nombre, iluminación, niebla, la página del diario que abre y los <b>pines</b>: su texto, icono y la entrada del diario a la que llevan. Para añadir mapas, ve a «Imágenes y mapas».</p>`));
+  if (!mapas.length) { tsc.appendChild($('<p class="avisos">No hay mapas. Marca alguna imagen como «mapa (escena)» en «Imágenes y mapas» (o añádela desde la galería del PDF).</p>')); return; }
+  mapas.forEach(([x, k]) => {
+    x.escena ??= {}; x.zonas ??= [];
+    const es = x.escena;
+    const f = $(`<details class="card esc"><summary><input type="checkbox" class="inc" onclick="event.stopPropagation()"> 🗺 <b class="en"></b> <small class="ei"></small></summary>
+      <div class="esc-cuerpo"><img src="assets/${e(x.archivo)}" loading="lazy" class="esc-img">
+      <div><div class="campos"><label style="grid-column:span 2">Nombre de la escena<input type="text" data-k="nombre"></label><label>Nombre en la barra<input type="text" data-k="escena.nombre_nav"></label>
+        <label class="chk"><span><input type="checkbox" data-k="escena.navegacion"> en la barra de escenas</span></label>
+        <label class="chk"><span><input type="checkbox" data-k="escena.luz_global"> luz global</span></label><label>Oscuridad (0–1)<input type="number" step="0.1" min="0" max="1" data-k="escena.oscuridad"></label>
+        <label class="chk"><span><input type="checkbox" data-k="escena.vision"> visión de los tokens</span></label><label class="chk"><span><input type="checkbox" data-k="escena.niebla"> niebla de guerra</span></label>
+        <label>Color de fondo<input type="color" data-k="escena.fondo"></label><label>Margen<input type="number" step="0.05" min="0" max="0.5" data-k="escena.padding"></label>
+        <label style="grid-column:span 2">Página del diario de la escena<select class="epag">${opcPaginas(es.diario)}</select></label></div>
+        <div class="dbot"><button class="p" data-a="mapa">📍 Pines y cuadrícula…</button></div>
+        <table class="filas pines"><thead><tr><th>Clave</th><th>Texto del pin</th><th>Entrada del diario</th><th>Icono</th><th>Todos</th><th></th></tr></thead><tbody></tbody></table></div></div></details>`);
+    // valores por defecto de los ajustes de escena
+    if (es.luz_global === undefined) es.luz_global = true; if (es.vision === undefined) es.vision = true; if (es.niebla === undefined) es.niebla = true;
+    if (es.fondo === undefined) es.fondo = '#1e1e1e'; if (es.padding === undefined) es.padding = 0.1; if (es.oscuridad === undefined) es.oscuridad = 0;
+    enlazar(f, x); incluir(x, f);
+    f.querySelector('.epag').onchange = (ev) => { if (ev.target.value === '') delete es.diario; else es.diario = +ev.target.value; };
+    const info = () => { f.querySelector('.en').textContent = x.nombre; const c = x.cuadricula && x.cuadricula.detectada;
+      f.querySelector('.ei').textContent = `pág. ${x.pag} · ${x.zonas.length} pines · ${c ? 'cuadrícula de ' + x.cuadricula.casilla_px + ' px' : 'sin cuadrícula'}${es.navegacion ? ' · en la barra' : ''}`; };
+    const pines = () => { const tb = f.querySelector('tbody'); tb.innerHTML = '';
+      if (!x.zonas.length) tb.innerHTML = '<tr><td colspan="6" class="ficha">Sin pines: colócalos con «Pines y cuadrícula…».</td></tr>';
+      x.zonas.forEach((z, j) => { const tr = $(`<tr><td><b>${e(z.clave)}</b>${z.dudosa && !z.manual ? ' <span title="Posición dudosa">?</span>' : ''}</td><td><input type="text" placeholder="(clave + título de la zona)" value="${e(z.texto || '')}"></td>
+        <td><select>${opcPaginas(z.pagina)}</select></td><td><select>${Object.entries(ICONOS_PIN).map(([v, n]) => `<option value="${v}" ${(z.icono || 'libro') === v ? 'selected' : ''}>${n} ${v}</option>`).join('')}</select></td>
+        <td><input type="checkbox" ${z.global ? 'checked' : ''} title="Visible para todos los jugadores"></td><td><button class="p">✕</button></td></tr>`);
+        const [tx, gl] = tr.querySelectorAll('input'), [pg, ic] = tr.querySelectorAll('select');
+        tx.oninput = () => { if (tx.value) z.texto = tx.value; else delete z.texto; }; gl.onchange = () => z.global = gl.checked;
+        pg.onchange = () => { if (pg.value === '') delete z.pagina; else z.pagina = +pg.value; }; ic.onchange = () => z.icono = ic.value;
+        tr.querySelector('button').onclick = () => { x.zonas.splice(j, 1); pines(); info(); sucio(); };
+        tb.appendChild(tr); }); };
+    f.querySelector('[data-a=mapa]').onclick = () => editarMapa(x, () => { pines(); info(); });
+    f.addEventListener('input', info); info(); pines();
+    tsc.appendChild(f);
+  });
+}
+pintarEscenas();
+tabs.esc[0].addEventListener('click', pintarEscenas);   // al volver a la pestaña, con los cambios hechos en «Imágenes y mapas»
 
 // ---------- diario: editor de páginas y bloques
 const td = pestana('dia', 'Diario', P.diario.length);
@@ -417,7 +675,12 @@ function sucio(v = true) { SUCIO = v; const b = document.getElementById('bguarda
 document.addEventListener('input', (ev) => { if (ev.target.closest('main,header')) sucio(); });
 document.addEventListener('change', (ev) => { if (ev.target.closest('main,header')) sucio(); });
 window.addEventListener('beforeunload', (ev) => { if (SUCIO) { ev.preventDefault(); ev.returnValue = ''; } });
-window.addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); guardar(); } });
+window.addEventListener('keydown', (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); guardar(); }
+  if (ev.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable) {
+    const b = document.querySelector('.tab.on .fbus, .tab.on #d-busca'); if (b) { ev.preventDefault(); b.focus(); } }
+  if (ev.altKey && /^[1-9]$/.test(ev.key)) { const bs = document.querySelectorAll('nav button'); const b = bs[+ev.key - 1]; if (b) { ev.preventDefault(); b.click(); } }
+});
 
 // ---------- editor de pines y cuadrícula de un mapa
 const M_ = {x: null, info: null, esc: 1, modo: null, sel: null, medida: []};
@@ -455,8 +718,8 @@ function pintarMapa() {
   const vistos = new Set();
   x.zonas.forEach((z, i) => {
     if (vistos.has(z.clave)) return; vistos.add(z.clave);
-    const p = $(`<div class="pin ${z.manual ? 'man' : z.dudosa ? 'dud' : ''} ${M_.sel === i ? 'sel' : ''}" style="left:${z.x * 100}%;top:${z.y * 100}%" title="Zona ${e(z.clave)}">${e(z.clave)}</div>`);
-    p.onpointerdown = (ev) => { ev.stopPropagation(); ev.preventDefault(); M_.sel = i; p.setPointerCapture(ev.pointerId); g$('mm-sel').textContent = z.clave;
+    const p = $(`<div class="pin ${z.manual ? 'man' : z.dudosa ? 'dud' : ''} ${M_.sel === i ? 'sel' : ''}" style="left:${z.x * 100}%;top:${z.y * 100}%" title="${e(z.texto || 'Zona ' + z.clave)}">${e(z.clave)}</div>`);
+    p.onpointerdown = (ev) => { ev.stopPropagation(); ev.preventDefault(); M_.sel = i; try { p.setPointerCapture(ev.pointerId); } catch (_) {} g$('mm-sel').textContent = z.clave; datosPin();
       inn.querySelectorAll('.pin.sel').forEach(q => q.classList.remove('sel')); p.classList.add('sel');
       p.onpointermove = (m) => { const r = inn.getBoundingClientRect(); z.x = Math.max(0, Math.min(1, (m.clientX - r.left) / r.width)); z.y = Math.max(0, Math.min(1, (m.clientY - r.top) / r.height));
         z.manual = true; z.dudosa = false; z.confianza = 100; p.style.left = z.x * 100 + '%'; p.style.top = z.y * 100 + '%'; p.classList.add('man'); p.classList.remove('dud'); };
@@ -465,7 +728,16 @@ function pintarMapa() {
   });
   M_.medida.forEach(([px, py]) => inn.appendChild($(`<div class="punto" style="left:${px / x.ancho * 100}%;top:${py / x.alto * 100}%"></div>`)));
   g$('mm-sel').textContent = M_.sel !== null && x.zonas[M_.sel] ? x.zonas[M_.sel].clave : '—';
+  datosPin();
   pintarClaves();
+}
+// texto, entrada del diario e icono del pin seleccionado
+function datosPin() {
+  const z = M_.x && M_.sel !== null ? M_.x.zonas[M_.sel] : null; g$('mm-pin').style.display = z ? '' : 'none'; if (!z) return;
+  const tx = g$('mm-ptx'), pg = g$('mm-ppg'), ic = g$('mm-pic'), gl = g$('mm-pgl');
+  tx.value = z.texto || ''; pg.innerHTML = opcPaginas(z.pagina); ic.innerHTML = Object.entries(ICONOS_PIN).map(([v, n]) => `<option value="${v}" ${(z.icono || 'libro') === v ? 'selected' : ''}>${n} ${v}</option>`).join(''); gl.checked = !!z.global;
+  tx.oninput = () => { if (tx.value) z.texto = tx.value; else delete z.texto; sucio(); }; gl.onchange = () => { z.global = gl.checked; sucio(); };
+  pg.onchange = () => { if (pg.value === '') delete z.pagina; else z.pagina = +pg.value; sucio(); }; ic.onchange = () => { z.icono = ic.value; sucio(); };
 }
 function pintarClaves() {
   const x = M_.x, puestas = new Set(x.zonas.map(z => z.clave)), cl = g$('mm-claves'); cl.innerHTML = '';
@@ -549,11 +821,30 @@ pintarDiario();
     return `<tr><td><b>${NJ[j]}</b></td><td>${j === ORIGEN ? 'del texto del PDF' : 'convertidas con el apéndice'}</td><td>${j === ORIGEN ? '—' : best}</td><td>${j === ORIGEN ? inc.length : inc.length - best}</td><td>${man}</td></tr>`; }).join('');
   r.appendChild($(`<div><h3>Fichas en cada reglamento</h3><table style="width:auto"><tr><th>Módulo para</th><th>Origen de los valores</th><th>Del bestiario</th><th>Del texto / convertidas</th><th>Con cambios a mano</th></tr>${filas}</table>
   <p class="ficha">El PDF es de <b>${NJ[ORIGEN]}</b>. Elige en la cabecera para qué reglamento se construye («Los dos» crea un módulo para cada uno). En cada ficha, los paneles de los dos reglamentos muestran los valores que tendrá en cada módulo y permiten cambiarlos por separado.</p>
-  <p class="ficha">Atajos: <b>Ctrl+S</b> guarda · <b>Esc</b> cierra las ventanas.</p></div>`)); })();
+  <p class="ficha">Atajos: <b>Ctrl+S</b> guarda · <b>/</b> busca en la pestaña · <b>Alt+1…9</b> cambia de pestaña · <b>Esc</b> cierra las ventanas. Los cambios sin guardar se conservan en el navegador.</p></div>`)); })();
+// revisión rápida: lo que suele necesitar un vistazo, con un botón que lleva a ello
+(() => {
+  const ir = (tab, filtro) => { tabs[tab][0].click(); const sel = tabs[tab][1].querySelector('.ffil'); if (sel && filtro !== undefined) { sel.value = filtro; sel.dispatchEvent(new Event('change')); } window.scrollTo(0, 0); };
+  const mapas = P.imagenes.filter(x => x.tipo === 'mapa' && x.incluir !== false);
+  const items = [
+    [P.tablas.filter(t => t.incluir !== false && !cobertura(t).ok).length, 'tablas con huecos o resultados repetidos', () => ir('tab', 'mal')],
+    [mapas.filter(x => !(x.cuadricula && x.cuadricula.detectada)).length, 'mapas sin cuadrícula', () => ir('esc')],
+    [mapas.filter(x => !(x.zonas || []).length).length, 'mapas sin pines', () => ir('esc')],
+    [P.actores.filter(a => a.incluir !== false && !a.retrato).length, 'fichas sin retrato', () => ir('act', 'sinret')],
+    [P.objetos.filter(o => o.incluir !== false && !o.uuid_ref).length, 'objetos nuevos (no están en el compendio): revisa sus valores', () => ir('obj', 'nuevo')],
+    [P.tesoros.filter(t => t.incluir !== false).length, `tesoros (≈ ${Math.round(P.tesoros.filter(t => t.incluir !== false).reduce((v, t) => v + valorTesoro(t), 0)).toLocaleString('es')} mo)`, () => ir('tes')]];
+  const ul = $('<div><h3>Revisión rápida</h3><ul class="revision"></ul></div>');
+  items.forEach(([n, txt, f]) => { const li = $(`<li class="${n ? '' : 'ok'}">${n ? '⚠' : '✓'} <b>${n}</b> ${txt} ${n ? '<button class="p">ver</button>' : ''}</li>`);
+    const b = li.querySelector('button'); if (b) b.onclick = f; ul.querySelector('ul').appendChild(li); });
+  r.appendChild(ul);
+})();
 
 // ---------- guardar / construir
+setInterval(() => { if (!SUCIO) return; try { localStorage.setItem(CLAVE_BORRADOR, JSON.stringify({base: P._guardado || 0, t: Date.now(), P})); } catch (_) {} }, 15000);
 async function guardar() {
+  P._guardado = Date.now();
   const json = JSON.stringify(P, null, 1);
+  try { localStorage.removeItem(CLAVE_BORRADOR); } catch (_) {}
   if (SERV) { const r = await fetch(`/api/proyecto/${window.M2F_PROYECTO}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: json}); aviso(r.ok ? 'Guardado' : 'Error al guardar'); if (r.ok) sucio(false); return r.ok; }
   sucio(false); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type: 'application/json'})); a.download = 'proyecto.json'; a.click(); return true;
 }

@@ -173,6 +173,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
         t = re.sub(r"^(?:banda|grupo|manada|bandada|jaur[ií]a|patrulla|enjambre)\s+de\s+", "", t.strip(), flags=re.I)
         t = re.sub(r"^\d*d\d+(?:\s*[+x×]\s*\d+)?\s+|^\d+\s+", "", t)
         t = re.sub(r"^(?:banda|grupo|manada)\s+de\s+\d*d?\d*\s*", "", t, flags=re.I)
+        t = re.split(r"[.,:;]", t)[0]                       # «Sagas cetrinas. En guarida: …» → «Sagas cetrinas»
         t = re.sub(r"\s*\(.*?\)|\s+con\s.*$", "", t).strip(" .")
         k = norm(t)
         if k in propios:
@@ -181,9 +182,23 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
             return bestiario[k], t
         return None, None
     tablas_por_grupo = {}
+    obj_por_clave = {}
+    for o in pr.get("objetos", []):
+        if o.get("incluir", True) and o.get("_id"):
+            obj_por_clave[o.get("clave") or norm(o["doc"]["name"])] = M.uuid("objetos", "Item", o["_id"])
     for t in pr.get("tablas", []):
         if not t.get("incluir", True):
             continue
+        for f in t.get("filas", []):
+            # vínculo elegido en el editor: «a:3» (ficha 3), «o:clave» (objeto), «-» (ninguno)
+            v = f.get("vinculo") or ""
+            f.pop("enlace", None)
+            if v.startswith("a:") and v[2:].isdigit() and int(v[2:]) in actores:
+                f["enlace"] = actores[int(v[2:])]["uuid"]
+            elif v.startswith("o:") and v[2:] in obj_por_clave:
+                f["enlace"] = obj_por_clave[v[2:]]
+            elif v == "-":
+                f["enlace"] = None
         doc = M.tabla(t, enlazar)
         tablas_por_grupo.setdefault(t.get("grupo"), []).append(doc)
 
@@ -196,7 +211,8 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     zona_actual = None
     # «Rastilones (4)» es el número de criaturas de una ficha, no la zona 4
     nombres_fichas = {norm(re.sub(r"\s*\(.*$", "", a["datos"]["nombre"])) for a in pr.get("actores", [])}
-    for pg in pr.get("diario", []):
+    idx_diario = {}       # índice en pr["diario"] → índice de página del diario de Foundry
+    for i_pg, pg in enumerate(pr.get("diario", [])):
         hechos = set()
         partes = []
         for b in pg["bloques"]:
@@ -275,22 +291,31 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                 zonas_pag[c] = [z for z in zonas_pag[c] if z[0] != len(paginas) + 1]
             zona_actual = None
         if partes:
+            idx_diario[i_pg] = len(paginas) + 1
             paginas.append({"nombre": pg["nombre"], "html": "".join(partes)})
         else:
             for c in list(zonas_pag):
                 zonas_pag[c] = [z for z in zonas_pag[c] if z[0] != len(paginas) + 1]
     # Tesoros
     tesoros = [t for t in pr.get("tesoros", []) if t.get("incluir", True)]
+    from .enriquecer import valor_tesoro
+    for t in tesoros:          # el valor se recalcula con lo cambiado en el editor
+        t.setdefault("objetos", []); t.setdefault("monedas", {})
+        t["valor_mo"] = valor_tesoro(t["monedas"], t["objetos"])
     if tesoros:
-        paginas.append({"nombre": "Tesoros", "html": _pagina_tesoros(tesoros, M)})
-        # gemas y joyas como objetos (con su valor), en la carpeta «Tesoros» del compendio de objetos
+        obj_uuid = {}
+        for o in pr.get("objetos", []):
+            if o.get("incluir", True) and o.get("_id"):
+                obj_uuid[o.get("clave") or norm(o["doc"]["name"])] = (M.uuid("objetos", "Item", o["_id"]), o["doc"]["name"])
+        paginas.append({"nombre": "Tesoros", "html": _pagina_tesoros(tesoros, M, obj_uuid)})
+        # gemas, joyas y objetos de arte como objetos (con su valor), en la carpeta «Tesoros» del compendio de objetos
         for t in tesoros:
             for o in t["objetos"]:
-                if o["unidad"] != "mo":
+                if o.get("unidad") != "mo" or not o.get("valor_unidad"):
                     continue
                 nombre = f"{o['que'][:1].upper()}{o['que'][1:]} ({o['valor_unidad']:g} mo)"
                 try:
-                    M.objeto({"doc": {"name": nombre, "type": "equipment", "img": "icons/commodities/gems/gem-faceted-round-white.webp",
+                    M.objeto({"doc": {"name": nombre, "type": "equipment", "img": ICONO_TESORO.get(o.get("tipo"), ICONO_TESORO["gema"]),
                                       "system": {"description": f"<p>{esc(t['frase'])}</p><p><em>{esc(t['seccion'])}, pág. {t.get('pag')}.</em></p>",
                                                  "quantity": o["cantidad"], "cost": o["valor_unidad"], "weight": 0}},
                               "pag": t.get("pag"), "carpeta": "Tesoros"})
@@ -311,7 +336,11 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     paginas.insert(0, {"nombre": "Contenido", "html": indice})
     principal = M.diario(pr["titulo"], paginas, orden=0)
     # Pines de zona y encuentros preparados en las escenas
-    colocados, sin_pin = _pines_y_encuentros(M, pr, escenas, principal, zonas_pag, encuentros, actores)
+    colocados, sin_pin = _pines_y_encuentros(M, pr, escenas, principal, zonas_pag, encuentros, actores, idx_diario)
+    for k, sc in escenas.items():      # página del diario de la escena (botón de diario en la barra de escenas)
+        i_pg = ((pr["imagenes"][k].get("escena") or {}).get("diario"))
+        if i_pg is not None and i_pg in idx_diario and idx_diario[i_pg] < len(principal["pages"]):
+            sc["journal"] = principal["_id"]; sc["journalEntryPage"] = principal["pages"][idx_diario[i_pg]]["_id"]
     # Para el narrador: lo que hay que revisar a mano
     pag_narr = _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados, sin_pin, validacion)
     if pr.get("juego_origen", "aventuras") != M.juego:
@@ -378,7 +407,13 @@ def _num_criaturas(n):
     return max(1, min(8, round(v)))
 
 
-def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
+ICONOS_PIN = {"libro": "icons/svg/book.svg", "puerta": "icons/svg/door-closed.svg", "cofre": "icons/svg/chest.svg", "calavera": "icons/svg/skull.svg",
+              "combate": "icons/svg/combat.svg", "trampa": "icons/svg/trap.svg", "escaleras": "icons/svg/stairs.svg", "estrella": "icons/svg/star.svg",
+              "casa": "icons/svg/house.svg", "ojo": "icons/svg/eye.svg", "fuego": "icons/svg/fire.svg", "agua": "icons/svg/waterfall.svg",
+              "ciudad": "icons/svg/city.svg", "cueva": "icons/svg/cave.svg", "tienda": "icons/svg/coins.svg", "templo": "icons/svg/temple.svg"}
+
+
+def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, idx_diario=None):
     """Pone en cada escena una nota por zona numerada (enlazada a su página del diario) y, si en esa zona hay criaturas con ficha,
     sus tokens (ocultos) junto al pin."""
     from .foundry import mkid, STATS, desfase
@@ -402,6 +437,11 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
                 continue
             vistas.add(z["clave"])
             cands = zonas_pag.get(z["clave"])
+            # página del diario elegida en el editor
+            if z.get("pagina") is not None and idx_diario and z["pagina"] in idx_diario:
+                cands = [(idx_diario[z["pagina"]], im["pag"], pr["diario"][z["pagina"]]["nombre"])]
+            if not cands and z.get("texto"):
+                cands = [(None, im["pag"], z["texto"])]     # pin sin página: solo el texto
             if not cands:
                 continue
             # el plano se llama como una sección («Base rastilona»): las zonas de esa sección; si no, las más cercanas en el PDF
@@ -409,14 +449,17 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
             if seccion_mapa and not propias and not z.get("manual"):
                 continue      # el plano es de otra sección: ese número no es una de sus zonas (ruido del OCR)
             idx, _, tit = min(propias or cands, key=lambda c: abs((c[1] or 0) - im["pag"]))
-            if idx >= len(pags):
+            if idx is not None and idx >= len(pags):
                 continue
             x, y = padx + z["x"] * W, pady + z["y"] * H
             nid = mkid(sc["_id"], "nota", z["clave"])
-            sc["notes"].append({"_id": nid, "entryId": diario["_id"], "pageId": pags[idx]["_id"], "x": round(x), "y": round(y), "elevation": 0, "sort": 0,
-                                "texture": {"src": "icons/svg/book.svg", "tint": "#ffffff"}, "iconSize": 40, "text": f"{z['clave']}{'?' if z.get('dudosa') else ''}. {tit}",
-                                "fontFamily": "Signika", "fontSize": 24, "textAnchor": 1, "textColor": "#ffffff", "global": False, "flags": {}, "_stats": STATS,
-                                "_key": f"!scenes.notes!{sc['_id']}.{nid}"})
+            texto = z.get("texto") or f"{z['clave']}{'?' if z.get('dudosa') and not z.get('manual') else ''}. {tit}"
+            sc["notes"].append({"_id": nid, "entryId": diario["_id"] if idx is not None else None, "pageId": pags[idx]["_id"] if idx is not None else None,
+                                "x": round(x), "y": round(y), "elevation": 0, "sort": 0,
+                                "texture": {"src": ICONOS_PIN.get(z.get("icono") or "libro", "icons/svg/book.svg"), "tint": z.get("color") or "#ffffff"},
+                                "iconSize": int(z.get("tam") or 40), "text": texto,
+                                "fontFamily": "Signika", "fontSize": int(z.get("letra") or 24), "textAnchor": 1, "textColor": "#ffffff", "global": bool(z.get("global")),
+                                "flags": {}, "_stats": STATS, "_key": f"!scenes.notes!{sc['_id']}.{nid}"})
             # encuentro: tokens alrededor del pin
             celdas = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1), (2, 0), (2, 1), (0, 2), (-2, 0)]
             cx, cy = int(x // g), int(y // g)
@@ -446,17 +489,34 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
     return colocados, sin_pin
 
 
-def _pagina_tesoros(tesoros, M):
+ABREV_MONEDA = {"oro": "mo", "plata": "mp", "cobre": "mc", "electro": "me", "platino": "mpt"}
+ICONO_TESORO = {"gema": "icons/commodities/gems/gem-faceted-round-white.webp", "joya": "icons/equipment/neck/necklace-simple-gold.webp",
+                "arte": "icons/commodities/treasure/statue-gold-cat.webp", "objeto": "icons/commodities/treasure/chest-wooden-brass.webp",
+                "magico": "icons/commodities/treasure/token-runed-gold.webp"}
+
+
+def texto_monedas(mon):
+    return ", ".join(f"{(f'{c:,}'.replace(',', '.') if isinstance(c, (int, float)) else c)} "
+                     f"{ABREV_MONEDA.get(k, k + ('es' if k.endswith(('r', 'l', 'n')) else 's'))}" for k, c in mon.items())
+
+
+def _pagina_tesoros(tesoros, M, objetos_uuid=None):
+    objetos_uuid = objetos_uuid or {}
     filas, total = [], 0
     for t in tesoros:
-        partes = [f"{c:,} {('mo' if k == 'oro' else 'mp' if k == 'plata' else 'mc' if k == 'cobre' else 'me' if k == 'electro' else 'mpt' if k == 'platino' else k + 'es' if c != 1 and k.endswith('r') else k)}".replace(",", ".")
-                  for k, c in t["monedas"].items()]
-        partes += [f"{o['cantidad']} × {o['que']} ({o['valor_unidad']:g} {o['unidad']} c/u)" for o in t["objetos"]]
+        partes = [texto_monedas(t["monedas"])] if t["monedas"] else []
+        for o in t["objetos"]:
+            v = f" ({o['valor_unidad']:g} mo{' c/u' if o['cantidad'] > 1 else ''})" if o.get("valor_unidad") else ""
+            partes.append(f"{o['cantidad']} × {o['que']}{v}")
+        enl = [f"@UUID[{objetos_uuid[k][0]}]{{{esc(objetos_uuid[k][1])}}}" for k in t.get("magicos", []) if k in objetos_uuid]
         total += t["valor_mo"]
-        filas.append(f"<tr><td>{esc(t['seccion'])}{' (ficha)' if t['origen'] == 'ficha' else ''}</td><td>{esc(', '.join(partes))}</td>"
+        notas = "".join(f"<br><em>{esc(n)}</em>" for n in t.get("notas") or [])
+        filas.append(f"<tr><td>{esc(t['seccion'])}{' (ficha)' if t['origen'] == 'ficha' else ''}</td><td>{esc(', '.join(p for p in partes if p))}"
+                     f"{('<br>' + ', '.join(enl)) if enl else ''}{notas}</td>"
                      f"<td>{t['valor_mo']:g}</td><td>{t.get('pag') or ''}</td></tr><tr><td colspan=\"4\"><small>{esc(t['frase'][:300])}</small></td></tr>")
-    return ("<p>Tesoros que cita el módulo (monedas, gemas y joyas). El valor en mo es orientativo: no incluye objetos mágicos ni monedas de otras "
-            "divisas (dinares…), que se muestran tal cual.</p><table><thead><tr><th>Dónde</th><th>Tesoro</th><th>Valor (mo)</th><th>Pág.</th></tr></thead><tbody>"
+    return ("<p>Tesoros que cita el módulo: monedas (las cantidades en dados se tiran al repartir), gemas, joyas, objetos de arte y objetos mágicos "
+            "(enlazados). El valor en mo es orientativo: las monedas en dados cuentan por su media y no incluye los objetos mágicos.</p>"
+            "<table><thead><tr><th>Dónde</th><th>Tesoro</th><th>Valor (mo)</th><th>Pág.</th></tr></thead><tbody>"
             + "".join(filas) + f"</tbody></table><p><strong>Total aproximado:</strong> {round(total):,} mo.</p>".replace(",", "."))
 
 

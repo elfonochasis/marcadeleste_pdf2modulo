@@ -101,7 +101,8 @@ Para trabajar sin red: variable de entorno `MARCA2FOUNDRY_SIN_RED=1`.
 La extracción es automática y conviene echarle un vistazo. **`revision.html`** (o «Revisar y editar» en la interfaz) es un editor por pestañas:
 
 - **Módulo para** (en la cabecera): *Aventuras*, *Crónicas* o **los dos reglamentos** (un módulo para cada uno, ver más abajo).
-  **Ctrl+S** guarda; el botón Guardar avisa de los cambios sin guardar y el navegador también si cierras la pestaña con cambios.
+  **Ctrl+S** guarda, **/** busca en la pestaña y **Alt+1…9** cambia de pestaña. El botón Guardar avisa de los cambios sin guardar; el navegador guarda
+  un borrador cada 15 s y, si se cierra con cambios pendientes, los ofrece al volver a abrir el editor.
 - **PNJ y criaturas**: buscador y filtros (nuevas, en el sistema, en el bestiario de Crónicas, PNJ, criaturas, excluidas, sin retrato), abrir/cerrar todas.
   Cada ficha tiene los datos **comunes** (nombre, DG, PG, movimiento, moral, PX, tesoro, ataques, conjuros, especial) y **un panel por reglamento**
   con lo que cambia entre ellos:
@@ -113,7 +114,22 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
   «usar los valores del bestiario». La cabecera de cada ficha resume los dos (por ejemplo, `AEM CA 6 [13] · TS Guerrero 1` y `CR CA 15 · Físicas · 📖 Goblin`).
   **Elegir retrato y recorte del token…** abre la **galería con todas las imágenes del PDF** (las de la página de la ficha primero): eliges una
   y ajustas el círculo del token (arrastrar para moverlo, esquina o rueda del ratón para el tamaño). Al construir se recorta el token de 400×400.
-- **Objetos, tablas y tesoros**: incluir o no, nombre y tipo.
+- **Resumen**: además del recuento, una **revisión rápida** (tablas con huecos, mapas sin cuadrícula o sin pines, fichas sin retrato,
+  objetos que no están en el compendio, valor de los tesoros) con un botón que lleva a cada cosa.
+- **Objetos**: buscador y filtros por tipo, una tarjeta por objeto con los campos **comunes** (nombre, tipo, carpeta, cantidad, coste, peso, icono,
+  descripción) y los **de su tipo**: *arma* (daño, bonificador mágico, tipo de daño, crítico, tamaño, alcance, a distancia, arrojadiza, propiedades),
+  *armadura o escudo* (bonificador a la CA, ranura, destreza máxima, penalización, clases que pueden o no llevarla), *consumible* (fórmula, si cura,
+  conjuro, cargas) y *equipo u objeto maravilloso* (bonificadores a la CA y a las salvaciones, modificadores de característica, conjuro, cargas).
+  Cambiar el tipo cambia los campos. Se pueden crear, duplicar y quitar objetos.
+- **Tablas**: cada tabla con su nombre, dado y resultados editables (rango, texto y **enlace** a una ficha u objeto del módulo, automático o ninguno),
+  añadir, mover y quitar resultados, **renumerar** y **🎲 probar tirada** (resalta el resultado). Una etiqueta avisa si faltan o se repiten números
+  del dado. Se pueden crear, duplicar y quitar tablas.
+- **Tesoros**: dónde, página, **monedas** de cada tipo (número o dados: `2d20`, `3d6x10`), **objetos de valor** (cantidad, qué, valor por unidad y tipo:
+  gema, joya, arte, objeto o mágico), **objetos mágicos** del módulo que contiene y notas («30% de posibilidades de…»). El valor total se recalcula solo.
+- **Escenas**: una tarjeta por mapa con el nombre de la escena, si sale en la barra de escenas (y con qué nombre), luz global, oscuridad, visión,
+  niebla, color de fondo, margen y la **página del diario** que abre. Debajo, la **lista de pines**: su texto, la **entrada del diario** a la que llevan
+  (automática por el número de zona o la que elijas), el **icono** (libro, puerta, cofre, calavera, trampa, escaleras…) y si lo ven todos los jugadores.
+  Lo mismo se puede cambiar en la ventana del plano al seleccionar un pin.
 - **Imágenes y mapas**: mapa o ilustración y nombre. Debajo, la **galería del PDF** con las imágenes que no se han detectado:
   **+ mapa** (crea una escena) o **+ ilustración**. En los mapas, **Pines y cuadrícula…** abre el plano a pantalla completa:
   - **pines**: arrástralos para recolocarlos; pulsa una clave (en rojo las que faltan) y después el punto del mapa para colocarla; «quitar» borra el seleccionado.
@@ -185,7 +201,16 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 - **Hojas de personaje** (pregenerados, PNJ de nivel alto): nombre, clase y nivel («Explorador nivel 4»), salvaciones de la hoja
   (`Veneno o muerte 13; Varitas 15; …`) y ataques cuerpo a cuerpo / a distancia.
 - Las fichas de **otras ediciones** que algunos módulos traen en un apéndice (5.ª edición, 3.5/OGL) se ignoran.
-- **Tablas** con cabecera de dado (`1d8 Rumor`, `1d6 Encuentro aleatorio`, también de varias columnas) y listas numeradas tras un «tira 1d6».
+- **Tablas** con cabecera de dado (`1d8 Rumor`, `d20`, `Tirada 2d6`) o con título (`Tabla de encuentros en el río…`, también en dos líneas),
+  de una o varias columnas (las de dos columnas «resultado | efecto» se juntan en una tabla), rangos `1`, `2-5`, `01 - 02`, `00` (= 100) y `20+`,
+  filas de varias líneas con el número centrado, tablas que siguen en la otra columna o en la página siguiente, el título encima o al lado del dado,
+  e incluso erratas del libro en los rangos. Las cantidades de los resultados (`1d3 Sagas cetrinas`) se tiran en Foundry al sacar el resultado,
+  y los resultados que nombran una criatura u objeto del módulo (o del bestiario) enlazan con ella. También listas numeradas tras un «tira 1d6».
+- **Tesoros**: monedas (también en dados: `2d20 mp`, `monedas de plata (2d20)`), objetos de valor con su precio («2 ópalos, con valor 1.000 mo cada uno»,
+  «una gema de 100 mo», «un collar de perlas (500 mo)»), gemas y joyas sin precio, probabilidades («30% de posibilidades de…») y los objetos mágicos
+  que se citan junto a ellos. Se descartan listas de precios, costes de contratación y sueldos.
+- **Objetos**: armas y armaduras mágicas (`espada larga +2`, `cota de malla +1`, sobre la base del compendio), objetos mágicos del compendio, pociones,
+  pergaminos (con el conjuro enlazado), varitas y bastones (con sus cargas), cantidades (`poción de curación x3`, `3 dagas +1`) y el equipo de los PNJ.
 - **Títulos y texto para leer**: por tipo y tamaño de letra; el texto para leer se detecta por recuadros sombreados o párrafos en cursiva.
 - **Mapas**: imágenes con números de zona (OCR), con «mapa/plano/planta/nivel» cerca, páginas con planos vectoriales o escaneados,
   las láminas del final del módulo (página casi sin texto, con su título encima: «Aldea de hombres lagarto») y planos con los números

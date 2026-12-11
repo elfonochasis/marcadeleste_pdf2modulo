@@ -260,13 +260,17 @@ class Modulo:
         t["_id"] = _id
         resultados = []
         for k, f in enumerate(t["filas"]):
-            texto = f["texto"]
+            texto = (f.get("texto") or "").strip() or "—"
             rid = mkid(_id, k)
-            r = {"_id": rid, "type": "text", "name": texto[:250], "description": esc(texto) if len(texto) > 250 else "", "img": IMG["tabla"], "weight": 1,
+            # las cantidades («1d3 Sagas», «2d10 + 20 hombres») se tiran al sacar el resultado
+            desc = re.sub(r"(?<![\w\[])(\d*d\d+(?:\s*[+\-x×]\s*\d+)?)(?![\w\]])",
+                          lambda m: f"[[/r {m.group(1).replace('×', '*').replace(' x ', '*').replace('x', '*')}]]", esc(texto))
+            r = {"_id": rid, "type": "text", "name": texto[:250], "description": desc if (len(texto) > 250 or desc != esc(texto)) else "",
+                 "img": f.get("img") or IMG["tabla"], "weight": f.get("peso") or 1,
                  "range": f["rango"], "drawn": False, "flags": {}, "_stats": STATS, "_key": f"!tables.results!{_id}.{rid}"}
-            uuid, nombre = enlazar(texto)
+            uuid, nombre = (f["enlace"], None) if f.get("enlace") else (None, None) if f.get("vinculo") == "-" else enlazar(texto)
             if uuid:
-                r.update({"type": "document", "documentUuid": uuid, "name": texto[:250], "description": esc(texto)})
+                r.update({"type": "document", "documentUuid": uuid, "name": texto[:250], "description": desc})
             resultados.append(r)
         doc = {"_id": _id, "name": t["nombre"], "img": IMG["tabla"], "description": t.get("descripcion", ""), "results": resultados,
                "formula": t["dado"], "replacement": True, "displayRoll": True, "folder": None, "sort": 0, "ownership": {"default": 0},
@@ -281,12 +285,14 @@ class Modulo:
         src = f"{ruta_assets}/{im['archivo']}"
         cuad = im.get("cuadricula") or {}
         dx, dy = desfase(cuad)
-        doc = {"_id": _id, "name": im["nombre"], "active": False, "navigation": False, "navName": "", "thumb": f"{ruta_assets}/thumbs/{im['archivo']}",
+        es = im.get("escena") or {}          # ajustes de la escena elegidos en el editor
+        doc = {"_id": _id, "name": im["nombre"], "active": False, "navigation": bool(es.get("navegacion")), "navName": es.get("nombre_nav") or "", "thumb": f"{ruta_assets}/thumbs/{im['archivo']}",
                "background": {"src": src, "fit": "fill", "anchorX": 0.5, "anchorY": 0.5, "offsetX": dx, "offsetY": dy, "scaleX": 1, "scaleY": 1, "rotation": 0, "tint": "#ffffff", "alphaThreshold": 0},
-               "width": round(im["ancho"] * cuad.get("escala", 1)), "height": round(im["alto"] * cuad.get("escala", 1)), "padding": 0.1, "backgroundColor": "#1e1e1e",
+               "width": round(im["ancho"] * cuad.get("escala", 1)), "height": round(im["alto"] * cuad.get("escala", 1)), "padding": es.get("padding", 0.1), "backgroundColor": es.get("fondo") or "#1e1e1e",
                "grid": {"type": cuad.get("tipo", 1), "size": cuad.get("tam", 100), "style": "solidLines", "thickness": 1, "color": "#000000",
                         "alpha": cuad.get("opacidad", 0), "distance": cuad.get("distancia", 1.5), "units": cuad.get("unidades", "m")},
-               "tokenVision": True, "fog": {"exploration": True}, "environment": {"globalLight": {"enabled": True}},
+               "tokenVision": es.get("vision", True), "fog": {"exploration": es.get("niebla", True)},
+               "environment": {"globalLight": {"enabled": es.get("luz_global", True)}, "darknessLevel": float(es.get("oscuridad", 0) or 0)},
                "drawings": [], "tokens": [], "lights": [], "notes": [], "sounds": [], "regions": [], "templates": [], "tiles": [], "walls": [],
                "journal": None, "journalEntryPage": None, "playlist": None, "playlistSound": None, "weather": "", "folder": None, "sort": 0,
                "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": im.get("pag")}}, "_stats": STATS, "_key": f"!scenes!{_id}"}

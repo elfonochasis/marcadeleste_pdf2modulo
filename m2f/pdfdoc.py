@@ -158,9 +158,15 @@ def _orden_lectura(lineas, ancho):
             l.col = 0
         return lineas
     out, franja = [], []
+    def lado(l):
+        # una línea que cruza un poco el centro (p. ej. una celda de tabla larga) va a la columna donde tiene más ancho;
+        # antes se perdía
+        t = tipo(l)
+        return t if t < 2 else (0 if (mid - l.x0) >= (l.x1 - mid) else 1)
+
     def volcar():
-        izq = sorted([l for l in franja if tipo(l) == 0], key=lambda l: (l.y0, l.x0))
-        der = sorted([l for l in franja if tipo(l) == 1], key=lambda l: (l.y0, l.x0))
+        izq = sorted([l for l in franja if lado(l) == 0], key=lambda l: (l.y0, l.x0))
+        der = sorted([l for l in franja if lado(l) == 1], key=lambda l: (l.y0, l.x0))
         for l in izq: l.col = 0
         for l in der: l.col = 1
         out.extend(izq + der)
@@ -245,9 +251,21 @@ def _quitar_cabeceras(lineas, npag, alto):
     """Números de página, cabeceras y pies repetidos en muchas páginas."""
     borde = [l for l in lineas if l.y0 < max(45, alto * 0.07) or l.y1 > alto - max(45, alto * 0.08)]
     rep = collections.Counter(re.sub(r"\d+", "#", l.texto.lower()) for l in borde)
+    por_pag = collections.defaultdict(list)
+    for l in lineas:
+        por_pag[l.pag].append(l)
+
+    def extremo(l):
+        # un número de página está por encima (o por debajo) de todo el texto de su página; si no, es una celda de tabla
+        otras = [x for x in por_pag[l.pag] if x is not l]
+        return (l.y0 < alto / 2 and all(x.y0 >= l.y0 - 2 for x in otras)) or (l.y0 >= alto / 2 and all(x.y1 <= l.y1 + 2 for x in otras))
+
     fuera = set()
     for l in borde:
         k = re.sub(r"\d+", "#", l.texto.lower())
-        if re.fullmatch(r"[\divxl]{1,4}", l.texto.lower()) or (npag > 4 and rep[k] >= max(3, npag * 0.3)):
+        if re.fullmatch(r"[\divxl]{1,4}|\d{1,3}\s*[-–]\s*\d{1,3}", l.texto.lower()):
+            if extremo(l):
+                fuera.add(id(l))
+        elif npag > 4 and rep[k] >= max(3, npag * 0.3):
             fuera.add(id(l))
     return [l for l in lineas if id(l) not in fuera]

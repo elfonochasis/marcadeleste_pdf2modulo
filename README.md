@@ -27,6 +27,23 @@ Los proyectos se guardan en `~/marca2foundry-proyectos` (cámbialo con `interfaz
 para cada uno, **↻ Compendios** (volver a enlazar), **📂** (abrir la carpeta) y **🗑** (a la papelera, la carpeta `.papelera`, recuperable).
 Si vuelves a abrir el programa con la interfaz ya abierta, no se abre otra: se va a la que hay. **⏻ Cerrar la aplicación** la cierra.
 
+### Códex de la Marca
+
+La pestaña **📚 Códex de la Marca** muestra todas las aventuras publicadas en [codexdelamarca.com](https://codexdelamarca.com/allposts/)
+con su portada, línea, si es oficial o de la comunidad, niveles, número de jugadores, sesiones, autoría, fecha y resumen, y un aviso de las
+**nuevas** desde la última vez que entraste (también en la pestaña). Se puede buscar y filtrar por línea, oficiales o de la comunidad, nivel
+y **estado**: sin convertir, **ya convertidas** (las que tienes entre tus proyectos), nuevas o descargadas.
+
+- **⬇ Descargar y convertir** descarga la aventura (de la web del Códex o, si no responde, de su réplica en GitHub), la descomprime si es un .zip
+  o un .rar, elige el PDF del módulo (los mapas, hojas de personaje y demás PDF del paquete van a la carpeta `extras` del proyecto) y la convierte,
+  con el progreso arriba. Elige antes si la quieres **para Aventuras, Crónicas o los dos**. Al terminar aparecen **✎ Editar** y **⬇ Módulo**.
+- **⬇ Solo descargar** la deja en `~/.marca2foundry/codex/descargas` (**📂 Descargas** abre la carpeta).
+- Las de la *Marca Estelar* (otro sistema) no se convierten; las que tienen descarga externa abren su enlace.
+- El catálogo se lee del código fuente de la web (GitHub) y se guarda unas horas; **⟳ Actualizar catálogo** lo vuelve a leer.
+- Para los **.rar** hace falta 7-Zip, unrar o bsdtar: Windows 10+ y macOS ya traen bsdtar (`tar`); en Linux, instala `libarchive-tools` o `7zip`.
+
+En la línea de órdenes: `marca2foundry.py codex [texto]` lista y busca, `codex --descargar <slug>` descarga y `codex --convertir <slug> [--para …]` convierte.
+
 **Actualizaciones** (en la misma página):
 - **Aplicación**: la versión instalada y la última publicada en GitHub (con sus novedades). **⬆ Actualizar la aplicación** la instala:
   con el ejecutable descarga el de la última *Release* para tu sistema y lo sustituye al cerrarse (se vuelve a abrir solo); con una copia de git

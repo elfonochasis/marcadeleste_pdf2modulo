@@ -307,3 +307,41 @@ class Actualizaciones(unittest.TestCase):
         from m2f.imagenes import _palabras
         self.assertEqual(_palabras("Mapa de la mazmorra"), 2)
         self.assertEqual(_palabras("Ocasionalmente se pueden encontrar pequeños asentamientos no indicados en el mapa general de la región, que es muy grande."), 1)
+
+
+class Codex(unittest.TestCase):
+    MD = """﻿---\r
+title: B24 - La Niebla\r
+summary:  Aventura pensada para jugadores jóvenes.\r
+authors:\r
+- José Francisco Asensi Noguera\r
+date: 2025-08-17\r
+categories:\r
+- Clásicos de la Marca  \r
+- Línea B\r
+tags:\r
+- Investigación\r
+minlevels: "2"\r
+maxlevels: "3"\r
+eval:  oficial \r
+cover: "b24-la-niebla.jpg"\r
+download: "b24-la-niebla.rar"\r
+draft: false\r
+---\r
+Hace ya meses que la niebla…\r
+"""
+
+    def test_entrada(self):
+        from m2f import codex
+        e = codex.entrada("b24-la-niebla.md", self.MD)
+        self.assertEqual((e["slug"], e["codigo"], e["linea"], e["nivel_min"], e["nivel_max"], e["oficial"]), ("b24-la-niebla", "B24", "Línea B", 2, 3, True))
+        self.assertEqual(e["autores"], ["José Francisco Asensi Noguera"])
+        self.assertTrue(codex.urls_descarga(e)[0].endswith("/posts/downloads/b24-la-niebla.rar"))
+        self.assertIsNone(codex.entrada("x.md", self.MD.replace("draft: false", "draft: true")))
+
+    def test_convertidas(self):
+        from m2f import codex
+        e = codex.entrada("b24-la-niebla.md", self.MD)
+        self.assertEqual(len(codex.proyectos_de(e, [{"titulo": "La niebla", "codigo": "B24"}, {"titulo": "La niebla roja", "codigo": ""}, {"titulo": "Otra", "codex": {"slug": "b24-la-niebla"}}])), 2)
+        p = codex.entrada("el-pueblo.md", self.MD.replace("B24 - La Niebla", "El Pueblo"))
+        self.assertEqual(codex.proyectos_de(p, [{"titulo": "El Pueblo Bendecido"}]), [])

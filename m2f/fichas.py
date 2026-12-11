@@ -313,7 +313,9 @@ def _corregir_nombre(nombre, previo, conocidos, ocr):
     """Nombre de lugar («10. Habitación…») → la criatura que se nombra en el texto anterior; errores de OCR → nombre del bestiario."""
     import difflib
     base = re.sub(r"\s*\((?:[^)]*\b(?:ver|v[eé]ase|p[aá]g|manual|bestiario|BS\d|reglamento)\b[^)]*)\)", "", nombre, flags=re.I).strip(" :.")
-    if conocidos and LUGAR.search(base) and not base.isupper():
+    base = re.sub(r"\s*:\s*(?=\()", " ", base)          # «Magual: (Liche nivel 20)» → «Magual (Liche nivel 20)»
+    sin_paren = re.sub(r"\s*\(.*?\)", "", base).strip()
+    if conocidos and LUGAR.search(sin_paren) and not base.isupper():
         mejor = None
         ws = re.findall(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]+", previo[-400:])
         for j in range(len(ws)):

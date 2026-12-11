@@ -11,16 +11,18 @@ en un módulo de Foundry VTT (v13/v14) para el sistema «La Marca del Este» (ma
   python3 marca2foundry.py actualizar                             # descarga el sistema y actualiza la referencia
   python3 marca2foundry.py actualizar --app                       # instala la última versión de esta aplicación
   python3 marca2foundry.py reenlazar salida/mi-aventura           # revisa los enlaces con los compendios actuales
+  python3 marca2foundry.py codex niebla                           # busca en el Códex de la Marca
+  python3 marca2foundry.py codex --convertir b24-la-niebla        # descarga del Códex y convierte
 
 Opciones: --juego aventuras|cronicas  --para aventuras|cronicas|ambos  --ocr auto|siempre|nunca  --sin-imagenes  --autor NOMBRE
           --instalar [RUTA|auto]  (copia el módulo a la carpeta Data/modules de Foundry)
           --abrir (abre revision.html)  --forzar (re-extrae aunque hayas editado proyecto.json)  -v (trazas de error)
 """
-import argparse, glob, json, os, shutil, subprocess, sys, time, webbrowser
+import argparse, glob, json, os, re, shutil, subprocess, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "1.8.0"
+VERSION = "1.9.0"
 
 
 def _ref():
@@ -124,6 +126,10 @@ def main():
     p.add_argument("--no-abrir", action="store_true", help="no abre el navegador")
     p = sub.add_parser("actualizar", help="descarga el sistema La Marca del Este y regenera la referencia (con --app, actualiza esta aplicación)")
     p.add_argument("--forzar", action="store_true"); p.add_argument("--app", action="store_true", help="instala la última versión de marca2foundry")
+    p = sub.add_parser("codex", help="aventuras del Códex de la Marca: listar, descargar o convertir")
+    p.add_argument("buscar", nargs="?", default="", help="texto a buscar (título, autor, línea…)")
+    p.add_argument("--descargar", metavar="SLUG"); p.add_argument("--convertir", metavar="SLUG"); p.add_argument("-o", "--salida", default="salida")
+    p.add_argument("--actualizar", action="store_true", help="vuelve a leer el catálogo"); comunes(p)
     p = sub.add_parser("reenlazar", help="vuelve a buscar en los compendios las fichas, conjuros y objetos de un proyecto"); p.add_argument("proyecto")
     if len(sys.argv) == 1:          # doble clic en el ejecutable: interfaz gráfica
         sys.argv.append("interfaz")
@@ -148,6 +154,32 @@ def main():
             print(r["mensaje"])
             if r.get("reiniciar") == "script":
                 os._exit(0)
+            return
+        elif a.orden == "codex":
+            from m2f import codex
+            c = codex.catalogo(forzar=a.actualizar, progreso=print)
+            if c.get("error"):
+                print("⚠", c["error"])
+            slug = a.descargar or a.convertir
+            if slug:
+                e = next((x for x in c["entradas"] if x["slug"] == slug), None)
+                if not e:
+                    sys.exit(f"No está en el catálogo: {slug}")
+                archivo = codex.descargar(e, progreso=print)
+                pdfs = codex.abrir_paquete(archivo, progreso=print)
+                print(f"Descargado: {archivo}"); [print(f"  {p['nombre']} ({p['paginas']} pág.)") for p in pdfs]
+                if a.convertir and pdfs:
+                    dest = os.path.join(a.salida, re.sub(r"[^A-Za-z0-9_\-]+", "-", codex.norm(e["slug"]).replace(" ", "-")))
+                    sys.argv = [sys.argv[0], "convertir", pdfs[0]["ruta"], "-o", dest] + (["--juego", e["juego"]] if e["juego"] in ("aventuras", "cronicas") else []) \
+                        + (["--para", a.para] if a.para else [])
+                    return main()
+                return
+            q = codex.norm(a.buscar)
+            for e in c["entradas"]:
+                if q and q not in codex.norm(" ".join([e["titulo"], e["linea"], " ".join(e["autores"]), " ".join(e["etiquetas"])])):
+                    continue
+                niv = f"niv. {e['nivel_min']}-{e['nivel_max']}" if e.get("nivel_min") else ""
+                print(f"{e['slug']:45} {e['titulo'][:45]:45} {e['linea'] or '':10} {niv:11} {'oficial' if e['oficial'] else 'comunidad'}  {e['fecha']}")
             return
         elif a.orden == "reenlazar":
             from m2f import sistema, enriquecer

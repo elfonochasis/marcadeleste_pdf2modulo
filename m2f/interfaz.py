@@ -3,7 +3,7 @@ y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; 
 import json, os, re, shutil, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer
+from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex
 from .foundry import slug
 from .registro import Registro
 from .externos import binario
@@ -52,16 +52,26 @@ button,a.b{background:#8a2a22;color:#fff;border:0;border-radius:5px;padding:7px 
 button.s,a.s{background:#eee;color:#8a2a22}button:disabled{opacity:.6;cursor:wait}.dos{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:760px){.dos{grid-template-columns:1fr}}
 h4{margin:6px 0;color:#8a2a22}.notas{background:#faf7f2;border-radius:6px;padding:6px 10px;font-size:13px;max-height:180px;overflow:auto;white-space:pre-wrap}
 .banner{background:#fff3c4;border:1px solid #e0c060;border-radius:8px;padding:10px 14px;margin:14px 0}.tag{background:#eee;border-radius:10px;padding:0 7px;font-size:12px}
-details.dif summary{cursor:pointer}details.dif li{font-size:13px}.ok{color:#2a6a22}.err{color:#a00}small{color:#666}table{width:100%;border-collapse:collapse}td{padding:4px;border-bottom:1px solid #eee}
+details.dif summary{cursor:pointer}details.dif li{font-size:13px}
+nav.secs{background:#6f211b;padding:0 24px;display:flex;gap:4px}nav.secs button{background:none;border-radius:0;margin:0;padding:9px 14px;color:#f3dcd8;border-bottom:3px solid transparent}
+nav.secs button.on{color:#fff;border-bottom-color:#fff}#cx-nuevas:not(:empty){background:#f0c040;color:#222;border-radius:9px;padding:0 6px;font-size:12px}
+.cxbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0;font-size:14px}.cxbar input,.cxbar select{font:inherit;padding:3px 6px;border:1px solid #ccc;border-radius:5px}
+.cxgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}.cx{background:#fff;border-radius:10px;box-shadow:0 1px 3px #0001;display:flex;gap:10px;padding:10px}
+.cx img{width:92px;height:128px;object-fit:cover;border-radius:4px;background:#eee;flex:none}.cx .d{flex:1;min-width:0;font-size:13px}.cx h4{margin:0 0 2px;font-size:15px;color:#222}
+.cx .res{color:#555;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}.cx .res.abierto{-webkit-line-clamp:unset}
+.cx .acc button,.cx .acc a{font-size:12px;padding:4px 8px}.b-of{background:#e3f1dd;color:#2a6a22}.b-com{background:#e1eaf7;color:#1f4e8c}.b-nueva{background:#f0c040}.b-conv{background:#d8efd3;color:#2a6a22}
+.prog{height:6px;background:#eee;border-radius:3px;overflow:hidden;margin:4px 0}.prog i{display:block;height:100%;background:#8a2a22;transition:width .4s}.ok{color:#2a6a22}.err{color:#a00}small{color:#666}table{width:100%;border-collapse:collapse}td{padding:4px;border-bottom:1px solid #eee}
 </style>
 <header><h1>marca2foundry</h1><p>Aventuras de la Marca del Este en PDF → módulo de Foundry VTT</p></header>
+<nav class="secs"><button data-s="pdf" class="on">📄 Convertir y proyectos</button><button data-s="codex">📚 Códex de la Marca <span id="cx-nuevas"></span></button></nav>
 <main>
+<div id="trabajos"></div>
+<section id="sec-pdf">
 <div id="zona"><b>Arrastra aquí el PDF de la aventura</b><br><small>o haz clic para elegirlo (puedes soltar varios)</small>
 <input type="file" id="fich" accept="application/pdf" multiple hidden>
 <div class="opc"><label>PDF → módulo <select id="juego"><option value="aventuras">Aventuras → Aventuras</option><option value="cronicas">Crónicas → Crónicas</option><option value="aventuras>cronicas">Aventuras → Crónicas (conversión)</option><option value="aventuras>ambos">Aventuras → los dos</option><option value="cronicas>aventuras">Crónicas → Aventuras (conversión)</option><option value="cronicas>ambos">Crónicas → los dos</option></select></label>
 <label>OCR <select id="ocr"><option value="auto">automático</option><option value="siempre">siempre</option><option value="nunca">nunca</option></select></label>
 <label><input type="checkbox" id="sinimg"> sin imágenes (más rápido)</label></div></div>
-<div id="trabajos"></div>
 <div id="aviso-app"></div>
 <div class="card"><h3>Proyectos <input id="busca" placeholder="🔍 buscar…" style="float:right;font:inherit;padding:3px 8px;border:1px solid #ccc;border-radius:5px"></h3><div id="proy"><small>Cargando…</small></div></div>
 <div class="card"><h3>Actualizaciones</h3>
@@ -69,6 +79,20 @@ details.dif summary{cursor:pointer}details.dif li{font-size:13px}.ok{color:#2a6a
 <div><h4>Compendios del sistema La Marca del Este</h4><div id="sis"><small>Comprobando…</small></div></div></div></div>
 <div class="card"><h3>Sistema y requisitos</h3><div id="diag"><small>Comprobando…</small></div>
 <button class="s" onclick="if(confirm('¿Cerrar marca2foundry? La página dejará de funcionar hasta que lo vuelvas a abrir.'))fetch('/api/cerrar',{method:'POST'}).then(()=>document.body.innerHTML='<main><h2>marca2foundry se ha cerrado.</h2></main>')">⏻ Cerrar la aplicación</button></div>
+</section>
+<section id="sec-codex" hidden>
+<div class="card"><h3>Códex de la Marca <small>— las aventuras publicadas en <a href="https://codexdelamarca.com/allposts/" target="_blank">codexdelamarca.com</a></small></h3>
+<div class="cxbar"><input id="cx-q" placeholder="🔍 título, autor, etiqueta…"><select id="cx-linea"><option value="">todas las líneas</option></select>
+<select id="cx-of"><option value="">oficiales y de la comunidad</option><option value="1">oficiales</option><option value="0">de la comunidad</option></select>
+<select id="cx-est"><option value="">todas</option><option value="sin">sin convertir</option><option value="conv">ya convertidas</option><option value="nueva">nuevas</option><option value="desc">descargadas</option></select>
+<label>nivel <input id="cx-niv" type="number" min="1" max="36" style="width:56px"></label>
+<select id="cx-ord"><option value="fecha">más recientes</option><option value="titulo">por título</option><option value="nivel">por nivel</option></select>
+<button class="s" id="cx-act">⟳ Actualizar catálogo</button><button class="s" id="cx-dir" title="Carpeta con los archivos descargados">📂 Descargas</button></div>
+<div class="cxbar"><label>Convertir para <select id="cx-para"><option value="">el reglamento de la aventura</option><option value="aventuras">Aventuras</option><option value="cronicas">Crónicas</option><option value="ambos">los dos</option></select></label>
+<label>OCR <select id="cx-ocr"><option value="auto">automático</option><option value="siempre">siempre</option><option value="nunca">nunca</option></select></label>
+<span id="cx-info"><small>Cargando el catálogo…</small></span></div></div>
+<div id="cx-lista" class="cxgrid"></div>
+</section>
 </main>
 <script>
 const z = document.getElementById('zona'), fich = document.getElementById('fich');
@@ -88,10 +112,12 @@ async function subir(f) {
 }
 async function seguir(id, card) {
   const d = await (await fetch('/api/estado/' + id)).json();
-  card.querySelector('.est').textContent = d.fase; const log = card.querySelector('.log'); log.textContent = d.mensajes.join('\n'); log.scrollTop = 1e9;
+  card.querySelector('.est').innerHTML = e(d.fase) + (d.progreso !== undefined && !d.terminado ? `<div class="prog"><i style="width:${d.progreso}%"></i></div>` : '');
+  const log = card.querySelector('.log'); log.textContent = d.mensajes.join('\n'); log.scrollTop = 1e9;
   if (d.error) { card.querySelector('.est').innerHTML = `<span class="err">✘ ${e(d.error)}</span>`; cargar(); return; }
   if (!d.terminado) { setTimeout(() => seguir(id, card), 1000); return; }
-  card.querySelector('.est').innerHTML = '<span class="ok">✔ Extracción terminada</span>';
+  card.querySelector('.est').innerHTML = `<span class="ok">✔ Terminado${d.duracion ? ' en ' + (d.duracion > 90 ? Math.round(d.duracion / 60) + ' min' : d.duracion + ' s') : ''}</span>`;
+  if (CX) cargarCodex(false);
   card.querySelector('.acc').innerHTML = acciones(id); cargar();
 }
 function acciones(id) {
@@ -157,6 +183,86 @@ function pintarProy() {
 }
 document.getElementById('busca').oninput = pintarProy;
 async function diag() { const d = await (await fetch('/api/diagnostico')).json(); document.getElementById('diag').innerHTML = d.map(x => `<div class="${x.ok ? 'ok' : 'err'}">${x.ok ? '✔' : '✘'} ${e(x.texto)}${!x.ok && x.ayuda ? ' — <small>' + e(x.ayuda) + '</small>' : ''}</div>`).join(''); }
+// ---------- secciones
+document.querySelectorAll('nav.secs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav.secs button').forEach(x => x.classList.toggle('on', x === b));
+  document.getElementById('sec-pdf').hidden = b.dataset.s !== 'pdf'; document.getElementById('sec-codex').hidden = b.dataset.s !== 'codex';
+  if (b.dataset.s === 'codex') { cargarCodex(false); fetch('/api/codex/visto', {method: 'POST'}); document.getElementById('cx-nuevas').textContent = ''; }
+  history.replaceState(null, '', b.dataset.s === 'codex' ? '#codex' : '#');
+});
+// ---------- Códex de la Marca
+let CX = null;
+async function cargarCodex(forzar) {
+  document.getElementById('cx-info').innerHTML = '<small>' + (forzar ? 'Actualizando el catálogo…' : 'Cargando…') + '</small>';
+  try { CX = await (await fetch('/api/codex' + (forzar ? '?forzar=1' : ''))).json(); } catch (err) { document.getElementById('cx-info').innerHTML = '<span class="err">No se ha podido cargar el catálogo</span>'; return; }
+  const lineas = [...new Set(CX.entradas.map(x => x.linea).filter(Boolean))].sort(), sl = document.getElementById('cx-linea'), v = sl.value;
+  sl.innerHTML = '<option value="">todas las líneas</option>' + lineas.map(l => `<option>${e(l)}</option>`).join('') + '<option value="-">sin línea (comunidad, oneshots…)</option>'; sl.value = v;
+  const nuevas = CX.entradas.filter(x => x.nueva).length; if (document.getElementById('sec-codex').hidden) document.getElementById('cx-nuevas').textContent = nuevas || '';
+  pintarCodex();
+}
+function nivelTxt(x) { return x.nivel_min ? `Niv. ${x.nivel_min}${x.nivel_max && x.nivel_max !== x.nivel_min ? '–' + x.nivel_max : ''}` : ''; }
+function pintarCodex() {
+  if (!CX) return;
+  const q = document.getElementById('cx-q').value.toLowerCase(), li = document.getElementById('cx-linea').value, of = document.getElementById('cx-of').value,
+    es = document.getElementById('cx-est').value, nv = +document.getElementById('cx-niv').value, ord = document.getElementById('cx-ord').value;
+  let l = CX.entradas.filter(x => (!q || [x.titulo, x.resumen, x.autores.join(' '), x.etiquetas.join(' '), x.categorias.join(' ')].join(' ').toLowerCase().includes(q))
+    && (!li || (li === '-' ? !x.linea : x.linea === li)) && (of === '' || String(+x.oficial) === of)
+    && (!es || (es === 'sin' && !x.proyectos.length) || (es === 'conv' && x.proyectos.length) || (es === 'nueva' && x.nueva) || (es === 'desc' && x.descargado))
+    && (!nv || ((x.nivel_min || 0) <= nv && nv <= (x.nivel_max || x.nivel_min || 99))));
+  if (ord === 'titulo') l.sort((a, b) => a.titulo.localeCompare(b.titulo, 'es', {numeric: true})); else if (ord === 'nivel') l.sort((a, b) => (a.nivel_min || 99) - (b.nivel_min || 99));
+  const conv = CX.entradas.filter(x => x.proyectos.length).length;
+  document.getElementById('cx-info').innerHTML = `${l.length} de ${CX.entradas.length} · <b>${conv}</b> ya convertidas`
+    + (CX.origen ? ` <small>(catálogo leído de ${e(CX.origen)}${CX.t ? ', ' + new Date(CX.t * 1000).toLocaleString('es') : ''})</small>` : '')
+    + (CX.error ? ` <span class="err">${e(CX.error)}</span>` : '') + (CX.rar ? '' : ' <small class="err">· para los .rar instala 7-Zip</small>');
+  const cont = document.getElementById('cx-lista'); cont.innerHTML = '';
+  l.forEach(x => {
+    const enCurso = CX.trabajos && x.proyectos.some(p => CX.trabajos[p.id] === false);
+    const noComp = x.juego === 'estelar';
+    const el = document.createElement('div'); el.className = 'cx';
+    el.innerHTML = `<img loading="lazy" src="/api/codex/portada/${encodeURIComponent(x.slug)}" alt="" onerror="this.style.visibility='hidden'">
+      <div class="d"><h4>${e(x.titulo)}</h4>
+      <div>${x.linea ? `<span class="tag">${e(x.linea)}</span> ` : ''}<span class="tag ${x.oficial ? 'b-of' : 'b-com'}">${x.oficial ? 'oficial' : 'comunidad'}</span>
+        ${x.nueva ? '<span class="tag b-nueva">nueva</span>' : ''}${x.tipo === 'suplemento' ? ' <span class="tag">suplemento</span>' : ''}${x.juego !== 'aventuras' ? ` <span class="tag">${x.juego === 'cronicas' ? 'Crónicas' : 'Marca Estelar'}</span>` : ''}
+        ${x.proyectos.length ? ' <span class="tag b-conv">✔ convertida</span>' : ''}</div>
+      <small>${[nivelTxt(x), x.pj_min ? `${x.pj_min}${x.pj_max && x.pj_max !== x.pj_min ? '–' + x.pj_max : ''} PJ` : '', x.sesiones ? x.sesiones + ' ses.' : '', x.fecha].filter(Boolean).join(' · ')}<br>${e(x.autores.join(', '))}</small>
+      ${x.resumen ? `<div class="res" title="Pulsa para leer más">${e(x.resumen)}</div>` : ''}
+      <div class="acc">${noComp ? '<small>La Marca Estelar es otro sistema: no se convierte.</small>' :
+        x.descarga_externa ? `<a class="b s" href="${e(x.descarga)}" target="_blank">↗ Descarga externa</a>` :
+        (x.descarga || x.solo_web) ? `<button data-a="conv" ${enCurso ? 'disabled' : ''}>${enCurso ? 'Convirtiendo…' : x.proyectos.length ? '↻ Volver a convertir' : '⬇ Descargar y convertir'}</button><button class="s" data-a="desc">⬇ Solo descargar</button>` :
+        `<small>Sin descarga en el Códex${x.mas_info ? ': <a href="' + e(x.mas_info) + '" target="_blank">más información</a>' : ''}</small>`}
+        ${x.proyectos.map(p => `<a class="b s" href="/editor/${e(p.id)}/" target="_blank">✎ Editar</a>${p.zip ? `<a class="b s" href="/api/descargar/${e(p.id)}">⬇ Módulo</a>` : ''}`).join('')}
+        <a class="b s" href="${e(x.url)}" target="_blank">↗ Códex</a></div></div>`;
+    const r = el.querySelector('.res'); if (r) r.onclick = () => r.classList.toggle('abierto');
+    const bc = el.querySelector('[data-a=conv]'); if (bc) bc.onclick = () => convertirCodex(x, bc);
+    const bd = el.querySelector('[data-a=desc]'); if (bd) bd.onclick = () => descargarCodex(x, bd);
+    cont.appendChild(el);
+  });
+  if (!l.length) cont.innerHTML = '<p><small>Ninguna aventura coincide con los filtros.</small></p>';
+}
+async function convertirCodex(x, b) {
+  if (x.proyectos.length && !confirm('Esta aventura ya está convertida. ¿Volver a descargarla y convertirla? (se sustituye el proyecto; tus cambios del editor se pierden)')) return;
+  const para = document.getElementById('cx-para').value, origen = x.juego === 'cronicas' ? 'cronicas' : 'aventuras';
+  const q = new URLSearchParams({juego: para ? `${origen}>${para}` : origen, ocr: document.getElementById('cx-ocr').value});
+  b.disabled = true; b.textContent = 'Empezando…';
+  const d = await post('/api/codex/convertir/' + encodeURIComponent(x.slug) + '?' + q);
+  if (d.error) { alert(d.error); b.disabled = false; b.textContent = '⬇ Descargar y convertir'; return; }
+  const card = document.createElement('div'); card.className = 'card'; card.innerHTML = `<h3>${e(x.titulo)} <small>(del Códex)</small></h3><div class="est">Descargando…</div><div class="log"></div><div class="acc"></div>`;
+  document.getElementById('trabajos').prepend(card); window.scrollTo({top: 0, behavior: 'smooth'}); b.textContent = 'Convirtiendo…';
+  CX.trabajos = {...(CX.trabajos || {}), [d.id]: false}; seguir(d.id, card);
+}
+async function descargarCodex(x, b) {
+  b.disabled = true; const t = b.textContent; b.textContent = 'Descargando…';
+  const d = await post('/api/codex/descargar/' + encodeURIComponent(x.slug)); b.disabled = false; b.textContent = t;
+  if (d.error) { alert('No se ha podido descargar: ' + d.error); return; }
+  alert(`Descargado en ${d.archivo}\n\nPDF del paquete:\n` + d.pdfs.map(p => `• ${p.nombre} (${p.paginas ?? '?'} pág., ${Math.round(p.tam / 1048576)} MB)`).join('\n')); x.descargado = true;
+}
+['cx-q', 'cx-niv'].forEach(i => document.getElementById(i).oninput = pintarCodex);
+['cx-linea', 'cx-of', 'cx-est', 'cx-ord'].forEach(i => document.getElementById(i).onchange = pintarCodex);
+document.getElementById('cx-act').onclick = () => cargarCodex(true);
+document.getElementById('cx-dir').onclick = () => fetch('/api/codex/carpeta', {method: 'POST'});
+if (location.hash === '#codex') document.querySelector('nav.secs [data-s=codex]').click();
+else setTimeout(async () => { try { const d = await (await fetch('/api/codex')).json(); CX = d; const n = d.entradas.filter(x => x.nueva).length; document.getElementById('cx-nuevas').textContent = n || ''; } catch (_) {} }, 1500);
+
 cargar(); diag(); estadoSistema(false); estadoApp(false); setTimeout(() => estadoSistema(true), 300);
 </script></html>"""
 
@@ -235,6 +341,28 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._json(self._proyectos())
             if partes[0] == "api" and partes[1:2] == ["diagnostico"]:
                 return self._json(_diagnostico())
+            if partes[0] == "api" and partes[1:2] == ["codex"] and len(partes) == 2:
+                q = urllib.parse.parse_qs(u.query)
+                c = codex.catalogo(forzar=bool(q.get("forzar")))
+                proys = self._proyectos()
+                for x in c.get("entradas", []):
+                    x["proyectos"] = [{"id": p["id"], "titulo": p["titulo"], "zip": p["zip"]} for p in codex.proyectos_de(x, proys)]
+                    d = codex.carpeta_descargas(x["slug"])
+                    x["descargado"] = os.path.isdir(d) and any(not f.endswith(".part") for f in os.listdir(d))
+                    x["nueva"] = x["slug"] in (c.get("nuevas") or []) or (bool(c.get("visto")) and (x.get("fecha") or "") > time.strftime("%Y-%m-%d", time.localtime(c["visto"])))
+                return self._json({"entradas": c.get("entradas", []), "origen": c.get("origen"), "error": c.get("error"), "t": c.get("t"),
+                                   "rar": bool(codex.herramienta_rar()), "trabajos": {k: v.get("terminado") for k, v in TRABAJOS.items()}})
+            if partes[0] == "api" and partes[1:3] == ["codex", "portada"] and len(partes) == 4:
+                slug = urllib.parse.unquote(partes[3])
+                e = next((x for x in codex.leer_cache().get("entradas", []) if x["slug"] == slug), None)
+                ruta = codex.portada(e) if e else None
+                if not ruta:
+                    self.send_response(204); self.end_headers(); return
+                self.send_response(200); self.send_header("Content-Type", "image/jpeg" if ruta.endswith(".jpg") else "image/png")
+                self.send_header("Cache-Control", "max-age=604800"); self.send_header("Content-Length", str(os.path.getsize(ruta))); self.end_headers()
+                with open(ruta, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile)
+                return
             if partes[0] == "api" and partes[1:2] == ["ping"]:
                 return self._json({"app": "marca2foundry", "version": aplicacion.version_actual()})
             if partes[0] == "api" and partes[1:2] == ["version"]:
@@ -377,6 +505,32 @@ class Manejador(BaseHTTPRequestHandler):
                 os.makedirs(papelera, exist_ok=True)
                 shutil.move(c, os.path.join(papelera, f"{partes[2]}-{time.strftime('%Y%m%d-%H%M%S')}"))
                 return self._json({"ok": True})
+            if partes[:2] == ["api", "codex"] and len(partes) == 4 and partes[2] in ("convertir", "descargar"):
+                slug = urllib.parse.unquote(partes[3])
+                e = next((x for x in codex.leer_cache().get("entradas", []) if x["slug"] == slug), None)
+                if not e:
+                    return self._json({"error": "Aventura no encontrada en el catálogo (actualízalo)"}, 404)
+                if partes[2] == "descargar":
+                    archivo = codex.descargar(e)
+                    pdfs = codex.abrir_paquete(archivo)
+                    return self._json({"ok": True, "archivo": archivo, "pdfs": [{k: p[k] for k in ("nombre", "paginas", "tam")} for p in pdfs]})
+                j = q.get("juego", [e.get("juego") or "aventuras"])[0]
+                origen = j.split(">")[0] if j.split(">")[0] in ("aventuras", "cronicas") else "aventuras"
+                para = j.split(">")[1] if ">" in j and j.split(">")[1] in ("aventuras", "cronicas", "ambos") else None
+                pid = _lanzar_codex(self.servidor_carpeta, e, {"juego": origen, "para": para, "ocr": q.get("ocr", ["auto"])[0],
+                                                               "imagenes_on": not q.get("sin_imagenes", [""])[0], "pdf": q.get("pdf", [None])[0]})
+                return self._json({"id": pid})
+            if partes[:2] == ["api", "codex"] and partes[2:3] == ["visto"]:
+                codex.marcar_visto()
+                return self._json({"ok": True})
+            if partes[:2] == ["api", "codex"] and partes[2:3] == ["carpeta"]:
+                import subprocess, sys as _s
+                d = os.path.join(codex.CARPETA, "descargas"); os.makedirs(d, exist_ok=True)
+                if os.name == "nt":
+                    os.startfile(d)  # noqa: S606
+                else:
+                    subprocess.Popen(["open" if _s.platform == "darwin" else "xdg-open", d], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self._json({"ok": True})
             if partes[:2] == ["api", "cerrar"]:
                 threading.Timer(0.5, lambda: os._exit(0)).start()
                 return self._json({"ok": True})
@@ -420,15 +574,18 @@ class Manejador(BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001
                 continue
             ref_p = p.get("referencia") or {}
+            extra_codex = {"codex": p.get("codex"), "codigo": p.get("codigo")}
             out.append({"id": d, "titulo": p.get("titulo"), "carpeta": os.path.join(base, d), "actores": len(p.get("actores", [])),
                         "para": {"cronicas": "Crónicas", "ambos": "los dos", "aventuras": "Aventuras"}.get(p.get("construir_para") or p.get("juego") or "aventuras"),
-                        "referencia": f"{ref_p.get('version', '')} {ref_p.get('commit', '')}".strip(),
+                        "referencia": f"{ref_p.get('version', '')} {ref_p.get('commit', '')}".strip(), **extra_codex,
                         "mapas": sum(1 for i in p.get("imagenes", []) if i.get("tipo") == "mapa"), "zip": bool(self._zip(os.path.join(base, d)))})
         return out
 
 
-def _lanzar(pid, pdf, carpeta, opciones):
-    estado = {"fase": "Extrayendo…", "mensajes": [], "terminado": False, "error": None}
+def _lanzar(pid, pdf, carpeta, opciones, preparar=None, extra=None):
+    """Extrae y construye en segundo plano. `preparar(salida)` (opcional) se ejecuta antes —p. ej. descargar del Códex— y
+    devuelve la ruta del PDF; `extra` son datos que se guardan en proyecto.json (de dónde viene la aventura…)."""
+    estado = {"fase": "Descargando…" if preparar else "Extrayendo…", "mensajes": [], "terminado": False, "error": None, "inicio": time.time()}
     TRABAJOS[pid] = estado
     def salida(*a, **k):
         t = " ".join(str(x) for x in a).strip()
@@ -437,27 +594,70 @@ def _lanzar(pid, pdf, carpeta, opciones):
                 estado["mensajes"][-1] = "…" + t
             else:
                 estado["mensajes"].append(("…" if k.get("end") == "\r" else "") + t)
+            m = re.search(r"p[aá]gina\s+(\d+)\s*(?:/|de)\s*(\d+)", t)
+            if m and int(m.group(2)):
+                estado["progreso"] = round(100 * int(m.group(1)) / int(m.group(2)))
     def trabajo():
+        os.makedirs(carpeta, exist_ok=True)
         reg = Registro(os.path.join(carpeta, "registro.txt"), salida=salida)
         reg.tty = True     # para ver el progreso página a página
+        datos_extra = dict(extra or {})
         try:
+            ruta_pdf = pdf
+            if preparar:
+                ruta_pdf, mas = preparar(salida)
+                datos_extra.update(mas or {})
+                estado["fase"] = "Extrayendo…"
             with CANDADO:
-                ex.extraer(pdf, carpeta, juego=opciones["juego"], ocr=opciones["ocr"], imagenes_on=opciones["imagenes_on"],
+                ex.extraer(ruta_pdf, carpeta, juego=opciones["juego"], ocr=opciones["ocr"], imagenes_on=opciones["imagenes_on"],
                            ref=sistema.cargar_referencia(), progreso=reg, forzar=True)
-                if opciones.get("para"):          # que el editor y «Construir módulo» recuerden la elección
-                    import json as _j
-                    rp = os.path.join(carpeta, "proyecto.json"); pj = _j.load(open(rp, encoding="utf-8")); pj["construir_para"] = opciones["para"]
+                rp = os.path.join(carpeta, "proyecto.json")
+                if opciones.get("para") or datos_extra:    # que el editor y «Construir módulo» recuerden la elección
+                    pj = json.load(open(rp, encoding="utf-8"))
+                    if opciones.get("para"):
+                        pj["construir_para"] = opciones["para"]
+                    pj.update(datos_extra)
                     with open(rp, "w", encoding="utf-8") as f:
-                        _j.dump(pj, f, ensure_ascii=False, indent=1)
+                        json.dump(pj, f, ensure_ascii=False, indent=1)
                 informe.generar(carpeta)
-                estado["fase"] = "Construyendo el módulo…"
+                estado["fase"] = "Construyendo el módulo…"; estado["progreso"] = 100
                 co.construir(carpeta, progreso=salida, para=opciones.get("para"))
             estado["fase"] = "Listo"
         except Exception as e:  # noqa: BLE001
-            estado["error"] = str(e).splitlines()[0]
+            estado["error"] = str(e).splitlines()[0] if str(e) else type(e).__name__
             reg.lineas.append(traceback.format_exc()); reg.guardar()
         estado["terminado"] = True
+        estado["duracion"] = round(time.time() - estado["inicio"])
     threading.Thread(target=trabajo, daemon=True).start()
+
+
+def _lanzar_codex(base, e, opciones):
+    """Descarga una aventura del Códex, elige su PDF principal y la convierte (el resto de PDF del paquete van a «extras»)."""
+    pid = re.sub(r"[^A-Za-z0-9_\-]+", "-", codex.norm(e["slug"]).replace(" ", "-"))[:60].strip("-") or "codex"
+    carpeta = os.path.join(base, pid)
+    def preparar(salida):
+        archivo = codex.descargar(e, progreso=salida)
+        pdfs = codex.abrir_paquete(archivo, progreso=salida)
+        if not pdfs:
+            raise RuntimeError("El archivo descargado no contiene ningún PDF")
+        elegido = next((p for p in pdfs if p["nombre"] == opciones.get("pdf")), pdfs[0])
+        os.makedirs(carpeta, exist_ok=True)
+        for viejo in os.listdir(carpeta):
+            if viejo.lower().endswith(".pdf"):
+                os.remove(os.path.join(carpeta, viejo))
+        destino = os.path.join(carpeta, re.sub(r"[^\w\-. ]+", "_", elegido["nombre"]))
+        shutil.copy2(elegido["ruta"], destino)
+        otros = [p for p in pdfs if p is not elegido]
+        if otros:
+            os.makedirs(os.path.join(carpeta, "extras"), exist_ok=True)
+            for p in otros:
+                shutil.copy2(p["ruta"], os.path.join(carpeta, "extras", p["nombre"]))
+            salida(f"Se convierte «{elegido['nombre']}» ({elegido['paginas']} pág.); los otros PDF del paquete están en la carpeta extras: "
+                   + ", ".join(p["nombre"] for p in otros))
+        return destino, {"codex": {"slug": e["slug"], "titulo": e["titulo"], "url": e["url"], "archivo": e.get("descarga"), "pdf": elegido["nombre"],
+                                   "otros": [p["nombre"] for p in otros], "fecha": time.strftime("%Y-%m-%d")}}
+    _lanzar(pid, None, carpeta, opciones, preparar=preparar, extra={})
+    return pid
 
 
 def lanzar(carpeta=None, puerto=8765, abrir=True):

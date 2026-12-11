@@ -137,6 +137,7 @@ function incluir(x, fila) { const c = fila.querySelector('.inc'); c.checked = x.
 
 // ---------- resumen y avisos
 const r = pestana('res', 'Resumen'); tabs.res[0].click();
+if (SERV) document.querySelector('header h1').insertAdjacentHTML('afterbegin', '<a href="/" title="Volver a la página de inicio" style="color:#fff;text-decoration:none;margin-right:8px">←</a>');
 r.innerHTML = `<p>Corrige lo que haga falta en cada pestaña y pulsa <b>${SERV ? 'Guardar' : 'Guardar proyecto.json'}</b>.${SERV ? ' Después, <b>Construir módulo</b>.' : ' Pon el archivo descargado en la carpeta del proyecto (sustituyendo el anterior) y ejecuta <code>python3 marca2foundry.py construir &lt;carpeta&gt;</code>.'}</p>
 <ul><li>${P.actores.length} PNJ y criaturas (${P.actores.filter(a => !a.en_sistema).length} nuevos frente al sistema)</li><li>${P.objetos.length} objetos</li><li>${P.tablas.length} tablas aleatorias</li>
 <li>${P.imagenes.length} imágenes (${P.imagenes.filter(i => i.tipo === 'mapa').length} mapas, ${P.imagenes.reduce((s, i) => s + (i.zonas || []).length, 0)} pines de zona)</li><li>${(P.tesoros || []).length} tesoros</li><li>${P.diario.length} páginas de diario</li></ul>
@@ -822,6 +823,8 @@ pintarDiario();
   r.appendChild($(`<div><h3>Fichas en cada reglamento</h3><table style="width:auto"><tr><th>Módulo para</th><th>Origen de los valores</th><th>Del bestiario</th><th>Del texto / convertidas</th><th>Con cambios a mano</th></tr>${filas}</table>
   <p class="ficha">El PDF es de <b>${NJ[ORIGEN]}</b>. Elige en la cabecera para qué reglamento se construye («Los dos» crea un módulo para cada uno). En cada ficha, los paneles de los dos reglamentos muestran los valores que tendrá en cada módulo y permiten cambiarlos por separado.</p>
   <p class="ficha">Atajos: <b>Ctrl+S</b> guarda · <b>/</b> busca en la pestaña · <b>Alt+1…9</b> cambia de pestaña · <b>Esc</b> cierra las ventanas. Los cambios sin guardar se conservan en el navegador.</p></div>`)); })();
+if (P.codex) r.insertBefore($(`<p class="avisos" style="background:#eef4ff;border-color:#b8cbe8">📚 Del <a href="${e(P.codex.url)}" target="_blank">Códex de la Marca</a>: <b>${e(P.codex.titulo)}</b>
+  (descargado el ${e(P.codex.fecha || '')}, se ha convertido «${e(P.codex.pdf || '')}»)${(P.codex.otros || []).length ? `. Otros PDF del paquete, en la carpeta <i>extras</i> del proyecto: ${P.codex.otros.map(e).join(', ')}` : ''}.</p>`), r.firstChild);
 // revisión rápida: lo que suele necesitar un vistazo, con un botón que lleva a ello
 (() => {
   const ir = (tab, filtro) => { tabs[tab][0].click(); const sel = tabs[tab][1].querySelector('.ffil'); if (sel && filtro !== undefined) { sel.value = filtro; sel.dispatchEvent(new Event('change')); } window.scrollTo(0, 0); };

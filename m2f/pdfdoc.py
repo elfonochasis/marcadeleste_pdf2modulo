@@ -109,11 +109,11 @@ def _ocr_pagina(page, pn, dpi=300, minimo=60):
     pix = page.get_pixmap(dpi=dpi)
     with tempfile.TemporaryDirectory() as td:
         img = os.path.join(td, "p.png"); pix.save(img)
-        r = subprocess.run([binario("tesseract"), img, "-", "-l", "spa", "--psm", "3", "tsv"], capture_output=True, text=True)
+        r = subprocess.run([binario("tesseract"), img, "-", "-l", "spa", "--psm", "3", "tsv"], capture_output=True, text=True, encoding="utf-8", errors="replace")
     filas = collections.OrderedDict()
     k = 72.0 / dpi
     confs = []
-    for row in r.stdout.splitlines()[1:]:
+    for row in (r.stdout or "").splitlines()[1:]:
         c = row.split("\t")
         if len(c) < 12 or c[0] != "5" or not c[11].strip():
             continue

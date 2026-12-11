@@ -62,7 +62,7 @@ def descargar_repo(destino, progreso=print):
         shutil.rmtree(destino)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     if shutil.which("git"):
-        r = subprocess.run(["git", "clone", "--depth", "1", "-q", f"https://github.com/{REPO}.git", destino], capture_output=True, text=True)
+        r = subprocess.run(["git", "clone", "--depth", "1", "-q", f"https://github.com/{REPO}.git", destino], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode == 0:
             return destino
         progreso(f"  git clone ha fallado ({r.stderr.strip()[:120]}); pruebo con el zip")

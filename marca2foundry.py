@@ -18,7 +18,7 @@ import argparse, glob, json, os, shutil, subprocess, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 
 def _ref():
@@ -45,11 +45,11 @@ def diagnostico():
             linea(False, f"módulo {pip}", ("(opcional) mejora la detección de mapas y cuadrículas: " if mod == "numpy" else "") + f"pip install {pip}")
     from m2f.externos import binario
     node = binario("node")
-    v = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip() if node else ""
+    v = (subprocess.run([node, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout or "").strip() if node else ""
     linea(bool(node) and int((v.lstrip("v").split(".") or ["0"])[0] or 0) >= 18, f"Node.js {v or '(no encontrado)'}", "Instala Node.js 18+ (https://nodejs.org) para compilar los compendios")
     linea(os.path.isdir(os.path.join(RAIZ, "node_modules", "@foundryvtt")), "CLI de Foundry (node_modules)", "(opcional) se instala sola la primera vez; o ejecuta «npm install» aquí")
     tess = binario("tesseract")
-    langs = subprocess.run([tess, "--list-langs"], capture_output=True, text=True).stdout if tess else ""
+    langs = (subprocess.run([tess, "--list-langs"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout or "") if tess else ""
     linea(bool(tess), "Tesseract OCR", "(opcional) necesario para PDF escaneados y para reconocer mapas")
     if tess:
         linea("spa" in langs.split(), "Tesseract: idioma español (spa)", "(opcional) instala el paquete de idioma «spa» de Tesseract")

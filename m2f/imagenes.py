@@ -101,7 +101,10 @@ def _ocr_numeros(img):
             return set(d["nums"]), d["palabras"], [tuple(x) for x in d["pos"]]
         except Exception:  # noqa: BLE001
             pass
-    nums, pal, pos = _ocr_numeros_sin_cache(img)
+    try:
+        nums, pal, pos = _ocr_numeros_sin_cache(img)
+    except Exception:  # noqa: BLE001  (un fallo del OCR en una imagen no debe dejar el módulo sin imágenes)
+        return set(), 0, []
     if ruta:
         os.makedirs(_CACHE["dir"], exist_ok=True)
         json.dump({"nums": sorted(nums), "palabras": pal, "pos": pos}, open(ruta, "w"))
@@ -122,7 +125,7 @@ def _ocr_numeros_sin_cache(img):
         salida = ""
         for psm in ("11", "12"):
             try:
-                salida += subprocess.run([binario("tesseract"), p, "-", "--psm", psm, "tsv"], capture_output=True, text=True, timeout=60).stdout
+                salida += subprocess.run([binario("tesseract"), p, "-", "--psm", psm, "tsv"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout or ""
             except subprocess.TimeoutExpired:
                 pass
     nums = set(); palabras = 0; pos = []
@@ -205,7 +208,7 @@ def numeros_componentes(img):
                 fl.write("\n".join(lista))
             try:
                 out = subprocess.run([binario("tesseract"), os.path.join(td, f"l{v}.txt"), "-", "--psm", psm, "-c", "tessedit_char_whitelist=0123456789", "tsv"],
-                                     capture_output=True, text=True, timeout=180).stdout
+                                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180).stdout or ""
             except subprocess.TimeoutExpired:
                 continue
             for row in out.splitlines():
@@ -243,7 +246,10 @@ def _componentes_con_cache(img):
             return [tuple(x) for x in json.load(open(ruta))]
         except Exception:  # noqa: BLE001
             pass
-    r = numeros_componentes(img)
+    try:
+        r = numeros_componentes(img)
+    except Exception:  # noqa: BLE001
+        return []
     if ruta:
         os.makedirs(_CACHE["dir"], exist_ok=True)
         json.dump(r, open(ruta, "w"))

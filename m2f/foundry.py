@@ -351,10 +351,10 @@ def compilar(destino, raiz_herramienta):
         if not npm:
             raise RuntimeError("Falta la CLI de Foundry (node_modules) y no encuentro npm para instalarla.")
         subprocess.run([npm, "install", "--silent"], cwd=raiz_herramienta, check=True)
-    r = subprocess.run([binario("node"), script, destino], cwd=raiz_herramienta, capture_output=True, text=True)
+    r = subprocess.run([binario("node"), script, destino], cwd=raiz_herramienta, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
-        raise RuntimeError("Error al compilar los compendios:\n" + r.stdout + r.stderr)
-    return r.stdout
+        raise RuntimeError("Error al compilar los compendios:\n" + (r.stdout or "") + (r.stderr or ""))
+    return r.stdout or ""
 
 
 def empaquetar(destino, zip_ruta):

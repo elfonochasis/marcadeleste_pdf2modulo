@@ -1,0 +1,475 @@
+"""Proyecto (proyecto.json + assets/) → módulo de Foundry con compendios: diarios, PNJ y criaturas, objetos, tablas, escenas y una Aventura para importarlo todo."""
+import html, json, os, re, shutil
+from PIL import Image
+from .foundry import Modulo, compilar, empaquetar, esc, mkid
+from .fichas import norm
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _variantes(nombre):
+    n = re.sub(r"\s*\(.*?\)\s*", " ", nombre).split(",")[0].strip()
+    vs = {n}
+    pal = n.split()
+    if pal:
+        w = pal[0]
+        if w.lower().endswith("es") and len(w) > 4:
+            vs.add(" ".join([w[:-2]] + pal[1:])); vs.add(" ".join([w[:-1]] + pal[1:]))
+        elif w.lower().endswith("s") and len(w) > 3:
+            vs.add(" ".join([w[:-1]] + pal[1:]))
+        else:
+            vs.add(" ".join([w + ("es" if re.search(r"[lrndzj]$", w) else "s")] + pal[1:]))
+    return {v for v in vs if len(v) >= 4}
+
+
+class Enlazador:
+    """Enlaza la primera mención de cada PNJ, criatura u objeto en cada página del diario."""
+    def __init__(self):
+        self.entradas = []   # (regex, uuid, etiqueta)
+
+    def anadir(self, nombre, uuid):
+        for v in sorted(_variantes(nombre), key=len, reverse=True):
+            rx = re.compile(r"(?<![\wÁÉÍÓÚáéíóúñÑ@\[{])(" + re.escape(v) + r")(?![\wÁÉÍÓÚáéíóúñÑ}\]])", re.I)
+            self.entradas.append((rx, uuid))
+
+    def aplicar(self, html_txt, hechos):
+        trozos = re.split(r"(<[^>]+>|@UUID\[[^\]]+\]\{[^}]*\})", html_txt)
+        for k, t in enumerate(trozos):
+            if not t or t.startswith("<") or t.startswith("@UUID"):
+                continue
+            for rx, uuid in self.entradas:
+                if uuid in hechos:
+                    continue
+                m = rx.search(t)
+                if m:
+                    t = t[:m.start()] + f"@UUID[{uuid}]{{{m.group(1)}}}" + t[m.end():]
+                    hechos.add(uuid)
+            trozos[k] = t
+        return "".join(trozos)
+
+
+def _miniaturas(assets, imgs):
+    d = os.path.join(assets, "thumbs")
+    os.makedirs(d, exist_ok=True)
+    for im in imgs:
+        src = os.path.join(assets, im["archivo"])
+        if not os.path.exists(src):
+            continue
+        with Image.open(src) as i:
+            i.thumbnail((400, 400))
+            i.save(os.path.join(d, im["archivo"]), "WEBP", quality=75)
+
+
+def _tabla_html(t):
+    cab = "".join(f"<th>{esc(c)}</th>" for c in t["columnas"])
+    filas = "".join("<tr><td>" + (f"{f['rango'][0]}" if f["rango"][0] == f["rango"][1] else f"{f['rango'][0]}–{f['rango'][1]}") + "</td>" +
+                    "".join(f"<td>{esc(c)}</td>" for c in f["celdas"]) + "</tr>" for f in t["filas"])
+    return f"<table><thead><tr><th>{esc(t['dado'])}</th>{cab}</tr></thead><tbody>{filas}</tbody></table>"
+
+
+def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True, autor="", progreso=print, instalar=None):
+    from .validar import validar, ProyectoInvalido
+    ruta_pr = os.path.join(carpeta_proyecto, "proyecto.json")
+    if not os.path.exists(ruta_pr):
+        raise ProyectoInvalido(f"No hay proyecto.json en {carpeta_proyecto}. Ejecuta antes «extraer».")
+    try:
+        with open(ruta_pr, encoding="utf-8") as f:
+            pr = json.load(f)
+    except json.JSONDecodeError as e:
+        raise ProyectoInvalido(f"proyecto.json no es un JSON válido (línea {e.lineno}, columna {e.colno}: {e.msg}). "
+                               f"Si lo editaste a mano, revisa comas y comillas; hay una copia en proyecto.json.bak si volviste a extraer.")
+    validacion = validar(pr, carpeta_proyecto)
+    for aviso in validacion:
+        progreso(f"  ⚠ {aviso}")
+    from .sistema import cargar_referencia
+    ref = cargar_referencia()
+    M = Modulo(pr, ref)
+    assets_src = os.path.join(carpeta_proyecto, "assets")
+    ruta_assets = f"modules/{M.id}/assets"
+    imgs = [im for im in pr.get("imagenes", []) if im.get("incluir", True)]
+    if os.path.isdir(assets_src):
+        _miniaturas(assets_src, imgs)
+    enl = Enlazador()
+
+    # Retratos elegidos o cambiados en el editor: se recorta su token
+    from .enriquecer import recortar_token
+    for a in pr.get("actores", []):
+        if a.get("retrato") and (a.get("retrato_cambiado") or not a.get("token") or not os.path.exists(os.path.join(assets_src, a["token"]))):
+            try:
+                a["token"] = recortar_token(os.path.join(assets_src, a["retrato"]), assets_src, a["datos"]["nombre"])
+            except Exception as e:  # noqa: BLE001
+                progreso(f"  ⚠ no se ha podido recortar el token de {a['datos']['nombre']}: {e}"); a["token"] = None
+        elif not a.get("retrato"):
+            a["token"] = None
+    # Actores
+    actores = {}
+    for k, a in enumerate(pr.get("actores", [])):
+        if not a.get("incluir", True):
+            continue
+        try:
+            if a.get("usar_sistema") and a.get("en_sistema"):
+                # se usa la ficha del compendio del sistema: los enlaces apuntan a ella y no se crea copia
+                actores[k] = {"name": a["datos"]["nombre"], "uuid": a["en_sistema"]["uuid"], "_id": None, "doc": None, "a": a}
+                enl.anadir(a["datos"]["nombre"], a["en_sistema"]["uuid"])
+                continue
+            doc = M.actor(a, ref.get("clases", {}), f"modules/{M.id}/assets")
+        except Exception as e:  # noqa: BLE001
+            progreso(f"  ⚠ actor «{a.get('datos', {}).get('nombre')}» omitido: {e}"); continue
+        actores[k] = {"name": doc["name"], "uuid": M.uuid("actores", "Actor", doc["_id"]), "_id": doc["_id"], "doc": doc, "a": a}
+        enl.anadir(doc["name"], actores[k]["uuid"])
+    # Objetos
+    for o in pr.get("objetos", []):
+        if not o.get("incluir", True):
+            continue
+        try:
+            doc = M.objeto(o)
+        except Exception as e:  # noqa: BLE001
+            progreso(f"  ⚠ objeto «{o.get('doc', {}).get('name')}» omitido: {e}"); continue
+        enl.anadir(doc["name"], M.uuid("objetos", "Item", doc["_id"]))
+    # Escenas (mapas)
+    escenas = {}
+    from .imagenes import datos_cuadricula
+    for k, im in enumerate(pr.get("imagenes", [])):
+        if im.get("incluir", True) and im.get("tipo") == "mapa":
+            if "cuadricula" not in im and os.path.exists(os.path.join(assets_src, im["archivo"])):
+                with Image.open(os.path.join(assets_src, im["archivo"])) as i:
+                    im["cuadricula"] = datos_cuadricula(i)
+            escenas[k] = M.escena(im, ruta_assets)
+    # Tablas: los resultados que nombran una criatura del módulo o del bestiario del sistema se enlazan
+    bestiario = {}
+    for e in ref.get("indice", []):
+        if e["type"] == "npc" and e["juego"] == M.juego:
+            for v in _variantes(e["name"]):
+                bestiario.setdefault(norm(v), e["uuid"])
+    propios = {}
+    for ac in actores.values():
+        for v in _variantes(ac["name"]):
+            propios[norm(v)] = ac["uuid"]
+
+    def enlazar(texto):
+        t = re.sub(r"\*", "", texto)
+        t = re.sub(r"^(?:banda|grupo|manada|bandada|jaur[ií]a|patrulla|enjambre)\s+de\s+", "", t.strip(), flags=re.I)
+        t = re.sub(r"^\d*d\d+(?:\s*[+x×]\s*\d+)?\s+|^\d+\s+", "", t)
+        t = re.sub(r"^(?:banda|grupo|manada)\s+de\s+\d*d?\d*\s*", "", t, flags=re.I)
+        t = re.sub(r"\s*\(.*?\)|\s+con\s.*$", "", t).strip(" .")
+        k = norm(t)
+        if k in propios:
+            return propios[k], t
+        if k in bestiario:
+            return bestiario[k], t
+        return None, None
+    tablas_por_grupo = {}
+    for t in pr.get("tablas", []):
+        if not t.get("incluir", True):
+            continue
+        doc = M.tabla(t, enlazar)
+        tablas_por_grupo.setdefault(t.get("grupo"), []).append(doc)
+
+    # Diario principal (se apunta en qué página empieza cada zona numerada y qué criaturas hay en ella)
+    paginas = []
+    portada = None
+    claves = set(pr.get("claves_zona") or [])
+    zonas_pag = {}        # clave → [(índice de página, pág. del PDF, título)]
+    encuentros = {}       # clave → [índices de actor]
+    zona_actual = None
+    for pg in pr.get("diario", []):
+        hechos = set()
+        partes = []
+        for b in pg["bloques"]:
+            t = b["t"]
+            if t in ("h", "p"):
+                plano = re.sub(r"<[^>]+>", "", b.get("texto") or b.get("html") or "").strip()
+                m1 = re.match(r"^(\d{1,2}[a-z]?)\s*[.\-–)]+\s*[-–.]?\s*(\S.{0,60})", plano)
+                m2 = None if m1 else re.search(r"^(.{2,60}?)\s*\((\d{1,2}[a-z]?)\)\s*$", plano)
+                clave, tit = (m1.group(1), m1.group(2)) if m1 else (m2.group(2), m2.group(1)) if m2 else (None, None)
+                if clave and (t == "h" or len(plano) > 20):
+                    if clave in claves:
+                        zona_actual = clave
+                        zonas_pag.setdefault(clave, []).append((len(paginas) + 1, pg.get("pag"), re.split(r"[.:;]", tit)[0][:50]))
+                elif t == "h" and b.get("nivel", 9) <= 2:
+                    zona_actual = None
+            if t == "p":
+                partes.append(f"<p>{enl.aplicar(b['html'], hechos)}</p>")
+            elif t == "leer":
+                if partes and partes[-1].endswith("</blockquote>"):
+                    partes[-1] = partes[-1][:-len("</blockquote>")] + f"<p>{b['html']}</p></blockquote>"
+                else:
+                    partes.append(f"<blockquote class=\"marca-leer\"><p>{b['html']}</p></blockquote>")
+            elif t == "li":
+                h = re.sub(r"^\s*(?:[•●▪■◦\-–—]\s*)", "", b["html"])
+                if partes and partes[-1].endswith("</ul>"):
+                    partes[-1] = partes[-1][:-5] + f"<li>{enl.aplicar(h, hechos)}</li></ul>"
+                else:
+                    partes.append(f"<ul><li>{enl.aplicar(h, hechos)}</li></ul>")
+            elif t == "h":
+                partes.append(f"<h{b['nivel']}>{esc(b['texto'])}</h{b['nivel']}>")
+            elif t == "ficha":
+                a = actores.get(b["actor"])
+                if a:
+                    hechos.add(a["uuid"])
+                    if zona_actual:
+                        encuentros.setdefault(zona_actual, []).append(b["actor"])
+                    partes.append(f"<section class=\"marca-ficha\"><p><strong>@UUID[{a['uuid']}]{{{esc(a['name'])}}}</strong></p><p><em>{esc(b['texto'])}</em></p></section>")
+                else:
+                    partes.append(f"<p><em>{esc(b['texto'])}</em></p>")
+            elif t == "tabla":
+                th = pr.get("tablas_html", {}).get(str(b["grupo"]))
+                if th:
+                    partes.append(_tabla_html(th))
+                docs = tablas_por_grupo.get(b["grupo"], [])
+                if docs:
+                    partes.append("<p>Tirar: " + ", ".join(f"@UUID[{M.uuid('tablas', 'RollTable', d['_id'])}]{{{esc(d['name'])}}}" for d in docs) + "</p>")
+            elif t == "img":
+                im = pr["imagenes"][b["imagen"]]
+                if not im.get("incluir", True):
+                    continue
+                src = f"{ruta_assets}/{im['archivo']}"
+                portada = portada or src
+                if b["imagen"] in escenas:
+                    partes.append(f"<p><strong>Mapa:</strong> @UUID[{M.uuid('escenas', 'Scene', escenas[b['imagen']]['_id'])}]{{{esc(im['nombre'])}}}</p>")
+                partes.append(f"<p><img src=\"{src}\" alt=\"{esc(im['nombre'])}\" style=\"max-width:100%\"></p>")
+        if pg["nombre"].startswith("Licencia"):
+            for c in list(zonas_pag):
+                zonas_pag[c] = [z for z in zonas_pag[c] if z[0] != len(paginas) + 1]
+            zona_actual = None
+        if partes:
+            paginas.append({"nombre": pg["nombre"], "html": "".join(partes)})
+        else:
+            for c in list(zonas_pag):
+                zonas_pag[c] = [z for z in zonas_pag[c] if z[0] != len(paginas) + 1]
+    # Tesoros
+    tesoros = [t for t in pr.get("tesoros", []) if t.get("incluir", True)]
+    if tesoros:
+        paginas.append({"nombre": "Tesoros", "html": _pagina_tesoros(tesoros, M)})
+        # gemas y joyas como objetos (con su valor), en la carpeta «Tesoros» del compendio de objetos
+        for t in tesoros:
+            for o in t["objetos"]:
+                if o["unidad"] != "mo":
+                    continue
+                nombre = f"{o['que'][:1].upper()}{o['que'][1:]} ({o['valor_unidad']:g} mo)"
+                try:
+                    M.objeto({"doc": {"name": nombre, "type": "equipment", "img": "icons/commodities/gems/gem-faceted-round-white.webp",
+                                      "system": {"description": f"<p>{esc(t['frase'])}</p><p><em>{esc(t['seccion'])}, pág. {t.get('pag')}.</em></p>",
+                                                 "quantity": o["cantidad"], "cost": o["valor_unidad"], "weight": 0}},
+                              "pag": t.get("pag"), "carpeta": "Tesoros"})
+                except Exception as e:  # noqa: BLE001
+                    progreso(f"  ⚠ tesoro «{nombre}» omitido: {e}")
+    # Página de índice al principio
+    def lista(titulo, docs, pack, tipo):
+        if not docs:
+            return ""
+        return f"<h2>{titulo}</h2><ul>" + "".join(f"<li>@UUID[{M.uuid(pack, tipo, d['_id'])}]{{{esc(d['name'])}}}</li>" for d in sorted(docs, key=lambda d: d["name"])) + "</ul>"
+    pnj = [d for d in M.docs["actores"] if d["prototypeToken"]["actorLink"]]
+    cri = [d for d in M.docs["actores"] if not d["prototypeToken"]["actorLink"]]
+    indice = (f"<p><strong>{esc(pr['titulo'])}</strong>{(' (' + esc(pr['codigo']) + ')') if pr.get('codigo') else ''}. "
+              f"Compendio generado a partir del PDF para {'Crónicas de la Marca' if M.juego == 'cronicas' else 'Aventuras en la Marca del Este'}. "
+              "Revisa las fichas: los datos se han leído automáticamente del texto del módulo.</p>"
+              + lista("PNJ", pnj, "actores", "Actor") + lista("Criaturas", cri, "actores", "Actor") + lista("Objetos", M.docs["objetos"], "objetos", "Item")
+              + lista("Tablas aleatorias", M.docs["tablas"], "tablas", "RollTable") + lista("Mapas", M.docs["escenas"], "escenas", "Scene"))
+    paginas.insert(0, {"nombre": "Contenido", "html": indice})
+    principal = M.diario(pr["titulo"], paginas, orden=0)
+    # Pines de zona y encuentros preparados en las escenas
+    colocados, sin_pin = _pines_y_encuentros(M, pr, escenas, principal, zonas_pag, encuentros, actores)
+    # Para el narrador: lo que hay que revisar a mano
+    M.diario("Para el narrador", _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados, sin_pin, validacion), orden=500)
+    # Diario de ilustraciones y mapas (para enseñar a los jugadores)
+    pi = [{"nombre": im["nombre"] if im["nombre"] else f"Imagen {k + 1}", "tipo": "image", "src": f"{ruta_assets}/{im['archivo']}", "leyenda": f"Pág. {im['pag']}"}
+          for k, im in enumerate(pr.get("imagenes", [])) if im.get("incluir", True)]
+    if pi:
+        M.diario(f"{pr['titulo']}: ilustraciones y mapas", pi, orden=1000)
+    descripcion = next((re.sub(r"<[^>]+>", "", b["html"]) for pg in pr.get("diario", []) for b in pg["bloques"] if b["t"] in ("p", "leer") and len(b.get("html", "")) > 120), "")
+    M.aventura(portada or "icons/svg/book.svg", f"<p>{esc(descripcion[:600])}</p>")
+
+    destino = salida or os.path.join(carpeta_proyecto, M.id)
+    M.escribir(destino, assets_src if os.path.isdir(assets_src) else None, autor)
+    progreso(f"Módulo «{M.id}»: {len(M.docs['diarios'])} diarios ({len(paginas)} páginas), {len(M.docs['actores'])} actores, "
+             f"{len(M.docs['objetos'])} objetos, {len(M.docs['tablas'])} tablas, {len(M.docs['escenas'])} escenas.")
+    zip_ruta = None
+    if compilar_packs:
+        compilar(destino, RAIZ)
+        if zip_final:
+            zip_ruta = empaquetar(destino, destino.rstrip("/") + ".zip")
+        if instalar:
+            progreso(f"Instalado en {instalar_modulo(destino, instalar)}")
+    return destino, zip_ruta
+
+
+def carpeta_foundry():
+    """Carpeta de datos de Foundry por defecto en cada sistema operativo."""
+    import platform
+    casa = os.path.expanduser("~")
+    s = platform.system()
+    cands = {"Windows": [os.path.join(os.environ.get("LOCALAPPDATA", ""), "FoundryVTT", "Data")],
+             "Darwin": [os.path.join(casa, "Library", "Application Support", "FoundryVTT", "Data")]}.get(s, [os.path.join(casa, ".local", "share", "FoundryVTT", "Data"), os.path.join(casa, "foundrydata", "Data")])
+    return next((c for c in cands if os.path.isdir(c)), None)
+
+
+def instalar_modulo(destino, data):
+    """Copia el módulo (sin las fuentes) a Data/modules/<id>. `data`: carpeta Data de Foundry, su carpeta modules o «auto»."""
+    if data == "auto":
+        data = carpeta_foundry()
+        if not data:
+            raise RuntimeError("No encuentro la carpeta de datos de Foundry; indícala con --instalar RUTA (la carpeta Data).")
+    mods = data if os.path.basename(os.path.normpath(data)) == "modules" else os.path.join(data, "modules")
+    if not os.path.isdir(mods):
+        raise RuntimeError(f"{mods} no existe. Indica la carpeta Data de Foundry (la que contiene «modules»).")
+    final = os.path.join(mods, os.path.basename(os.path.normpath(destino)))
+    if os.path.exists(final):
+        shutil.rmtree(final)
+    shutil.copytree(destino, final, ignore=shutil.ignore_patterns("src"))
+    return final
+
+
+def _num_criaturas(n):
+    """«3», «1d6», «2d4», «3-5» → cuántos tokens colocar (media, de 1 a 8)."""
+    n = str(n or "").strip()
+    m = re.fullmatch(r"(\d*)d(\d+)(?:\s*\+\s*(\d+))?", n)
+    if m:
+        v = int(m.group(1) or 1) * (int(m.group(2)) + 1) / 2 + int(m.group(3) or 0)
+    else:
+        m = re.fullmatch(r"(\d+)\s*[-–]\s*(\d+)", n)
+        v = (int(m.group(1)) + int(m.group(2))) / 2 if m else (int(n) if n.isdigit() else 1)
+    return max(1, min(8, round(v)))
+
+
+def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores):
+    """Pone en cada escena una nota por zona numerada (enlazada a su página del diario) y, si en esa zona hay criaturas con ficha,
+    sus tokens (ocultos) junto al pin."""
+    from .foundry import mkid, STATS
+    import math
+    colocados, sin_pin = {}, {}
+    pags = diario["pages"]
+    for k, sc in escenas.items():
+        im = pr["imagenes"][k]
+        g = sc["grid"]["size"]
+        W, H = sc["width"], sc["height"]
+        padx = math.ceil(sc.get("padding", 0) * W / g) * g
+        pady = math.ceil(sc.get("padding", 0) * H / g) * g
+        ocupadas = set()
+        for z in im.get("zonas") or []:
+            cands = zonas_pag.get(z["clave"])
+            if not cands:
+                continue
+            idx, _, tit = min(cands, key=lambda c: abs((c[1] or 0) - im["pag"]))
+            if idx >= len(pags):
+                continue
+            x, y = padx + z["x"] * W, pady + z["y"] * H
+            nid = mkid(sc["_id"], "nota", z["clave"])
+            sc["notes"].append({"_id": nid, "entryId": diario["_id"], "pageId": pags[idx]["_id"], "x": round(x), "y": round(y), "elevation": 0, "sort": 0,
+                                "texture": {"src": "icons/svg/book.svg", "tint": "#ffffff"}, "iconSize": 40, "text": f"{z['clave']}{'?' if z.get('dudosa') else ''}. {tit}",
+                                "fontFamily": "Signika", "fontSize": 24, "textAnchor": 1, "textColor": "#ffffff", "global": False, "flags": {}, "_stats": STATS,
+                                "_key": f"!scenes.notes!{sc['_id']}.{nid}"})
+            # encuentro: tokens alrededor del pin
+            celdas = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1), (2, 0), (2, 1), (0, 2), (-2, 0)]
+            cx, cy = int(x // g), int(y // g)
+            n = 0
+            for ai in encuentros.get(z["clave"], []):
+                ac = actores.get(ai)
+                if not ac or not ac["_id"]:
+                    continue
+                doc = ac["doc"]
+                for j in range(_num_criaturas(ac["a"]["datos"].get("numero"))):
+                    while n < len(celdas) and (cx + celdas[n][0], cy + celdas[n][1]) in ocupadas:
+                        n += 1
+                    if n >= len(celdas):
+                        break
+                    dx, dy = celdas[n]; n += 1
+                    ocupadas.add((cx + dx, cy + dy))
+                    tid = mkid(sc["_id"], "token", z["clave"], ai, j)
+                    pt = doc["prototypeToken"]
+                    sc["tokens"].append({"_id": tid, "name": doc["name"], "actorId": doc["_id"], "actorLink": pt["actorLink"], "x": (cx + dx) * g, "y": (cy + dy) * g,
+                                         "width": 1, "height": 1, "texture": {"src": pt["texture"]["src"]}, "hidden": True, "disposition": pt["disposition"],
+                                         "displayName": 20, "displayBars": 20, "bar1": {"attribute": "hp"}, "flags": {}, "_stats": STATS,
+                                         "_key": f"!scenes.tokens!{sc['_id']}.{tid}"})
+                colocados.setdefault(z["clave"], []).append(doc["name"])
+    for clave, lista in encuentros.items():
+        if clave not in colocados:
+            sin_pin[clave] = [actores[i]["name"] for i in lista if i in actores]
+    return colocados, sin_pin
+
+
+def _pagina_tesoros(tesoros, M):
+    filas, total = [], 0
+    for t in tesoros:
+        partes = [f"{c:,} {('mo' if k == 'oro' else 'mp' if k == 'plata' else 'mc' if k == 'cobre' else 'me' if k == 'electro' else 'mpt' if k == 'platino' else k + 'es' if c != 1 and k.endswith('r') else k)}".replace(",", ".")
+                  for k, c in t["monedas"].items()]
+        partes += [f"{o['cantidad']} × {o['que']} ({o['valor_unidad']:g} {o['unidad']} c/u)" for o in t["objetos"]]
+        total += t["valor_mo"]
+        filas.append(f"<tr><td>{esc(t['seccion'])}{' (ficha)' if t['origen'] == 'ficha' else ''}</td><td>{esc(', '.join(partes))}</td>"
+                     f"<td>{t['valor_mo']:g}</td><td>{t.get('pag') or ''}</td></tr><tr><td colspan=\"4\"><small>{esc(t['frase'][:300])}</small></td></tr>")
+    return ("<p>Tesoros que cita el módulo (monedas, gemas y joyas). El valor en mo es orientativo: no incluye objetos mágicos ni monedas de otras "
+            "divisas (dinares…), que se muestran tal cual.</p><table><thead><tr><th>Dónde</th><th>Tesoro</th><th>Valor (mo)</th><th>Pág.</th></tr></thead><tbody>"
+            + "".join(filas) + f"</tbody></table><p><strong>Total aproximado:</strong> {round(total):,} mo.</p>".replace(",", "."))
+
+
+def _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados, sin_pin, validacion):
+    """Diario «Para el narrador»: qué revisar, qué es nuevo frente al sistema y cómo quedan los encuentros."""
+    def ul(items):
+        return "<ul>" + "".join(f"<li>{x}</li>" for x in items) + "</ul>" if items else "<p>Nada.</p>"
+    rev = []
+    if pr.get("paginas_ocr"):
+        rev.append(f"Páginas leídas por OCR (pueden tener erratas): {', '.join(map(str, pr['paginas_ocr']))}.")
+    for a in pr.get("avisos", []):
+        rev.append(f"<strong>{esc(a['etapa'])}</strong>: {esc(a['mensaje'])}")
+    for v in validacion:
+        rev.append(f"<strong>validación</strong>: {esc(v)}")
+    for k, a in actores.items():
+        d = a["a"]["datos"]
+        if d.get("px_estimado"):
+            rev.append(f"@UUID[{a['uuid']}]{{{esc(a['name'])}}}: PX estimados por los DG ({d.get('px')}).")
+    for t in pr.get("tablas", []):
+        if not t.get("incluir", True):
+            continue
+        m = re.match(r"(\d*)d(\d+)", t["dado"])
+        if m:
+            maxi = int(m.group(1) or 1) * int(m.group(2)); mini = int(m.group(1) or 1)
+            cubiertos = set()
+            for f in t["filas"]:
+                cubiertos |= set(range(f["rango"][0], f["rango"][1] + 1))
+            falta = sorted(set(range(mini, maxi + 1)) - cubiertos)
+            if falta:
+                rev.append(f"Tabla «{esc(t['nombre'])}» ({t['dado']}): sin resultado para {', '.join(map(str, falta[:12]))}{'…' if len(falta) > 12 else ''}.")
+    for im in pr.get("imagenes", []):
+        if im.get("incluir", True) and 2 <= im.get("puntos", 0) <= 3:
+            rev.append(f"Imagen dudosa (pág. {im['pag']}, «{esc(im['nombre'])}»): se ha tratado como {'mapa' if im['tipo'] == 'mapa' else 'ilustración'}.")
+    # mapas y pines
+    mapas = []
+    claves = pr.get("claves_zona") or []
+    for k, sc in escenas.items():
+        im = pr["imagenes"][k]
+        con = {z["clave"] for z in im.get("zonas") or []}
+        dud = [z["clave"] for z in im.get("zonas") or [] if z.get("dudosa")]
+        faltan = [c for c in claves if c not in con and c in zonas_pag]
+        mapas.append(f"@UUID[{M.uuid('escenas', 'Scene', sc['_id'])}]{{{esc(sc['name'])}}}: {len(sc['notes'])} pines, {len(sc['tokens'])} tokens."
+                     + (f" Comprueba los pines dudosos (marcados con «?»): {', '.join(dud)}." if dud else "")
+                     + (f" Zonas sin pin (colócalas arrastrando su página del diario a la escena): {', '.join(faltan[:30])}." if faltan and len(faltan) < len(claves) else "")
+                     + (" No se ha reconocido ningún número de zona: coloca los pines a mano." if not con else ""))
+    # nuevo frente al sistema
+    nuevos = [f"@UUID[{a['uuid']}]{{{esc(a['name'])}}}" for a in actores.values() if not a["a"].get("en_sistema")]
+    existen = [f"@UUID[{a['uuid']}]{{{esc(a['name'])}}} → en el sistema: @UUID[{a['a']['en_sistema']['uuid']}]{{{esc(a['a']['en_sistema']['name'])}}}"
+               + (" (se usa la del sistema)" if a["a"].get("usar_sistema") else "") for a in actores.values() if a["a"].get("en_sistema")]
+    obj_nuevos = [f"@UUID[{M.uuid('objetos', 'Item', o['_id'])}]{{{esc(o['doc']['name'])}}}" for o in pr.get("objetos", [])
+                  if o.get("incluir", True) and o.get("_id") and not o.get("en_sistema")]
+    conj_nuevos = sorted({f"{esc(c['nombre'])} ({esc(a['name'])})" for a in actores.values() for c in a["a"].get("conjuros") or [] if not c.get("uuid_ref")})
+    sistema = ("<p>Comparado con los compendios del sistema La Marca del Este"
+               + (f" (versión {esc(str(M.ref.get('sistema', {}).get('version')))})" if M.ref.get("sistema") else "") + ".</p>"
+               + f"<h2>Criaturas y PNJ nuevos ({len(nuevos)})</h2>{ul(nuevos)}"
+               + f"<h2>Criaturas que ya están en el sistema ({len(existen)})</h2><p>El módulo lleva su propia ficha (con los datos de la aventura); "
+               "en el editor puedes marcar «usar la del sistema» para enlazar la oficial en su lugar.</p>" + ul(existen)
+               + f"<h2>Objetos nuevos ({len(obj_nuevos)})</h2>{ul(obj_nuevos)}"
+               + f"<h2>Conjuros que no están en el sistema ({len(conj_nuevos)})</h2>{ul(conj_nuevos)}")
+    if M.avisos_formato:
+        sistema += "<h2>Cambios de formato del sistema</h2>" + ul(sorted(esc(x) for x in M.avisos_formato))
+    # encuentros
+    enc = []
+    for clave in sorted(set(encuentros) | set(colocados), key=lambda c: (len(c), c)):
+        nombres = sorted({actores[i]["name"] for i in encuentros.get(clave, []) if i in actores})
+        links = ", ".join(f"@UUID[{a['uuid']}]{{{esc(a['name'])}}}" for a in {actores[i]["name"]: actores[i] for i in encuentros.get(clave, []) if i in actores}.values())
+        estado = "tokens colocados (ocultos) en la escena" if clave in colocados else "sin pin en el mapa: arrastra las fichas a la escena"
+        enc.append(f"<strong>Zona {esc(clave)}</strong>: {links} — {estado}.")
+    encuentros_html = ("<p>Criaturas con ficha en cada zona numerada. Cuando la zona tiene pin en el mapa, sus tokens ya están en la escena, "
+                       "ocultos para los jugadores (revélalos con clic derecho → «Mostrar»).</p>" + ul(enc))
+    return [{"nombre": "Qué revisar", "html": "<p>Lo que la conversión automática no ha podido resolver con seguridad.</p>" + ul(rev)},
+            {"nombre": "Mapas y pines", "html": ul(mapas)},
+            {"nombre": "Encuentros", "html": encuentros_html},
+            {"nombre": "Nuevo frente al sistema", "html": sistema}]

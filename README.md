@@ -1,0 +1,156 @@
+# marca2foundry
+
+Convierte una aventura en PDF de **Aventuras en la Marca del Este** o **Crónicas de la Marca** (las del [Codex de la Marca](https://codexdelamarca.com/))
+en un **módulo de Foundry VTT** (v13/v14) para el sistema [La Marca del Este](https://github.com/elfonochasis/foundryvtt_marcadeleste).
+
+El módulo trae estos compendios:
+
+| Compendio | Contenido |
+|---|---|
+| **Aventura (importar todo)** | Un documento *Aventura*: un clic en «Importar» y lo crea todo en el mundo, con carpetas. |
+| **Diarios** | El texto del módulo, una página por capítulo, con el texto para leer en voz alta destacado, las tablas, las ilustraciones y enlaces a los PNJ, criaturas, objetos, tablas y mapas. Un segundo diario reúne las ilustraciones y mapas para enseñarlos a los jugadores. |
+| **PNJ y criaturas** | Una ficha `npc` del sistema por cada bloque de estadísticas (CA, DG, PG, BA, movimiento, ataques con su daño, salvaciones según clase y nivel, moral, tesoro, alineamiento, PX). Los PNJ llevan su equipo, sus características y sus conjuros enlazados al compendio del sistema. |
+| **Objetos** | Armas y armaduras mágicas (`espada larga +2` → copia de la *Espada larga* del sistema con +2), objetos mágicos del compendio del sistema (*Bastón de Luz*, *Anillo de Protección +1*…) y pociones, pergaminos, varitas… que se citan en el texto. |
+| **Tablas aleatorias** | Rumores, encuentros aleatorios, ofertas… Las tablas de varias columnas se separan en una tabla por columna. Los resultados que nombran una criatura del módulo o del bestiario del sistema se enlazan con su ficha. |
+| **Escenas y mapas** | Una escena por cada mapa detectado. Si el plano tiene cuadrícula dibujada, se escala para que la casilla mida 100 px. Lleva **pines de zona** (las notas «3. Almacén…» que abren su página del diario) y los **tokens de los encuentros** ya colocados y ocultos. |
+| **Para el narrador** | Un diario con lo que hay que revisar a mano (tablas incompletas, imágenes dudosas, pines por confirmar, PX estimados…), los encuentros por zona y qué criaturas, objetos y conjuros son **nuevos** frente a los compendios del sistema. |
+
+## Interfaz gráfica
+
+```bash
+python3 marca2foundry.py            # (o doble clic en el ejecutable)
+```
+
+Se abre una página en el navegador: arrastra uno o varios PDF, sigue el progreso y, al terminar, **Revisar y editar**, **Construir módulo**,
+**Descargar .zip** o **Instalar en Foundry**. Todo ocurre en tu ordenador (la página solo escucha en `127.0.0.1`).
+Los proyectos se guardan en `~/marca2foundry-proyectos` (cámbialo con `interfaz --carpeta`).
+
+Hay **ejecutables para Windows y macOS** que no necesitan instalar Python: descárgalos de la página de
+[*Releases*](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases) (en Windows llevan también Node y Tesseract; ver `empaquetado/README.md`).
+
+Desde el código:
+
+```bash
+git clone https://github.com/elfonochasis/marcadeleste_pdf2modulo
+cd marcadeleste_pdf2modulo
+pip install -r requirements.txt
+npm install
+python3 marca2foundry.py
+```
+
+## Requisitos
+
+- **Python 3.9+** con `pip install -r requirements.txt` (PyMuPDF, Pillow, numpy y scipy).
+- **Node.js 18+** (para compilar los compendios con la CLI oficial de Foundry; la primera vez se instala sola con `npm install`).
+- **Tesseract OCR** con el idioma español (`spa`) para los PDF escaneados o con el texto incrustado como imagen y para reconocer los mapas
+  (Windows: instalador de UB Mannheim; macOS: `brew install tesseract tesseract-lang`; Linux: `apt install tesseract-ocr tesseract-ocr-spa`).
+  Sin Tesseract funciona igual con los PDF que tienen texto, pero no lee los escaneados.
+
+## Uso
+
+```bash
+# Comprueba que está todo instalado (Python, Node, Tesseract…)
+python3 marca2foundry.py diagnostico
+
+# En un paso: PDF → módulo .zip (y, opcionalmente, instalado directamente en Foundry)
+python3 marca2foundry.py convertir "B26 La arboleda de la bruja muerta.pdf" --instalar
+
+# En dos pasos, para revisar antes de construir
+python3 marca2foundry.py extraer aventura.pdf -o mi-aventura/ --abrir
+#   → se abre revision.html: corrige y pulsa «Guardar proyecto.json»; pon el archivo descargado en mi-aventura/
+python3 marca2foundry.py construir mi-aventura/
+
+# Todos los PDF de una carpeta (sigue aunque alguno falle; deja salida/resumen.txt)
+python3 marca2foundry.py lote pdfs/ -o salida/
+```
+
+Opciones:
+
+| Opción | Para qué |
+|---|---|
+| `--juego cronicas` | Fichas para Crónicas (CA ascendente = 19 − CA, salvaciones físicas/mentales). |
+| `--ocr auto\|siempre\|nunca` | OCR de las páginas sin texto o con el texto como imagen (por defecto, `auto`). |
+| `--sin-imagenes` | No extrae ilustraciones ni mapas (mucho más rápido). |
+| `--instalar [RUTA]` | Copia el módulo a `Data/modules` de Foundry. Sin RUTA busca la carpeta de datos por defecto del sistema operativo. |
+| `--abrir` | Abre `revision.html` al terminar la extracción. |
+| `--forzar` | Vuelve a extraer aunque hayas editado `proyecto.json` (guarda una copia en `proyecto.json.bak`). |
+| `--autor`, `--sin-compilar`, `-v` | Autor del módulo; dejar los compendios en JSON; ver las trazas de error completas. |
+
+`revisar CARPETA` regenera y abre el informe de revisión de un proyecto.
+
+### Instalar el módulo en Foundry
+
+Con `--instalar` se copia solo. A mano: descomprime el `.zip` en la carpeta `Data/modules/` de Foundry (queda `Data/modules/marca-…/module.json`),
+reinicia Foundry, activa el módulo en tu mundo del sistema La Marca del Este y abre el compendio **Aventura (importar todo)** → *Importar*.
+
+## Enlaces con el sistema y actualizaciones
+
+La herramienta lleva una **referencia** de los compendios del sistema (objetos, conjuros, criaturas, clases, tablas…) y la usa para:
+
+- copiar armas, armaduras, objetos mágicos y **conjuros** del sistema (los conjuros de los PNJ van como objetos en su ficha, listos para lanzar);
+- enlazar las criaturas que ya existen (en el editor puedes marcar «usar la ficha del sistema» en vez de crear una copia);
+- avisar en «Para el narrador» de lo que es **nuevo** y no está en el sistema.
+
+Una vez al día comprueba en GitHub si hay una versión nueva del sistema; si la hay, la descarga y regenera la referencia en `~/.marca2foundry/`.
+Si el sistema cambia el **formato** de sus fichas, lo detecta (campos nuevos o quitados), lo avisa y genera los documentos a partir de las
+plantillas reales del sistema, de modo que los campos nuevos llevan su valor por defecto. A mano: `marca2foundry.py actualizar [--forzar]`.
+Para trabajar sin red: variable de entorno `MARCA2FOUNDRY_SIN_RED=1`.
+
+## Revisar y corregir
+
+La extracción es automática y conviene echarle un vistazo. **`revision.html`** (o «Revisar y editar» en la interfaz) es un editor por pestañas:
+
+- **PNJ y criaturas**: todos los datos de la ficha (CA, DG, PG, BA, movimiento, salvaciones —por clase y nivel o a mano—, moral, PX, alineamiento,
+  tesoro…), sus **ataques** (añadir, quitar, cambiar daño), sus conjuros, el **retrato/token** y «usar la ficha del sistema».
+- **Objetos, tablas y tesoros**: incluir o no, nombre y tipo.
+- **Imágenes y mapas**: mapa o ilustración, nombre, pines detectados.
+- **Diario**: renombrar páginas, **fusionar** una página con la siguiente o **dividirla** por uno de sus subtítulos.
+
+Fuera de la interfaz, **Guardar proyecto.json** descarga el archivo corregido; dentro, guarda directamente. Muestra también los avisos de la extracción.
+
+También puedes editar `proyecto.json` a mano (por ejemplo, la cuadrícula de un mapa:
+`"cuadricula": {"tam": 100, "escala": 1.5, "distancia": 1.5, "unidades": "m", "opacidad": 0.3}`).
+Antes de construir se valida todo: los valores imposibles se corrigen y se avisa, y si el JSON está roto te dice la línea y la columna.
+
+Los identificadores de los documentos son estables: reconstruir no rompe los enlaces. Si vuelves a extraer, el OCR no se repite (se guarda en `.cache_ocr`),
+y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con `--forzar`.
+
+## Robustez
+
+- Cada etapa (tablas, fichas, objetos, imágenes) es independiente: si una falla, se avisa y el resto sigue. Todo queda en `registro.txt`.
+- Mensajes claros para PDF dañados, con contraseña o vacíos, y para dependencias que faltan.
+- Fichas duplicadas: se queda la más completa; si dos criaturas se llaman igual pero tienen datos distintos, se conservan las dos.
+- Imágenes repetidas o vacías se descartan; los rótulos que el OCR lee dentro de un plano no pasan al diario.
+- Los mapas con cuadrícula dibujada se detectan y la escena se escala para que la casilla mida 100 px (1,5 m).
+- Pruebas de regresión: `python3 -m unittest discover tests`.
+
+## Qué reconoce
+
+- **Fichas** en los formatos de la Marca: `CA: 7 [12]; DG: 2 (6 PG); Mov: …; Ataque: …; Daño: …; Salvación: Lad3; Moral: 7; Tesoro: …; Al: …; PX: 20`,
+  la variante con comas y `ATQ`/`TS`, la compacta (`CA 8[11]; Dg 2d8 (10); Ba +1 …`), la de dos columnas (`Clase de armadura: … / Dados de golpe: …`)
+  y las de PNJ con características (`FUE 15 (+1) DES …`), `Conjuros:` y `Equipo:`. Si el módulo no da los PX, se estiman por los DG (y se avisa en la ficha).
+- **Tablas** con cabecera de dado (`1d8 Rumor`, `1d6 Encuentro aleatorio`, también de varias columnas) y listas numeradas tras un «tira 1d6».
+- **Títulos y texto para leer**: por tipo y tamaño de letra; el texto para leer se detecta por recuadros sombreados o párrafos en cursiva.
+- **Mapas**: imágenes con números de zona (OCR), con «mapa/plano/planta/nivel» cerca, y páginas con planos vectoriales o escaneados.
+
+## Limitaciones
+
+- Es una conversión automática: revisa las fichas raras (atributos fuera de lo normal, ataques sin daño claro) y los objetos detectados.
+- Las escenas se crean sin muros ni luces. Si no se detecta la cuadrícula, queda oculta: ajústala con la herramienta de cuadrícula de Foundry.
+- La detección de mapas es la parte menos fiable: revisa en el editor qué imágenes son mapas.
+- Los **pines de zona** se colocan leyendo los números dibujados en el plano: funciona bien con números grandes y claros sobre fondo limpio
+  (planos de mazmorra), peor con letra a mano muy pequeña, planos isométricos o escaneados. Los pines dudosos llevan «?» y «Para el narrador»
+  lista las zonas sin pin (arrastra su página del diario a la escena para crearlo).
+- Los **retratos** se asignan por cercanía (misma página o pie de imagen con el nombre): revísalos en el editor.
+- Los **tesoros** de otras divisas (dinares…) se muestran tal cual, sin convertir a mo.
+- Los PDF escaneados dependen de la calidad del OCR (los títulos con letra decorativa pueden salir mal).
+- Los PDF del Codex son de sus autores y de La Marca del Este: usa el módulo para tu mesa y no lo redistribuyas sin permiso.
+
+## Actualizar la referencia del sistema
+
+`data/referencia.json` contiene los objetos, conjuros, clases y criaturas del sistema para enlazar y copiar. Si el sistema se actualiza:
+
+```bash
+git clone https://github.com/elfonochasis/foundryvtt_marcadeleste
+python3 herramientas/generar_referencia.py foundryvtt_marcadeleste
+```

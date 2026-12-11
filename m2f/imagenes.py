@@ -1,0 +1,390 @@
+"""Imágenes del PDF: ilustraciones y mapas. Los mapas se convierten en escenas; el resto, en un diario de ilustraciones.
+También se renderizan como imagen las páginas con mapas vectoriales o escaneadas que contienen un plano."""
+import collections, io, os, re, shutil, subprocess, tempfile
+from .externos import binario
+import pymupdf
+from PIL import Image
+
+Image.MAX_IMAGE_PIXELS = 400_000_000
+PALABRAS_MAPA = re.compile(r"\b(mapa|plano|planta|nivel|mazmorra|guarida|leyenda|escala|cuadr[ií]cula|casilla|1\s*casilla)\b", re.I)
+MAPA_FUERTE = re.compile(r"\b(mapas?|planos?|mazmorra|escala|cuadr[ií]cula|1\s*casilla)\b", re.I)
+
+
+def _palabras(texto):
+    return 2 if MAPA_FUERTE.search(texto) else 1 if PALABRAS_MAPA.search(texto) else 0
+
+
+def _eje(img):
+    """Proporción de bordes horizontales/verticales: alta en planos (muros, cuadrícula), baja en ilustraciones."""
+    try:
+        import numpy as np
+    except ImportError:
+        return 0.0
+    im = img.convert("L")
+    f = 700 / max(im.size)
+    im = im.resize((max(1, int(im.width * f)), max(1, int(im.height * f))))
+    a = np.asarray(im, dtype=float)
+    gx = np.zeros_like(a); gy = np.zeros_like(a)
+    gx[:, 1:-1] = a[:, 2:] - a[:, :-2]; gy[1:-1, :] = a[2:, :] - a[:-2, :]
+    m = np.hypot(gx, gy) > 60
+    if m.sum() < 500:
+        return 0.0
+    ang = np.degrees(np.arctan2(gy[m], gx[m])) % 180
+    return float(((ang < 6) | (ang > 174) | ((ang > 84) & (ang < 96))).mean())
+
+
+def cuadricula(img):
+    """Detecta la cuadrícula dibujada en un plano (periodo de los bordes en horizontal y en vertical).
+    Devuelve el tamaño de la casilla en píxeles de la imagen, o None."""
+    try:
+        import numpy as np
+    except ImportError:
+        return None
+    im = img.convert("L")
+    f = min(1.0, 1600 / max(im.size))
+    im = im.resize((max(1, int(im.width * f)), max(1, int(im.height * f))))
+    a = np.asarray(im, dtype=float)
+    res = []
+    for eje in (0, 1):
+        g = np.abs(np.diff(a, axis=1)) if eje == 0 else np.abs(np.diff(a, axis=0))
+        sig = g.sum(axis=0) if eje == 0 else g.sum(axis=1)
+        if len(sig) < 120:
+            return None
+        sig = sig - np.convolve(sig, np.ones(31) / 31, mode="same")
+        sig = sig - sig.mean()
+        ac = np.correlate(sig, sig, mode="full")[len(sig) - 1:]
+        ac = ac / (ac[0] + 1e-9)
+        lo, hi = 10, min(250, len(sig) // 4)
+        if hi <= lo + 2:
+            return None
+        k = lo + int(np.argmax(ac[lo:hi]))
+        res.append((k, float(ac[k])))
+    (kx, cx), (ky, cy) = res
+    if abs(kx - ky) <= max(1, 0.04 * kx) and min(cx, cy) >= 0.3:
+        return round((kx + ky) / 2 / f, 2)
+    return None
+
+
+def datos_cuadricula(img):
+    """Cuadrícula para la escena: la imagen se escala para que la casilla mida 100 px en Foundry."""
+    c = cuadricula(img)
+    if not c:
+        return {"tam": 100, "escala": 1, "opacidad": 0, "distancia": 1.5, "unidades": "m", "detectada": False}
+    return {"tam": 100, "escala": round(100 / c, 4), "opacidad": 0, "distancia": 1.5, "unidades": "m", "detectada": True, "casilla_px": c}
+
+
+def _puntos_eje(img):
+    e = _eje(img)
+    return 2 if e > 0.6 else 1 if e > 0.35 else 0
+
+
+def _pix_a_pil(pix):
+    if pix.alpha:
+        pix = pymupdf.Pixmap(pix, 0)
+    if pix.colorspace and pix.colorspace.n not in (1, 3):
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+    modo = "L" if pix.n == 1 else "RGB"
+    return Image.frombytes(modo, (pix.width, pix.height), pix.samples)
+
+
+_CACHE = {"dir": None}
+
+
+def _ocr_numeros(img):
+    """→ (números, palabras, posiciones). Las posiciones son [(número, confianza, x, y)] relativas (0–1) al tamaño de la imagen."""
+    import hashlib, json
+    clave = hashlib.md5(img.convert("L").resize((256, 256)).tobytes()).hexdigest()
+    ruta = os.path.join(_CACHE["dir"], f"img2-{clave}.json") if _CACHE["dir"] else None
+    if ruta and os.path.exists(ruta):
+        try:
+            d = json.load(open(ruta))
+            return set(d["nums"]), d["palabras"], [tuple(x) for x in d["pos"]]
+        except Exception:  # noqa: BLE001
+            pass
+    nums, pal, pos = _ocr_numeros_sin_cache(img)
+    if ruta:
+        os.makedirs(_CACHE["dir"], exist_ok=True)
+        json.dump({"nums": sorted(nums), "palabras": pal, "pos": pos}, open(ruta, "w"))
+    return nums, pal, pos
+
+
+def _ocr_numeros_sin_cache(img):
+    """Números sueltos (claves de zonas: 1, 2, 12, 26a…) que lee el OCR en la imagen (dos pasadas: texto disperso y con orientación)."""
+    if not binario("tesseract"):
+        return set(), 0, []
+    im = img.convert("L")
+    f = 1800 / max(im.size)
+    if f < 1:
+        im = im.resize((int(im.width * f), int(im.height * f)))
+    W, H = im.size
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "i.png"); im.save(p)
+        salida = ""
+        for psm in ("11", "12"):
+            try:
+                salida += subprocess.run([binario("tesseract"), p, "-", "--psm", psm, "tsv"], capture_output=True, text=True, timeout=60).stdout
+            except subprocess.TimeoutExpired:
+                pass
+    nums = set(); palabras = 0; pos = []
+    for row in salida.splitlines():
+        c = row.split("\t")
+        if len(c) < 12:
+            continue
+        try:
+            conf = float(c[10]); x, y, w, h = (int(v) for v in c[6:10])
+        except ValueError:
+            continue
+        t = c[11].strip()
+        if conf > 40 and re.fullmatch(r"\d{1,2}[a-z]?", t):
+            nums.add(t)
+            pos.append((t, round(conf, 1), round((x + w / 2) / W, 4), round((y + h / 2) / H, 4)))
+        elif conf > 60 and re.search(r"[A-Za-z]{4,}", t):
+            palabras += 1
+    return nums, palabras, pos
+
+
+def numeros_componentes(img):
+    """Números de zona dibujados en un plano: se buscan manchas oscuras con tamaño y forma de cifra, aisladas (dentro de las salas,
+    lejos de muros y tramas), y se leen una a una con varias pasadas de OCR que votan. Devuelve [(número, confianza, x, y)] relativas."""
+    try:
+        import numpy as np
+        from scipy import ndimage
+    except ImportError:
+        return []
+    if not binario("tesseract"):
+        return []
+    im = img.convert("L")
+    f = 2000 / max(im.size)
+    if f < 1:
+        im = im.resize((int(im.width * f), int(im.height * f)))
+    a = np.asarray(im); W, H = im.size
+    b = a < 110
+    lab, _ = ndimage.label(b, structure=np.ones((3, 3)))
+    cands = []
+    for i, sl in enumerate(ndimage.find_objects(lab)):
+        if sl is None:
+            continue
+        h = sl[0].stop - sl[0].start; w = sl[1].stop - sl[1].start
+        if not (0.010 * H <= h <= 0.07 * H and 0.12 * h <= w <= 1.1 * h):
+            continue
+        fill = (lab[sl] == i + 1).sum() / (h * w)
+        if 0.08 <= fill <= 0.65:
+            cands.append([sl[1].start, sl[0].start, sl[1].stop, sl[0].stop])
+    cands.sort()
+    grupos = []
+    for c in cands:   # cifras de un mismo número, juntas en horizontal
+        for g in grupos:
+            h = g[3] - g[1]; ov = min(g[3], c[3]) - max(g[1], c[1])
+            if 0 <= c[0] - g[2] < 0.6 * h and ov > 0.5 * min(h, c[3] - c[1]) and abs((c[3] - c[1]) - h) < 0.4 * h and (c[2] - g[0]) < 2.4 * h:
+                g[:] = [min(g[0], c[0]), min(g[1], c[1]), max(g[2], c[2]), max(g[3], c[3])]; break
+        else:
+            grupos.append(list(c))
+    sel = []
+    for g in grupos:   # aislamiento: poco negro alrededor
+        x0, y0, x1, y1 = g; m = int(0.7 * (y1 - y0))
+        X0, Y0, X1, Y1 = max(0, x0 - m), max(0, y0 - m), min(W, x1 + m), min(H, y1 + m)
+        area = (X1 - X0) * (Y1 - Y0) - (x1 - x0) * (y1 - y0)
+        if (b[Y0:Y1, X0:X1].sum() - b[y0:y1, x0:x1].sum()) / max(area, 1) < 0.05:
+            sel.append(g)
+    if not sel or len(sel) > 400:
+        return []
+    votos = [dict() for _ in sel]
+    with tempfile.TemporaryDirectory() as td:
+        for v, (psm, dil, alto) in enumerate((("7", 0, 48), ("7", 1, 48), ("8", 0, 96), ("8", 0, 48))):
+            lista = []
+            for k, (x0, y0, x1, y1) in enumerate(sel):
+                m = int(0.3 * (y1 - y0))
+                sub = b[max(0, y0 - m):y1 + m, max(0, x0 - m):x1 + m]
+                if dil:
+                    sub = ndimage.binary_dilation(sub, iterations=dil)
+                cr = Image.fromarray(np.where(sub, 0, 255).astype("uint8"))
+                cr = cr.resize((max(1, int(cr.width * alto / cr.height)), alto), Image.LANCZOS)
+                lz = Image.new("L", (cr.width + 40, alto + 40), 255); lz.paste(cr, (20, 20))
+                ruta = os.path.join(td, f"{v}-{k:04d}.png"); lz.save(ruta); lista.append(ruta)
+            with open(os.path.join(td, f"l{v}.txt"), "w") as fl:
+                fl.write("\n".join(lista))
+            try:
+                out = subprocess.run([binario("tesseract"), os.path.join(td, f"l{v}.txt"), "-", "--psm", psm, "-c", "tessedit_char_whitelist=0123456789", "tsv"],
+                                     capture_output=True, text=True, timeout=180).stdout
+            except subprocess.TimeoutExpired:
+                continue
+            for row in out.splitlines():
+                c = row.split("\t")
+                if len(c) < 12 or c[0] != "5":
+                    continue
+                try:
+                    conf = float(c[10]); k = int(c[1]) - 1
+                except ValueError:
+                    continue
+                t = c[11].strip()
+                if re.fullmatch(r"\d{1,2}", t) and 0 <= k < len(sel):
+                    n, c0 = votos[k].get(t, (0, 0))
+                    votos[k][t] = (n + 1, c0 + max(conf, 0))
+    res = []
+    for g, vt in zip(sel, votos):
+        if vt:
+            t, (n, conf) = max(vt.items(), key=lambda kv: kv[1])
+            # confianza: media de las pasadas, rebajada si no coinciden todas
+            if n >= 2:
+                acuerdo = n / 4 * (1 if len(vt) == 1 else 0.7)
+                res.append((t, round(conf / n * acuerdo + 20 * acuerdo, 1), round((g[0] + g[2]) / 2 / W, 4), round((g[1] + g[3]) / 2 / H, 4)))
+    return res
+
+
+_pos_previas = {}
+
+
+def _componentes_con_cache(img):
+    import hashlib, json
+    clave = hashlib.md5(img.convert("L").resize((256, 256)).tobytes()).hexdigest()
+    ruta = os.path.join(_CACHE["dir"], f"comp3-{clave}.json") if _CACHE["dir"] else None
+    if ruta and os.path.exists(ruta):
+        try:
+            return [tuple(x) for x in json.load(open(ruta))]
+        except Exception:  # noqa: BLE001
+            pass
+    r = numeros_componentes(img)
+    if ruta:
+        os.makedirs(_CACHE["dir"], exist_ok=True)
+        json.dump(r, open(ruta, "w"))
+    return r
+
+
+def zonas_de(pos, claves):
+    """Una posición por clave de zona (la de más confianza). Sin claves del texto, no se ponen pines."""
+    if not claves:
+        return []
+    mejor = {}
+    for t, conf, x, y in pos:
+        if conf >= 35 and t in claves and (t not in mejor or conf > mejor[t][0]):
+            mejor[t] = (conf, x, y)
+    return [{"clave": t, "x": v[1], "y": v[2], "confianza": v[0], "dudosa": v[0] < 75} for t, v in sorted(mejor.items(), key=lambda kv: (len(kv[0]), kv[0]))]
+
+
+def _puntos_numeros(nums, claves):
+    """Coincidencias entre los números del dibujo y las claves de zona del texto («1. Entrada», «Vestíbulo (2)»)."""
+    if claves:
+        c = len(nums & claves)
+        return 3 if c >= 5 else 2 if c >= 3 else 0
+    return 2 if len(nums) >= 9 else 0
+
+
+def _guardar(img, ruta, maximo=4096, calidad=85):
+    if max(img.size) > maximo:
+        f = maximo / max(img.size)
+        img = img.resize((int(img.width * f), int(img.height * f)), Image.LANCZOS)
+    if img.mode not in ("RGB", "L"):
+        img = img.convert("RGB")
+    img.save(ruta, "WEBP", quality=calidad, method=4)
+    return img.size
+
+
+def _texto_cerca(page, rect):
+    zona = pymupdf.Rect(rect.x0 - 10, rect.y0 - 45, rect.x1 + 10, rect.y1 + 45)
+    return page.get_textbox(zona) or ""
+
+
+def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: None, ocr_mapas=True, claves=None, cache=None):
+    """Guarda las imágenes relevantes en `carpeta` y devuelve [{archivo, pag, ancho, alto, tipo, nombre, puntos}]."""
+    os.makedirs(carpeta, exist_ok=True)
+    _CACHE["dir"] = cache
+    pdf = doc.pdf
+    usos = collections.Counter()
+    for page in pdf:
+        for x in {i[0] for i in page.get_images()}:
+            usos[x] += 1
+    out, vistos, firmas = [], set(), set()
+    for pn, page in enumerate(pdf):
+        area = page.rect.width * page.rect.height
+        infos = [i for i in page.get_image_info(xrefs=True) if i.get("xref")]
+        texto_pag = page.get_text()
+        titulo = titulos_por_pagina.get(pn + 1, "")
+        # página escaneada o mapa vectorial: se renderiza la página entera
+        mosaico = len(infos) > 8 and sum((pymupdf.Rect(i["bbox"]) & page.rect).get_area() for i in infos) > 0.6 * area
+        try:
+            ndib = len(page.get_cdrawings()) if not infos or mosaico else 0
+        except Exception:
+            ndib = 0
+        letras = len(texto_pag.strip())
+        es_pag_ocr = (pn + 1) in doc.paginas_ocr
+        if (mosaico and (letras < 300 or es_pag_ocr)) or (ndib > 400 and letras < 600):
+            if pn + 1 in doc.paginas_ocr and not PALABRAS_MAPA.search(titulo + " " + texto_pag[:400]):
+                continue   # página de texto escaneada: el texto ya sale por OCR
+            pix = page.get_pixmap(dpi=200)
+            img = _pix_a_pil(pix)
+            nombre = f"{prefijo}-p{pn + 1:02d}.webp"
+            ancho, alto = _guardar(img, os.path.join(carpeta, nombre))
+            nums, pal, pos = _ocr_numeros(img) if ocr_mapas else (set(), 0, [])
+            puntos = 1 + _puntos_numeros(nums, claves) + _palabras(titulo + " " + texto_pag[:500]) + _puntos_eje(img) - (2 if pn == 0 or pn == len(pdf) - 1 else 0)
+            out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums),
+                        "tipo": "mapa" if puntos >= 3 else "ilustracion", "nombre": titulo or f"Página {pn + 1}", "pagina_completa": True,
+                        "zonas": zonas_de(pos, claves)})
+            _pos_previas[nombre] = pos
+            continue
+        for info in infos:
+            x = info["xref"]
+            bb = pymupdf.Rect(info["bbox"]) & page.rect
+            cob = bb.get_area() / area
+            if x in vistos or cob < 0.08 or usos[x] >= 3:
+                continue
+            try:
+                pix = pymupdf.Pixmap(pdf, x)
+            except Exception:
+                continue
+            if pix.width < 250 or pix.height < 250:
+                continue
+            # máscaras (transparencia) de la imagen
+            try:
+                img = _pix_a_pil(pix)
+                smask = pdf.xref_get_key(x, "SMask")
+                if smask and smask[0] == "xref":
+                    m = pymupdf.Pixmap(pdf, int(smask[1].split()[0]))
+                    if (m.width, m.height) == img.size:
+                        img = img.convert("RGB"); img.putalpha(Image.frombytes("L", (m.width, m.height), m.samples))
+            except Exception:
+                continue
+            # fondo de página a sangre (decoración) → fuera
+            if cob > 0.9 and letras > 1500:
+                continue
+            vistos.add(x)
+            # imágenes vacías (rellenos de color) o repetidas con otro xref
+            peq = img.convert("L").resize((32, 32))
+            datos = peq.tobytes()
+            media = sum(datos) / len(datos)
+            if (sum((b - media) ** 2 for b in datos) / len(datos)) ** 0.5 < 6:
+                continue
+            firma = hash(bytes(b // 16 for b in datos))
+            if firma in firmas:
+                continue
+            firmas.add(firma)
+            nombre = f"{prefijo}-p{pn + 1:02d}-{len([o for o in out if o['pag'] == pn + 1]) + 1}.webp"
+            ruta = os.path.join(carpeta, nombre)
+            if img.mode == "RGBA":
+                img.save(ruta, "WEBP", quality=85); ancho, alto = img.size
+                if max(img.size) > 4096:
+                    ancho, alto = _guardar(img, ruta)
+            else:
+                ancho, alto = _guardar(img, ruta)
+            cerca = _texto_cerca(page, bb)
+            nums, pal, pos = _ocr_numeros(img) if ocr_mapas and cob > 0.12 else (set(), 0, [])
+            puntos = (_puntos_numeros(nums, claves) + _palabras(cerca) + (1 if cob > 0.5 else 0) + (_puntos_eje(img) if cob > 0.12 else 0)
+                      - (2 if pn == 0 or pn == len(pdf) - 1 else 0))
+            leyenda = next((l.strip() for l in cerca.splitlines() if PALABRAS_MAPA.search(l) and len(l.strip()) < 60), "")
+            out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums),
+                        "tipo": "mapa" if puntos >= 3 else "ilustracion", "nombre": leyenda or (f"Mapa (pág. {pn + 1})" if puntos >= 3 else titulo or f"Ilustración (pág. {pn + 1})"), "pagina_completa": False,
+                        "zonas": zonas_de(pos, claves), "bbox": [round(v, 1) for v in bb], "cobertura": round(cob, 3), "transparente": img.mode == "RGBA",
+                        "texto_cerca": re.sub(r"\s+", " ", cerca)[:300]})
+            _pos_previas[nombre] = pos
+        progreso(f"  imágenes: página {pn + 1}/{len(pdf)}", fin="\r")
+    for im in out:
+        if im["tipo"] == "mapa":
+            try:
+                with Image.open(os.path.join(carpeta, im["archivo"])) as i:
+                    im["cuadricula"] = datos_cuadricula(i)
+                    if claves:
+                        progreso(f"  buscando las zonas numeradas del mapa de la pág. {im['pag']}…", fin="\r")
+                        im["zonas"] = zonas_de(_componentes_con_cache(i), claves)
+            except Exception:  # noqa: BLE001
+                pass
+    progreso("", fin="\r")
+    return out

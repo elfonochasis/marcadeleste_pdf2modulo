@@ -1,0 +1,381 @@
+"""Fichas de criaturas y PNJ en los formatos de los módulos de la Marca:
+  «CA: 7 [12]; DG: 2 (6 PG); Mov: 10 m; Ataque: …; Daño: …; Salvación: Lad3; Moral: 7; Tesoro: 50 mo; Al: Caótico; PX: 20»
+  «CA: 7 [12], DG: 1 (4 PG), ATQ: 1 x arco (1d6), BA: +1, Mov: 9, TS: L1, Moral: 9, Tesoro: 10 mo, AL: Caótico, PX: 13»
+  «CA 8[11]; Dg 2d8 (10); Ba +1, Daño garras (1d8): TS G1 ;Mov 12, Moral 12; AL C; VT - PX 20»
+  «Clase de armadura: 7 [11]  TS: G1 / Dados de golpe: 1 (7 pg) … Valor PX: 15» (dos columnas)
+  y los PNJ con características (FUE 15 (+1) DES 18…), conjuros y equipo."""
+import re
+import unicodedata
+
+CLAVES = [
+    ("ca", r"Clase de armadura|CA"),
+    ("dg", r"Dados de golpe|DG|Dg|DADOS DE GOLPE"),
+    ("pg", r"Puntos de golpe|PG|PV"),
+    ("mov", r"Movimiento|Mov|MV"),
+    ("atq", r"N[úu]mero de ataques|Ataques|Ataque|ATQ|AT"),
+    ("dano", r"Daños|Daño"),
+    ("ba", r"Bonificador de ataque|BA|Ba"),
+    ("ts", r"Tiradas? de salvaci[óo]n|Salvaci[óo]n|Salva como|TS"),
+    ("ml", r"Moral|ML"),
+    ("vt", r"Valor (?:del? )?tesoro|Tipo de tesoro|Tesoro|VT"),
+    ("al", r"Alineamiento|AL|Al"),
+    ("px", r"Valor (?:en )?P\.?\s?X\.?|Valor de experiencia|P\.\s?X\.?|PX|XP"),
+    ("int", r"Inteligencia"),
+    ("tam", r"Tama[ñn]o"),
+    ("num", r"N[úu]mero (?:de encuentro|aparecido)|N\.?º aparecido"),
+    ("conj", r"Conjuros(?: (?:preparados|de \w+ preparados|memorizados))?"),
+    ("esp", r"Especial|Habilidades especiales|Habilidades adicionales|Habilidad especial"),
+    ("equipo", r"Equipo|Posesiones|Objetos"),
+]
+ABREV_SIN_DOS_PUNTOS = {"CA", "DG", "Dg", "PG", "MV", "Mov", "BA", "Ba", "TS", "ML", "AL", "VT", "PX", "ATQ", "Daño"}
+_ALT = "|".join(f"(?P<{k}>{r})" for k, r in CLAVES)
+RE_CLAVE = re.compile(rf"(?:(?<=^)|(?<=[\s;,.(\[/]))(?:{_ALT})(?=\s*[:.]?\s*[\-+\w\d(\[«\"—–])", re.U)
+INICIO = re.compile(r"(?:^|[\s;,(])(?:CA|Clase de armadura)\s*:?\s*-?\d", re.U)
+CARACT = re.compile(r"\b(FUE|DES|CON|INT|SAB|CAR)\s*:?\s*(\d{1,2})\b(?:\s*\(([+\-−]?\d)\))?(?:\s*/\s*(\d{1,2})\s*\(([+\-−]?\d)\))?")
+DADO = re.compile(r"(\d*)\s*[dD]\s*(\d+)(?:\s*([+\-−‐‑‒–—])\s*(\d+))?")
+CLASES_TS = [
+    (r"gue|g\b|guerrero", "Guerrero", "F"), (r"lad|l\b|ladr", "Ladrón", "F"), (r"mag|m\b|mago", "Mago", "M"), (r"cl[eé]|c\b|cl[ée]rigo", "Clérigo", "M"),
+    (r"elf|e\b|elfo", "Elfo", "M"), (r"ena|enano|d\b", "Enano", "F"), (r"med|h\b|hal|mediano", "Halfling", "F"), (r"dru|druida", "Druida", "M"),
+    (r"exp|explorador", "Explorador", "F"), (r"pal|palad", "Paladín", "F"), (r"ase|asesino", "Asesino", "F"), (r"b[aá]r|b[aá]rbaro", "Bárbaro", "F"),
+    (r"bardo", "Bardo", "M"), (r"mis|m[ií]stico|monje", "Místico", "F"), (r"cha|cham", "Druida", "M"), (r"n\b|normal|humano", "Guerrero", "F"),
+]
+GS = [[12, 13, 14, 15, 16], [10, 11, 12, 13, 14], [8, 9, 10, 9, 12], [6, 7, 8, 7, 10], [4, 5, 6, 5, 8], [4, 4, 5, 4, 7], [3, 3, 4, 4, 6]]
+SK = ["veneno", "varitas", "paralisis", "aliento", "conjuros"]
+
+
+def norm(s):
+    return unicodedata.normalize("NFD", s or "").encode("ascii", "ignore").decode().lower().strip()
+
+
+def gsave(n):
+    return GS[0 if n <= 3 else 1 if n <= 6 else 2 if n <= 9 else 3 if n <= 12 else 4 if n <= 15 else 5 if n <= 18 else 6]
+
+
+def _int(s, defecto=None):
+    m = re.search(r"[+\-−]?\d[\d.]*", s or "")
+    if not m:
+        return defecto
+    t = m.group(0).replace("−", "-").rstrip(".")
+    if re.fullmatch(r"[+\-]?\d{1,3}(\.\d{3})+", t):
+        t = t.replace(".", "")
+    try:
+        return int(float(t))
+    except ValueError:
+        return defecto
+
+
+def trocear(texto):
+    """Divide el texto de una ficha en {clave: valor} según las etiquetas que aparecen."""
+    marcas = []
+    for m in RE_CLAVE.finditer(texto):
+        k = next(k for k, _ in CLAVES if m.group(k))
+        etiqueta = m.group(0)
+        tras = texto[m.end():m.end() + 2]
+        dos_puntos = tras.lstrip().startswith((":", "."))
+        if not dos_puntos and etiqueta not in ABREV_SIN_DOS_PUNTOS and k not in ("ca", "dg", "atq", "dano", "mov", "vt", "ml", "al", "ts", "px", "ba"):
+            continue
+        if not dos_puntos and etiqueta in ("Al", "AT", "Ba") :
+            continue
+        if not dos_puntos and k in ("atq", "dano", "mov", "vt", "ml", "al", "ts") and etiqueta[0].islower():
+            continue
+        marcas.append((m.start(), m.end(), k))
+    out, orden = {}, []
+    for i, (a, b, k) in enumerate(marcas):
+        fin = marcas[i + 1][0] if i + 1 < len(marcas) else len(texto)
+        v = texto[b:fin].strip()
+        v = re.sub(r"^[:.]\s*", "", v).strip().rstrip(";,").strip()
+        if k in out and k not in ("esp", "conj", "equipo"):
+            continue
+        out[k] = (out[k] + " " + v).strip() if k in out else v
+        orden.append(k)
+    return out
+
+
+def _ca(v):
+    m = re.search(r"(-?\d+)\s*(?:\[\s*(-?\d+)\s*\])?", v or "")
+    if not m:
+        return None, None
+    a = int(m.group(1)); b = int(m.group(2)) if m.group(2) else None
+    if b is None and a >= 11:        # sólo CA ascendente
+        return 19 - a, a
+    return a, b if b is not None else 19 - a
+
+
+def _dg(v, pg_txt):
+    """«2 (6 PG)», «8 + 2 (56 PG)», «2d8 (10)», «1/2 (4-8 PG)», «7d8 (26)», «3+1», «1-1», «10 (81 PG)»."""
+    v = v or ""
+    caras, n, bon = 8, 1, 0
+    m = re.match(r"\s*(\d+)\s*[dD]\s*(\d+)\s*(?:([+\-−])\s*(\d+))?", v)
+    if m:
+        n, caras = int(m.group(1)), int(m.group(2))
+        bon = int(m.group(4)) * (-1 if m.group(3) in "-−" else 1) if m.group(4) else 0
+    else:
+        m = re.match(r"\s*(\d+)\s*/\s*(\d+)", v)
+        if m:
+            n = 0; caras = 4
+        else:
+            m = re.match(r"\s*(\d+)\s*(?:([+\-−])\s*(\d+))?", v)
+            if m:
+                n = int(m.group(1))
+                bon = int(m.group(3)) * (-1 if m.group(2) in "-−" else 1) if m.group(3) else 0
+    pg = None
+    mp = re.search(r"\(\s*(?:PG\s*:?\s*)?(\d+)(?:\s*[-–]\s*(\d+))?\s*(?:PG|pg|puntos de golpe|PV)?\s*(?:,[^)]*)?\)", v)
+    if mp:
+        pg = int(mp.group(2) or mp.group(1)) if mp.group(2) else int(mp.group(1))
+    if pg_txt:
+        pg = _int(pg_txt, pg)
+    if pg is None:
+        pg = max(1, round(max(n, 0.5) * (caras + 1) / 2) + bon)
+    return n, caras, bon, pg
+
+
+def _ts(v, nivel_def):
+    """→ (clase, nivel, categoría F/M, texto)"""
+    t = (v or "").strip()
+    m = re.search(r"(?:como\s+(?:un|una)?\s*)?([A-Za-zÁÉÍÓÚáéíóúñ]+)\.?\s*(?:de nivel\s*)?(\d{1,2})", t, re.I)
+    if not m:
+        return "Guerrero", nivel_def, "F", t
+    pref, nivel = norm(m.group(1)), int(m.group(2))
+    for rx, clase, cat in CLASES_TS:
+        if re.match(rf"^(?:{rx})", pref):
+            return clase, nivel, cat, t
+    return "Guerrero", nivel, "F", t
+
+
+AL = {"c": "Caótico", "l": "Legal", "n": "Neutral", "caotico": "Caótico", "legal": "Legal", "neutral": "Neutral", "neutro": "Neutral"}
+
+
+def _al(v):
+    t = (v or "").strip().strip(".;, ")
+    return AL.get(norm(t), t[:1].upper() + t[1:] if t else "")
+
+
+def _ataques(atq, dano, ba):
+    """Lista de (nombre, daño, descripción)."""
+    atq = (atq or "").strip(); dano = (dano or "").strip()
+    out = []
+    # «1 x arco (1d6)», «2 zarpazos (1d8/1d8) o mordedura (1d4)», «Espada flamígera (1d8+1/1d6 fuego)»
+    for m in re.finditer(r"(?:(\d+)\s*(?:x|×)?\s*)?([A-Za-zÁÉÍÓÚáéíóúñü][^,;()/]*?)\s*\(([^)]*\d*[dD]\d+[^)]*)\)", atq if DADO.search(atq) else dano):
+        nombre = m.group(2).strip(" ,.")
+        if not re.search(r"[A-Za-zÁÉÍÓÚáéíóúñ]{3,}", nombre) or DADO.match(nombre):
+            continue
+        dados = DADO.findall(m.group(3))
+        n = int(m.group(1)) if m.group(1) else 1
+        for j, d in enumerate(dados[:max(1, min(n, len(dados)))] if len(dados) > 1 and n > 1 else dados[:1]):
+            nombre = re.sub(r"^(?:o|y)\s+", "", nombre); nombre = nombre[:1].upper() + nombre[1:]
+            out.append((nombre if len(dados) == 1 or n == 1 else f"{nombre} {j + 1}", _fmt_dado(d), m.group(0).strip()))
+    if out:
+        return out
+    atq2 = re.sub(r"\(([^()]*)\)", lambda m: " " + m.group(1) + " " if not DADO.search(m.group(1)) else "", atq)
+    nombres = [x.strip(" .") for x in re.split(r"\s*/\s*|,\s*|\s+o\s+|\s+y\s+|\s+\+\s+", atq2) if x.strip(" .")]
+    nombres = [re.sub(r"^\d+\s*(?:x|×)?\s*", "", n).strip() for n in nombres]
+    nombres = [n for n in nombres if n and not re.fullmatch(r"\d+", n) and not re.fullmatch(r"(?:especial|ver abajo|por arma|seg[uú]n arma)", n, re.I)]
+    dados = DADO.findall(dano) or DADO.findall(atq)
+    # «Daño: garra 1d6, mordisco 1d8»
+    pares = re.findall(r"([A-Za-zÁÉÍÓÚáéíóúñ][\wáéíóúñ ]{2,30}?)\s+(\d*[dD]\d+(?:\s*[+\-−]\s*\d+)?)", dano)
+    if len(pares) >= 2 or (pares and not nombres):
+        return [(n.strip().capitalize(), _fmt_dado(DADO.match(d.strip()).groups()), dano) for n, d in pares]
+    if not dados:
+        if re.search(r"por arma|seg[uú]n arma", dano + atq, re.I):
+            dados = [("1", "8", None, None)]
+        else:
+            return [(nombres[0].capitalize() if nombres else "Ataque", "1d6", (atq + " / " + dano).strip(" /"))] if (atq or dano) else []
+    if not nombres:
+        nombres = ["Ataque"]
+    for j, d in enumerate(dados[:4]):
+        n = nombres[j] if j < len(nombres) else (nombres[-1] if len(nombres) == 1 else f"Ataque {j + 1}")
+        out.append((n[:1].upper() + n[1:], _fmt_dado(d), dano))
+    # nombres repetidos
+    vistos = {}
+    res = []
+    for n, d, t in out:
+        vistos[n] = vistos.get(n, 0) + 1
+        res.append((n if vistos[n] == 1 else f"{n} {vistos[n]}", d, t))
+    return res
+
+
+CARAS = {"2", "3", "4", "6", "8", "10", "12", "20", "100"}
+
+
+def _fmt_dado(d):
+    n, c, s, b = d
+    if c not in CARAS and c[:-1] in CARAS:      # «1d64»: un número pegado al dado en el PDF
+        c = c[:-1]
+    elif c not in CARAS and c[:1] in CARAS:
+        c = c[:1]
+    t = f"{n or 1}d{c}"
+    if b:
+        t += ("+" if s == "+" else "-") + b
+    return t
+
+
+def _nombre_y_numero(t):
+    t = re.sub(r"\s+", " ", t).strip(" :.-–")
+    num = ""
+    m = re.search(r"\s*\((\d+(?:\s*[-–]\s*\d+)?|\d*d\d+)\)\s*$", t)
+    if m:
+        num = m.group(1); t = t[:m.start()].strip()
+    if t.isupper() and len(t) > 3:
+        t = t[:1] + t[1:].lower()
+    elif re.search(r"\b[A-ZÁÉÍÓÚÑ]{3,}\b", t):
+        t = re.sub(r"\b([A-ZÁÉÍÓÚÑ])([A-ZÁÉÍÓÚÑ]{2,})\b", lambda m: m.group(1) + m.group(2).lower(), t)
+        t = t[:1].upper() + t[1:]
+        t = re.sub(r"\b(de|del|la|las|los|el|y)\b", lambda m: m.group(1).lower(), t)
+    return t, num
+
+
+def es_inicio(texto):
+    return bool(INICIO.search(texto[:200])) and len(trocear(texto)) >= 3
+
+
+def analizar(texto, nombre="", previo=""):
+    """Texto de la ficha (desde la CA) → dict con los datos del actor. `previo`: texto anterior (características, descripción)."""
+    c = trocear(texto)
+    if "ca" not in c or not ({"dg", "atq", "dano", "px", "ts"} & set(c)):
+        return None
+    ca, ca_asc = _ca(c.get("ca"))
+    if ca is None:
+        return None
+    n, caras, bon, pg = _dg(c.get("dg"), c.get("pg"))
+    clase, nivel, cat, ts_txt = _ts(c.get("ts"), max(1, n))
+    nom, num = _nombre_y_numero(nombre or "Criatura")
+    ba = _int(c.get("ba"))
+    if ba is None:
+        m = re.search(r"BA\s*:?\s*([+\-−]?\d+)", c.get("atq", ""))
+        ba = int(m.group(1).replace("−", "-")) if m else max(0, n - 1) if n < 10 else n - 1
+    mov_t = c.get("mov", "")
+    car = {k.lower(): int(v) for k, v, *_ in CARACT.findall(previo + " " + texto)}
+    d = {
+        "nombre": nom, "numero": num or c.get("num", ""),
+        "ca": ca, "ca_asc": ca_asc, "dg": n, "caras": caras, "dg_bonus": bon, "pg": pg,
+        "mov": _int(mov_t, 9) or 9, "mov_texto": mov_t,
+        "ataques": [list(a) for a in _ataques(c.get("atq"), c.get("dano"), ba)],
+        "ba": ba, "ts_clase": clase, "ts_nivel": nivel, "ts_cat": cat, "ts_texto": ts_txt,
+        "moral": max(2, min(12, _int(c.get("ml"), 12 if re.search(r"n/?a|—|-|fanát", c.get("ml", "") or "", re.I) else 8) or 8)),
+        "tesoro": (c.get("vt") or "").strip(" .;"), "alineamiento": _al(c.get("al")),
+        "px": _int(c.get("px"), 0) or 0, "px_estimado": "px" not in c,
+        "inteligencia": c.get("int", ""), "tamano": c.get("tam", ""),
+        "conjuros": c.get("conj", ""), "especial": c.get("esp", ""), "equipo": c.get("equipo", ""),
+        "caracteristicas": car, "ficha": re.sub(r"\s+", " ", texto).strip(),
+    }
+    if d["px_estimado"]:
+        XP = {0: 5, 1: 10, 2: 20, 3: 35, 4: 75, 5: 175, 6: 275, 7: 450, 8: 650, 9: 900, 10: 1100, 11: 1350, 12: 1600, 13: 1750, 14: 1900, 15: 2050}
+        d["px"] = XP.get(min(n, 15), 2050 + (n - 15) * 150)
+    d["pnj"] = es_pnj(d)
+    return d
+
+
+def es_pnj(d):
+    """PNJ (personaje con nombre o con ficha de personaje) frente a criatura genérica."""
+    nom = d["nombre"]
+    if d["caracteristicas"] or d["equipo"]:
+        return True
+    if d["numero"] and d["numero"] != "1":
+        return False
+    primera = nom.split(",")[0].split(" de ")[0].split()[0] if nom.split() else ""
+    if re.search(r"(?:s|es)$", primera.lower()) and not d["numero"] == "1":
+        return False
+    palabras = nom.replace(",", " ").split()
+    if "," in nom or any(w[:1].isupper() for w in palabras[1:] if w.lower() not in ("de", "del", "la", "el")):
+        return True
+    return d["ts_clase"] not in ("Guerrero",) and bool(d["conjuros"] or d["ts_clase"] in ("Ladrón", "Mago", "Clérigo", "Paladín", "Druida", "Explorador", "Asesino", "Bardo", "Místico"))
+
+
+LUGAR = re.compile(r"^(?:\d{1,2}[a-z]?\s*[.\-–)]+\s*)|\b(?:habitaci[oó]n|sala|c[aá]mara|pasillo|dormitorio|cocina|entrada|patio|s[oó]tano|almac[eé]n|capilla|cripta|establo|torre|planta|nivel|zona|[aá]rea|claro|camino|calle|plaza|puerta|puente|t[uú]nel|cueva|bodega|despensa|biblioteca|taller|tienda|posada|taberna)\b", re.I)
+
+
+def _corregir_nombre(nombre, previo, conocidos, ocr):
+    """Nombre de lugar («10. Habitación…») → la criatura que se nombra en el texto anterior; errores de OCR → nombre del bestiario."""
+    import difflib
+    base = re.sub(r"\s*\((?:[^)]*\b(?:ver|v[eé]ase|p[aá]g|manual|bestiario|BS\d|reglamento)\b[^)]*)\)", "", nombre, flags=re.I).strip(" :.")
+    if conocidos and LUGAR.search(base) and not base.isupper():
+        mejor = None
+        ws = re.findall(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]+", previo[-400:])
+        for j in range(len(ws)):
+            for cand in (" ".join(ws[j:j + 3]), " ".join(ws[j:j + 2]), ws[j]):
+                k = norm(cand)
+                if len(k) < 4:
+                    continue
+                hit = next((conocidos[v] for v in (k, k[:-1] if k.endswith("s") else None, k[:-2] if k.endswith("es") else None) if v and v in conocidos), None)
+                if hit:
+                    mejor = hit; break
+        if mejor:
+            return mejor
+    if ocr and conocidos and norm(base) not in conocidos:
+        cerca = difflib.get_close_matches(norm(base), list(conocidos), n=1, cutoff=0.8)
+        if cerca:
+            return conocidos[cerca[0]]
+    return base
+
+
+def extraer(parrafos, secciones_de, conocidos=None):
+    """Busca fichas en la lista de párrafos. `secciones_de(i)` → título de la sección del párrafo i.
+    Devuelve [(datos, indices_de_parrafos_usados)]."""
+    out, usados = [], set()
+    for i, p in enumerate(parrafos):
+        if i in usados or p.tipo == "titulo":
+            continue
+        m = INICIO.search(p.texto)
+        if not m:
+            continue
+        ini = m.start() if not p.texto[m.start()].isspace() else m.start() + 1
+        while ini < len(p.texto) and p.texto[ini] in " ;,(":
+            ini += 1
+        texto = p.texto[ini:]
+        antes = p.texto[:ini].strip()
+        idx = [i]
+        # continuación de la ficha en los párrafos siguientes (dos columnas, «Especial:», «Conjuros:», «Equipo:»)
+        j = i + 1
+        while j < len(parrafos) and parrafos[j].tipo != "titulo" and len(idx) < 8:
+            t = parrafos[j].texto
+            k = trocear(t)
+            empieza_clave = bool(re.match(r"^\s*(?:" + "|".join(r for _, r in CLAVES) + r")\s*[:.]?", t))
+            if (empieza_clave or texto.rstrip().endswith(":")) and not INICIO.match(t) and k:
+                texto += " " + t; idx.append(j); j += 1; continue
+            break
+        if not es_inicio(texto):
+            continue
+        # nombre: línea corta inmediatamente anterior o el título de la sección
+        nombre, previo = "", antes
+        a2 = re.sub(r"^\d{1,2}\s*[.)\-–]+\s*", "", antes).strip().rstrip(".:").strip()
+        if a2 and len(a2) < (95 if a2 != antes else 60) and "." not in re.sub(r"\(.*?\)", "", a2):
+            nombre = a2
+        k = i - 1
+        bloque_prev = []
+        # «RATA COMÚN Atacarán en dos grupos…»: nombre en mayúsculas al principio del párrafo anterior
+        if not nombre and i > 0 and parrafos[i - 1].tipo != "titulo":
+            mm = re.match(r"^((?:[A-ZÁÉÍÓÚÑÜ]{2,}\s+){0,4}[A-ZÁÉÍÓÚÑÜ]{3,})\s+[A-ZÁÉÍÓÚ][a-záéíóúñ]", parrafos[i - 1].texto)
+            if mm:
+                nombre = mm.group(1)
+                bloque_prev = [parrafos[i - 1].texto[mm.end(1):].strip()]
+        while k >= 0 and not nombre:
+            q = parrafos[k]
+            if q.tipo == "titulo":
+                if re.fullmatch(r"(?:habilidades?(?: especiales| adicionales)?|especial|conjuros?.*|equipo|t[aá]cticas|estad[ií]sticas|notas?|descripci[oó]n|inmunidades|ataques?)", norm(q.texto)):
+                    k -= 1; continue
+                nombre = q.texto; break
+            if len(q.texto) < 60 and not re.search(r"[.,;]$", q.texto) and not CARACT.search(q.texto) and k == i - 1 - len(bloque_prev):
+                nombre = q.texto
+                # «(5)» suelto: es el número de criaturas; el nombre está en la línea anterior
+                if re.fullmatch(r"\(\s*[\dd\s\-–+]+\)", nombre.strip()) and k > 0 and len(parrafos[k - 1].texto) < 70:
+                    nombre = parrafos[k - 1].texto + " " + nombre.strip()
+                break
+            bloque_prev.insert(0, q.texto)
+            if len(bloque_prev) > 12:
+                break
+            k -= 1
+        if not nombre:
+            nombre = secciones_de(i) or "Criatura"
+        previo = " ".join(bloque_prev) + " " + antes
+        es_ocr = any(l.ocr for l in p.lineas)
+        nombre = _corregir_nombre(nombre, " ".join(q.texto for q in parrafos[max(0, i - 3):i]), conocidos or {}, es_ocr)
+        d = analizar(texto, nombre, previo)
+        if not d:
+            continue
+        d["pag"] = p.pag
+        # descripción: párrafos entre el título y la ficha (si pertenecen a esta criatura)
+        desc = [q for q in bloque_prev if not CARACT.search(q)]
+        d["descripcion"] = desc[-6:] if (k >= 0 and parrafos[k].tipo == "titulo") else []
+        usados.update(idx)
+        out.append((d, idx))
+    return out

@@ -1,0 +1,415 @@
+"""PDF → proyecto (JSON editable + imágenes). El proyecto se revisa (opcional) y luego se construye el módulo."""
+import collections, json, os, re
+from . import pdfdoc, estructura, tablas, fichas, objetos, imagenes, enriquecer
+from .fichas import norm, CARACT
+from .foundry import slug
+
+LICENCIA = re.compile(r"open game license|designation (?:of|and) product identity|this license is approved|product identity|open game content", re.I)
+CAPITULO = re.compile(r"^(?:\d{1,2}\s*[.\-–)]|[IVX]{1,4}\s*[.\-–)]|cap[ií]tulo|parte|ap[eé]ndice|acto|ep[ií]logo|pr[oó]logo|anexo)", re.I)
+
+
+def titulo_del_pdf(doc, ruta):
+    cand = [l for l in doc.lineas if l.pag <= 3 and re.search(r"[A-Za-zÁÉÍÓÚáéíóú]{3}", l.texto) and not re.search(r"m[oó]dulo para|para su uso|compatible|nivel", l.texto, re.I)]
+    if cand:
+        mayor = max(l.tam for l in cand)
+        if mayor >= doc.cuerpo * 1.6:
+            partes = [l for l in cand if abs(l.tam - mayor) < 0.6]
+            pag = partes[0].pag
+            t = " ".join(l.texto for l in partes if l.pag == pag)
+            t = re.sub(r"\s+", " ", t).strip()
+            if 3 < len(t) < 90:
+                return t[:1].upper() + t[1:]
+    base = os.path.splitext(os.path.basename(ruta))[0]
+    base = re.sub(r"^[0-9a-f]{8}-", "", base)
+    base = re.sub(r"^[a-z]{1,3}\d{1,3}[-_ ]", "", base, flags=re.I)
+    base = re.sub(r"[_\-]+(\d)?$", "", base)
+    return base.replace("-", " ").replace("_", " ").strip().capitalize() or "Aventura"
+
+
+def codigo_del_pdf(ruta):
+    m = re.search(r"(?:^|[-_ ])([A-Z]{1,3}\d{1,3})(?:[-_ ]|$)", os.path.basename(ruta), re.I)
+    return m.group(1).upper() if m else ""
+
+
+class ErrorPDF(Exception):
+    pass
+
+
+def huella(ruta):
+    import hashlib
+    with open(ruta, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def proteger_ediciones(salida, forzar=False):
+    """Si proyecto.json se ha editado a mano desde la última extracción, no se sobrescribe sin --forzar (y siempre se guarda copia)."""
+    ruta = os.path.join(salida, "proyecto.json")
+    marca = os.path.join(salida, ".huella")
+    if not os.path.exists(ruta):
+        return
+    editado = not os.path.exists(marca) or open(marca).read().strip() != huella(ruta)
+    if editado and not forzar:
+        raise ErrorPDF(f"{ruta} tiene cambios hechos a mano. Usa --forzar para volver a extraer (se guardará una copia en proyecto.json.bak), "
+                       "o ejecuta «construir» para usar tus cambios.")
+    import shutil
+    shutil.copy2(ruta, ruta + ".bak")
+
+
+def abrir_pdf(ruta):
+    import pymupdf
+    if not os.path.exists(ruta):
+        raise ErrorPDF(f"No existe el archivo: {ruta}")
+    try:
+        pdf = pymupdf.open(ruta)
+    except Exception as e:  # noqa: BLE001
+        raise ErrorPDF(f"No se puede abrir como PDF ({e}). ¿Está dañado o incompleto?")
+    if pdf.needs_pass and not pdf.authenticate(""):
+        raise ErrorPDF("El PDF está protegido con contraseña.")
+    if len(pdf) == 0:
+        raise ErrorPDF("El PDF no tiene páginas.")
+    pdf.close()
+
+
+def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, ref=None, progreso=None, forzar=False):
+    from .registro import Registro
+    os.makedirs(salida, exist_ok=True)
+    reg = progreso if isinstance(progreso, Registro) else Registro(os.path.join(salida, "registro.txt"))
+    progreso = reg
+    abrir_pdf(ruta_pdf)
+    proteger_ediciones(salida, forzar)
+    progreso(f"Leyendo {os.path.basename(ruta_pdf)}…")
+    doc = pdfdoc.cargar(ruta_pdf, ocr=ocr, progreso=progreso, cache=os.path.join(salida, ".cache_ocr"))
+    if doc.paginas_ocr:
+        progreso(f"  páginas leídas por OCR: {', '.join(map(str, doc.paginas_ocr))}")
+    if sum(len(l.texto) for l in doc.lineas) < 200:
+        reg.aviso("lectura", "casi no hay texto legible (¿PDF escaneado sin Tesseract instalado o con --ocr nunca?)")
+    titulo = titulo_del_pdf(doc, ruta_pdf)
+    codigo = codigo_del_pdf(ruta_pdf)
+    progreso(f"  título: {titulo}")
+
+    # 1) tablas maquetadas (antes de formar párrafos: se quedan sus líneas)
+    tabs = []
+    with reg.etapa("tablas maquetadas"):
+        tabs = tablas.detectar_maquetadas(doc)
+        for k, t in enumerate(tabs):
+            a = t["ancla"]; a.texto = f"⟦TABLA:{k}⟧"; a.spans = [(a.texto, False, False)]
+    # 2) párrafos y títulos (imprescindible)
+    pars = estructura.Analizador(doc).parrafos()
+    seccion_de, cur = [], ""
+    for p in pars:
+        if p.tipo == "titulo":
+            cur = p.texto
+        seccion_de.append(cur)
+    # 3) tablas en forma de lista numerada
+    tablas_out, tablas_html, lista_idx = [], {}, {}
+    with reg.etapa("tablas aleatorias"):
+        listas = tablas.detectar_listas(pars)
+        for k, t in enumerate(tabs):
+            nombre_base = _nombre_tabla(pars, f"⟦TABLA:{k}⟧", seccion_de)
+            for c, col in enumerate(t["columnas"]):
+                nombre = nombre_base if len(t["columnas"]) == 1 else f"{nombre_base}: {col}"
+                tablas_out.append({"incluir": True, "nombre": nombre, "dado": t["dado"], "pag": t["pag"], "grupo": k, "columna": col,
+                                   "filas": [{"rango": f["rango"], "texto": f["celdas"][c] if c < len(f["celdas"]) else ""} for f in t["filas"]]})
+            tablas_html[k] = t
+        for t in listas:
+            k = len(tabs) + len(lista_idx)
+            nombre = _limpia_titulo(seccion_de[t["inicio"]]) or "Tabla"
+            intro = t["intro"].texto
+            mt = re.search(r"([A-ZÁÉÍÓÚ][^.:()]{3,60}?)\s*(?:\(|:|\s+\(?\d*d\d+)", intro)
+            if mt and len(mt.group(1)) < 60 and re.search(r"tabla|encuentro|rumor|resultado|evento|tesoro", mt.group(1), re.I):
+                nombre = mt.group(1).strip()
+            tablas_out.append({"incluir": True, "nombre": nombre, "dado": t["dado"], "pag": t["pag"], "grupo": k, "columna": "Resultado",
+                               "filas": [{"rango": f["rango"], "texto": f["celdas"][0]} for f in t["filas"]]})
+            tablas_html[k] = {"dado": t["dado"], "columnas": ["Resultado"], "filas": [{"rango": f["rango"], "celdas": f["celdas"]} for f in t["filas"]]}
+            lista_idx[t["inicio"]] = (k, t["fin"])
+        # nombres repetidos → numerados
+        vistos_t = collections.Counter(t["nombre"] for t in tablas_out)
+        n_t = collections.Counter()
+        for t in tablas_out:
+            if vistos_t[t["nombre"]] > 1:
+                n_t[t["nombre"]] += 1
+                t["nombre"] = f"{t['nombre']} ({n_t[t['nombre']]})"
+    progreso(f"  tablas aleatorias: {len(tablas_out)}")
+
+    # 4) fichas de criaturas y PNJ
+    ref = ref or {}
+    cat = objetos.Catalogo(ref, juego) if ref else None
+    actores, par_ficha = [], {}
+    with reg.etapa("fichas"):
+        conocidos = {}
+        for e in ref.get("indice", []):
+            if e["type"] == "npc" and e["juego"] == "aventuras":
+                n = re.sub(r"\s*\(.*?\)", "", e["name"]).split(",")[0].strip()
+                if 3 < len(n) < 30:
+                    conocidos.setdefault(norm(n), n)
+        vistos = {}
+        for d, idx in fichas.extraer(pars, lambda i: _limpia_titulo(seccion_de[i]), conocidos):
+            try:
+                notas = _notas_actor(d, pars, titulo, ref, juego)
+                equipo = []
+                if d.get("equipo") and cat:
+                    for doc_o, uuid, magico in objetos.equipo_pnj(d["equipo"], cat, titulo, d["pag"]):
+                        equipo.append({"doc": doc_o, "uuid_ref": uuid, "magico": magico})
+            except Exception as e:  # noqa: BLE001
+                reg.aviso("fichas", f"«{d.get('nombre')}» (pág. {d.get('pag')}): {e}"); notas, equipo = "", []
+            for aviso in _revisar_ficha(d):
+                reg.aviso("fichas", aviso)
+            a = {"incluir": True, "carpeta": "PNJ" if d["pnj"] else "Criaturas", "datos": d, "notas_html": notas, "equipo": equipo}
+            k = norm(d["nombre"])
+            if k in vistos:   # misma criatura repetida: se queda la ficha más completa
+                prev = vistos[k]
+                if _misma_ficha(d, actores[prev]["datos"]):
+                    if len(d["ficha"]) > len(actores[prev]["datos"]["ficha"]):
+                        actores[prev] = a
+                    for i in idx:
+                        par_ficha[i] = prev
+                    continue
+                d["nombre"] = f"{d['nombre']} (pág. {d['pag']})"   # mismo nombre, datos distintos: se conservan las dos
+            vistos[norm(d["nombre"])] = len(actores)
+            for i in idx:
+                par_ficha[i] = len(actores)
+            actores.append(a)
+    progreso(f"  fichas: {len(actores)} ({sum(1 for a in actores if a['carpeta'] == 'PNJ')} PNJ)")
+
+    # 5) objetos
+    objs = []
+    with reg.etapa("objetos"):
+        if cat:
+            for e in objetos.detectar(pars, cat, titulo):
+                objs.append({"incluir": True, **e})
+            nombres = {norm(o["doc"]["name"]) for o in objs}
+            for a in actores:
+                for e in a["equipo"]:
+                    if e["magico"] and norm(e["doc"]["name"]) not in nombres:
+                        nombres.add(norm(e["doc"]["name"]))
+                        objs.append({"incluir": True, "clave": norm(e["doc"]["name"]), "doc": e["doc"], "uuid_ref": e["uuid_ref"], "pag": a["datos"]["pag"],
+                                     "frase": f"Equipo de {a['datos']['nombre']}.", "puntos": 3})
+        else:
+            reg.aviso("objetos", "no hay datos de referencia del sistema (data/referencia.json): no se buscan objetos")
+    progreso(f"  objetos: {len(objs)}")
+
+    # 6) imágenes y mapas
+    imgs = []
+    claves_zona = set()
+    for p in pars:
+        m = re.match(r"^(\d{1,2}[a-z]?)\s*[.\-–)]+\s*[-–.]?\s*[A-ZÁÉÍÓÚ]", p.texto) or re.search(r"\((\d{1,2}[a-z]?)\)\s*$", p.texto[:80] if p.tipo == "titulo" else "")
+        if m and (p.tipo == "titulo" or len(p.texto) > 20):
+            claves_zona.add(m.group(1))
+    if imagenes_on:
+        with reg.etapa("imágenes"):
+            titulos_pag = {}
+            for p, s in zip(pars, seccion_de):
+                titulos_pag.setdefault(p.pag, _limpia_titulo(s))
+            claves = set()
+            for p in pars:
+                m = re.match(r"^(\d{1,2}[a-z]?)\s*[.\-–)]+\s*[-–.]?\s*[A-ZÁÉÍÓÚ]", p.texto) or re.search(r"\((\d{1,2}[a-z]?)\)\s*$", p.texto[:80] if p.tipo == "titulo" else "")
+                if m and (p.tipo == "titulo" or len(p.texto) > 20):
+                    claves.add(m.group(1))
+            imgs = imagenes.extraer(doc, os.path.join(salida, "assets"), slug(titulo, 30), titulos_pag, progreso=progreso, claves=claves if len(claves) >= 4 else None,
+                                    cache=os.path.join(salida, ".cache_ocr"))
+            for im in imgs:
+                im["incluir"] = True
+        progreso(f"  imágenes: {len(imgs)} ({sum(1 for i in imgs if i['tipo'] == 'mapa')} mapas)")
+    # 6b) comparación con el sistema, conjuros, retratos y tesoros
+    with reg.etapa("comparación con el sistema"):
+        if ref:
+            enriquecer.comparar_con_sistema(actores, objs, ref, juego)
+            nuevos = [a["datos"]["nombre"] for a in actores if not a.get("en_sistema")]
+            progreso(f"  criaturas y PNJ que no están en el sistema: {len(nuevos)} de {len(actores)}")
+    with reg.etapa("conjuros"):
+        n = 0
+        for a in actores:
+            a["conjuros"] = enriquecer.conjuros_de(a["datos"].get("conjuros"), cat)
+            n += len(a["conjuros"])
+            for c in a["conjuros"]:
+                if not c["uuid_ref"]:
+                    reg.aviso("conjuros", f"«{c['nombre']}» ({a['datos']['nombre']}) no está en el compendio del sistema: se crea con su nombre")
+        if n:
+            progreso(f"  conjuros de PNJ: {n}")
+    if imgs:
+        with reg.etapa("retratos"):
+            enriquecer.retratos(actores, imgs, os.path.join(salida, "assets"), progreso)
+            n = sum(1 for a in actores if a.get("retrato"))
+            if n:
+                progreso(f"  retratos y tokens: {n}")
+    tesoros_out = []
+    with reg.etapa("tesoros"):
+        tesoros_out = enriquecer.tesoros(pars, seccion_de, actores, excluir=set(par_ficha))
+        progreso(f"  tesoros: {len(tesoros_out)} (≈ {round(sum(t['valor_mo'] for t in tesoros_out)):,} mo)".replace(",", "."))
+
+    # el texto que el OCR leyó dentro de un plano (rótulos sueltos) no va al diario
+    pags_plano = {im["pag"] for im in imgs if im.get("pagina_completa") and im["tipo"] == "mapa"}
+    if pags_plano:
+        antes = len(pars)
+        quitar = {i for i, p in enumerate(pars) if p.pag in pags_plano and p.tipo != "titulo" and all(l.ocr for l in p.lineas) and i not in par_ficha}
+        if quitar:
+            progreso(f"  rótulos de planos leídos por OCR que no pasan al diario: {len(quitar)}")
+            pars = [p for i, p in enumerate(pars) if i not in quitar]
+            seccion_de = [s for i, s in enumerate(seccion_de) if i not in quitar]
+            remap = {}
+            j = 0
+            for i in range(antes):
+                if i not in quitar:
+                    remap[i] = j; j += 1
+            par_ficha = {remap[i]: v for i, v in par_ficha.items() if i in remap}
+            lista_idx = {remap[i]: (k, remap.get(fin, fin - sum(1 for q in quitar if q < fin))) for i, (k, fin) in lista_idx.items() if i in remap}
+
+    # 7) diario: páginas con bloques (texto, fichas, tablas, imágenes)
+    paginas = _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo)
+    proyecto = {"version_formato": 1, "version": "1.0.0", "titulo": titulo, "codigo": codigo, "id_modulo": "marca-" + slug((codigo + " " if codigo else "") + titulo, 40),
+                "juego": juego, "fuente": os.path.abspath(ruta_pdf), "paginas_pdf": doc.paginas, "paginas_ocr": doc.paginas_ocr,
+                "diario": paginas, "tablas_html": {str(k): {"dado": v["dado"], "columnas": v["columnas"], "filas": [{"rango": f["rango"], "celdas": f["celdas"]} for f in v["filas"]]} for k, v in tablas_html.items()},
+                "actores": actores, "objetos": objs, "tablas": tablas_out, "imagenes": imgs, "tesoros": tesoros_out,
+                "claves_zona": sorted(claves_zona, key=lambda x: (len(x), x)), "avisos": reg.avisos}
+    previo = os.path.join(salida, "proyecto.json.bak")
+    if os.path.exists(previo):   # se mantiene la versión del módulo para que Foundry vea la actualización
+        try:
+            proyecto["version"] = json.load(open(previo, encoding="utf-8")).get("version", "1.0.0")
+        except Exception:  # noqa: BLE001
+            pass
+    ruta = os.path.join(salida, "proyecto.json")
+    with open(ruta, "w", encoding="utf-8") as f:
+        json.dump(proyecto, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(salida, ".huella"), "w") as f:
+        f.write(huella(ruta))
+    reg.guardar()
+    return proyecto
+
+
+def _misma_ficha(a, b):
+    return (a["ca"], a["dg"], a["pg"]) == (b["ca"], b["dg"], b["pg"]) or a["ficha"][:60] == b["ficha"][:60] or a["ficha"] in b["ficha"] or b["ficha"] in a["ficha"]
+
+
+def _revisar_ficha(d):
+    """Valores fuera de lo razonable: se avisan para revisarlos a mano."""
+    out, n = [], d["nombre"]
+    if not -10 <= d["ca"] <= 12:
+        out.append(f"«{n}» (pág. {d['pag']}): CA {d['ca']} fuera de lo normal")
+    if d["dg"] > 30 or d["pg"] > 400:
+        out.append(f"«{n}» (pág. {d['pag']}): DG {d['dg']} / PG {d['pg']} muy altos")
+    if not d["ataques"]:
+        out.append(f"«{n}» (pág. {d['pag']}): no se ha reconocido ningún ataque")
+    if re.search(r"[<>{}|\\]|\d{3,}", n) or len(n) < 3:
+        out.append(f"«{n}» (pág. {d['pag']}): el nombre parece mal leído")
+    return out
+
+
+def _limpia_titulo(t):
+    t = re.sub(r"\s+", " ", t or "").strip(" :.")
+    letras = [c for c in t if c.isalpha()]
+    if letras and sum(c.isupper() for c in letras) / len(letras) > 0.6 and len(letras) > 3:
+        t = t.lower(); t = t[:1].upper() + t[1:]
+    return t
+
+
+def _nombre_tabla(pars, marca, seccion_de):
+    for i, p in enumerate(pars):
+        if p.texto == marca:
+            # título corto justo antes («Tabla de serpientes», «Ofertas de Viuda…»)
+            if i and pars[i - 1].tipo == "titulo":
+                return _limpia_titulo(pars[i - 1].texto)
+            if i and len(pars[i - 1].texto) < 70 and not pars[i - 1].texto.endswith((".", ":")):
+                return _limpia_titulo(pars[i - 1].texto)
+            return _limpia_titulo(seccion_de[i]) or "Tabla"
+    return "Tabla"
+
+
+def _notas_actor(d, pars, fuente, ref, juego):
+    from .foundry import esc
+    out = []
+    if d.get("descripcion"):
+        out += [f"<p>{esc(t)}</p>" for t in d["descripcion"]]
+    if d.get("caracteristicas"):
+        c = d["caracteristicas"]
+        out.append("<table><tr>" + "".join(f"<th>{k.upper()}</th>" for k in c) + "</tr><tr>" + "".join(f"<td>{v}</td>" for v in c.values()) + "</tr></table>")
+    if d.get("conjuros"):
+        hechizos = {norm(e["name"]): e for e in (ref or {}).get("indice", []) if e["type"] == "spell" and e["juego"] == juego}
+        txt = esc(d["conjuros"])
+        def enlazar(m):
+            n = m.group(0).strip()
+            e = hechizos.get(norm(n))
+            return f"@UUID[{e['uuid']}]{{{n}}}" if e else m.group(0)
+        txt = re.sub(r"(?<=[:;,(]\s)[^,;:()]+?(?=\s*(?:\(\d+\))?\s*[,;.)]|$)", enlazar, txt)
+        out.append(f"<p><strong>Conjuros:</strong> {txt}</p>")
+    if d.get("equipo"):
+        out.append(f"<p><strong>Equipo:</strong> {esc(d['equipo'])}</p>")
+    out.append(f"<p><strong>Ficha del módulo:</strong> {esc(d['ficha'])}</p>")
+    nota = f"<p><em>Fuente: {esc(fuente)}, pág. {d.get('pag')}."
+    if d.get("px_estimado"):
+        nota += " El módulo no indica los PX: se han estimado según los dados de golpe."
+    nota += f" Salvaciones como {esc(d['ts_clase'])} de nivel {d['ts_nivel']}.</em></p>"
+    out.append(nota)
+    return "".join(out)
+
+
+def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo):
+    """Agrupa los párrafos en páginas de diario. Si hay muchos títulos del nivel superior y algunos son capítulos numerados,
+    solo los capítulos abren página; el resto pasa a subtítulo."""
+    tits = [p for p in pars if p.tipo == "titulo" and p.nivel > 0 and not LICENCIA.search(p.texto)]
+    niveles = collections.Counter(p.nivel for p in tits)
+    top = min(niveles) if niveles else 1
+    de_top = [p for p in tits if p.nivel == top]
+    capitulos = len(de_top) > 18 and sum(1 for p in de_top if CAPITULO.match(p.texto)) >= 3
+    def abre_pagina(p):
+        if LICENCIA.search(p.texto):
+            return True
+        if p.nivel != top:
+            return False
+        return bool(CAPITULO.match(p.texto)) if capitulos else True
+    paginas = [{"nombre": "Créditos y presentación", "bloques": [], "pag": 1}]
+    imgs_pend = sorted([(im["pag"], k) for k, im in enumerate(imgs)], reverse=True)
+    licencia = False
+    saltar_hasta = -1
+    for i, p in enumerate(pars):
+        while imgs_pend and imgs_pend[-1][0] <= p.pag:
+            paginas[-1]["bloques"].append({"t": "img", "imagen": imgs_pend.pop()[1]})
+        if i < saltar_hasta:
+            continue
+        if p.tipo == "titulo":
+            if norm(p.texto) == norm(titulo) or (p.nivel == 0 and not licencia):
+                paginas[-1]["bloques"].append({"t": "p", "html": f"<strong>{p.html()}</strong>"}) if norm(p.texto) != norm(titulo) else None
+                continue
+            if LICENCIA.search(p.texto) and not licencia:
+                licencia = True
+                paginas.append({"nombre": "Licencia (OGL)", "bloques": [], "pag": p.pag})
+                continue
+            if licencia:
+                paginas[-1]["bloques"].append({"t": "h", "nivel": 3, "texto": _limpia_titulo(p.texto)})
+                continue
+            if abre_pagina(p):
+                paginas.append({"nombre": _limpia_titulo(p.texto), "bloques": [], "pag": p.pag})
+            else:
+                rel = max(2, min(4, p.nivel - top + (1 if capitulos and p.nivel == top else 1) + (0 if capitulos else 0)))
+                if capitulos and p.nivel == top:
+                    rel = 2
+                paginas[-1]["bloques"].append({"t": "h", "nivel": rel, "texto": _limpia_titulo(p.texto)})
+            continue
+        if not licencia and LICENCIA.search(p.texto[:200]) and len(p.texto) > 150:
+            licencia = True
+            paginas.append({"nombre": "Licencia (OGL)", "bloques": [], "pag": p.pag})
+        if i in lista_idx:
+            k, fin = lista_idx[i]
+            paginas[-1]["bloques"].append({"t": "p", "html": p.html()})
+            paginas[-1]["bloques"].append({"t": "tabla", "grupo": k})
+            saltar_hasta = fin
+            continue
+        if p.tipo == "tabla":
+            k = int(re.search(r"\d+", p.texto).group())
+            paginas[-1]["bloques"].append({"t": "tabla", "grupo": k})
+            continue
+        if i in par_ficha:
+            b = paginas[-1]["bloques"]
+            if b and b[-1]["t"] == "ficha" and b[-1]["actor"] == par_ficha[i]:
+                b[-1]["texto"] += " " + p.texto
+            else:
+                b.append({"t": "ficha", "actor": par_ficha[i], "texto": p.texto})
+            continue
+        t = {"leer": "leer", "lista": "li"}.get(p.tipo, "p")
+        paginas[-1]["bloques"].append({"t": t, "html": p.html()})
+    while imgs_pend:
+        paginas[-1]["bloques"].append({"t": "img", "imagen": imgs_pend.pop()[1]})
+    # la licencia, al final y sin imágenes
+    for pg in paginas:
+        if pg["nombre"].startswith("Licencia"):
+            pg["bloques"] = [b for b in pg["bloques"] if b["t"] != "img"]
+    return [pg for pg in paginas if pg["bloques"]]

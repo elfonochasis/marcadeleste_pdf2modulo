@@ -1,0 +1,295 @@
+"""Generación de los documentos de Foundry (v13/v14, sistema «marca-del-este») y del módulo con sus compendios."""
+import copy, hashlib, html, json, os, re, shutil, subprocess, zipfile
+from .externos import binario
+from .fichas import gsave, SK, norm
+
+SYS = "marca-del-este"
+GI = "systems/marca-del-este/icons/gi"
+STATS = {"systemId": SYS, "systemVersion": "0.15.0", "coreVersion": "13"}
+IMG = {"criatura": f"{GI}/monster/fanged-skull.svg", "pnj": f"{GI}/species/swordman.svg", "weapon": f"{GI}/weapon/broadsword.svg",
+       "armor": f"{GI}/armor/chest-armor.svg", "equipment": f"{GI}/equipment/backpack.svg", "consumable": f"{GI}/consumable/round-bottom-flask.svg",
+       "tabla": "icons/svg/d20-grey.svg", "diario": "icons/svg/book.svg"}
+ALFABETO = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+
+def mkid(*partes):
+    h = hashlib.sha256("::".join(str(p) for p in partes).encode()).digest()
+    return "".join(ALFABETO[b % 62] for b in h[:16])
+
+
+def slug(t, n=48):
+    t = norm(t)
+    t = re.sub(r"[^a-z0-9]+", "-", t).strip("-")
+    return t[:n].strip("-") or "aventura"
+
+
+def esc(t):
+    return html.escape(str(t or ""))
+
+
+def p(t):
+    return "".join(f"<p>{esc(x)}</p>" for x in str(t).split("\n") if x.strip())
+
+
+class Modulo:
+    def __init__(self, proyecto, ref=None):
+        self.pr = proyecto
+        self.ref = ref or {}
+        self.avisos_formato = set()
+        self.id = proyecto["id_modulo"]
+        self.juego = proyecto.get("juego", "aventuras")
+        t = slug(proyecto["titulo"], 24)
+        self.packs = {"diarios": ("JournalEntry", "Diarios"), "actores": ("Actor", "PNJ y criaturas"), "objetos": ("Item", "Objetos"),
+                      "tablas": ("RollTable", "Tablas aleatorias"), "escenas": ("Scene", "Escenas y mapas"), "aventura": ("Adventure", "Aventura (importar todo)")}
+        self.docs = {k: [] for k in self.packs}
+        self.carpetas = {k: {} for k in self.packs}
+
+    # ---------- utilidades ----------
+    def uuid(self, pack, tipo, _id):
+        return f"Compendium.{self.id}.{pack}.{tipo}.{_id}"
+
+    def carpeta(self, pack, nombre, color=None):
+        if not nombre:
+            return None
+        c = self.carpetas[pack]
+        if nombre not in c:
+            tipo = self.packs[pack][0]
+            fid = mkid(self.id, pack, "carpeta", nombre)
+            c[nombre] = {"_id": fid, "name": nombre, "type": tipo, "folder": None, "sorting": "a", "sort": len(c) * 1000, "color": color, "description": "",
+                         "flags": {}, "_stats": STATS, "_key": f"!folders!{fid}"}
+        return c[nombre]["_id"]
+
+    # ---------- actores ----------
+    def _ref_doc(self, uuid):
+        if not hasattr(self, "_por_uuid"):
+            self._por_uuid = {o["uuid"]: o["doc"] for o in (self.ref or {}).get("objetos", [])}
+        return self._por_uuid.get(uuid)
+
+    def _plantilla(self, clave, datos):
+        from .sistema import con_plantilla
+        out, descartados = con_plantilla(self.ref, clave, datos)
+        for c in descartados:
+            self.avisos_formato.add(f"{clave}: el sistema ya no tiene el campo «{c}»")
+        return out
+
+    def actor(self, a, ref_clases, ruta_assets=""):
+        d = a["datos"]
+        _id = a.get("_id") or mkid(self.id, "actor", d["nombre"], d.get("pag"))
+        a["_id"] = _id
+        pnj = a.get("carpeta", "PNJ" if d.get("pnj") else "Criaturas") == "PNJ"
+        cron = self.juego == "cronicas"
+        nivel = max(1, d.get("ts_nivel") or 1)
+        tabla = (ref_clases.get("aventuras", {}).get(d.get("ts_clase") or "Guerrero") or {})
+        sv = tabla.get(str(min(nivel, max(int(k) for k in tabla)))) if tabla else None
+        saves = dict(zip(SK, sv if sv and len(sv) == 5 else gsave(nivel)))
+        if isinstance(d.get("salvaciones"), dict):        # editadas a mano en el editor
+            saves.update({k: int(v) for k, v in d["salvaciones"].items() if k in SK and str(v).lstrip("-").isdigit() and int(v) > 0})
+        items = []
+        for i, (nombre, danio, desc) in enumerate(d.get("ataques") or []):
+            iid = mkid(_id, "atq", i, nombre)
+            items.append({"_id": iid, "name": nombre[:60], "type": "weapon", "img": IMG["weapon"],
+                          "system": self._plantilla("Item.weapon", {"ruleset": self.juego, "description": p(desc) if desc else "", "quantity": 1, "weight": 0, "ve": 0, "cost": 0, "damage": danio, "bonus": 0,
+                                     "ranged": bool(re.search(r"arco|ballesta|honda|jabalina|dardo|cerbatana|escupitajo|proyectil|rayo", nombre, re.I)), "thrown": False, "range": "",
+                                     "equipped": True, "crit": "", "size": "", "damageType": "", "properties": "", "magic": ""}),
+                          "effects": [], "folder": None, "sort": (i + 1) * 100000, "ownership": {"default": 0}, "flags": {}, "_stats": STATS,
+                          "_key": f"!actors.items!{_id}.{iid}"})
+        for j, o in enumerate(a.get("equipo") or []):
+            doc = copy.deepcopy(o["doc"]); iid = mkid(_id, "eq", j, doc["name"])
+            doc.update({"_id": iid, "img": doc.get("img") or IMG.get(doc["type"], IMG["equipment"]), "effects": doc.get("effects", []), "folder": None, "sort": (50 + j) * 100000,
+                        "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"]}}, "_stats": STATS, "_key": f"!actors.items!{_id}.{iid}"})
+            doc["system"]["ruleset"] = self.juego
+            items.append(doc)
+        # conjuros: copias de los del compendio del sistema (o creados con su nombre y nivel)
+        for j, c in enumerate(a.get("conjuros") or []):
+            ref_doc = self._ref_doc(c.get("uuid_ref")) if c.get("uuid_ref") else None
+            iid = mkid(_id, "conj", j, c["nombre"])
+            if ref_doc:
+                doc = copy.deepcopy(ref_doc); doc.pop("_id", None)
+            else:
+                doc = {"name": c["nombre"][:1].upper() + c["nombre"][1:], "type": "spell", "img": "icons/svg/book.svg",
+                       "system": self._plantilla("Item.spell", {"ruleset": self.juego, "description": "<p>Conjuro citado en el módulo; no está en el compendio del sistema.</p>", "level": c.get("nivel") or 1})}
+            doc.update({"_id": iid, "effects": doc.get("effects", []), "folder": None, "sort": (100 + j) * 100000, "ownership": {"default": 0},
+                        "flags": {SYS: {"fuente": self.pr["titulo"], **({"origen": c["uuid_ref"]} if c.get("uuid_ref") else {})}}, "_stats": STATS, "_key": f"!actors.items!{_id}.{iid}"})
+            doc["system"]["ruleset"] = self.juego
+            items.append(doc)
+        notas = a.get("notas_html", "")
+        if a.get("en_sistema"):
+            notas += f"<p><em>Esta criatura también está en el compendio del sistema: @UUID[{a['en_sistema']['uuid']}]{{{esc(a['en_sistema']['name'])}}}.</em></p>"
+        sistema = {
+            "ruleset": self.juego,
+            "hd": {"count": d["dg"], "faces": d.get("caras") or 8, "bonus": d.get("dg_bonus") or 0},
+            "hp": {"value": d["pg"], "max": d["pg"]},
+            "ac": {"value": d["ca_asc"] if cron else d["ca"], "alt": "" if cron else str(d["ca_asc"])},
+            "ba": d["dg"] if cron else (d.get("ba") or 0), "attackBonus": 0,
+            "movement": d.get("mov") or 9, "movementText": d.get("mov_texto") or f"{d.get('mov') or 9} m",
+            "saves": saves, "saveText": ("Físicas" if d.get("ts_cat") == "F" else "Mentales") if cron else (d.get("ts_texto") or f"G{nivel}"),
+            "saveCat": d.get("ts_cat") or "F", "morale": d.get("moral") or 8, "treasure": d.get("tesoro") or "", "alignment": d.get("alineamiento") or "",
+            "xp": d.get("px") or 0, "count": d.get("numero") or "", "size": d.get("tamano") or "", "intelligence": d.get("inteligencia") or "", "kind": "humanoide" if pnj else "",
+            "hireling": False, "role": "", "loyalty": 7, "wage": "", "employer": "",
+            "special": p(d["especial"]) if d.get("especial") else "", "notes": notas}
+        sistema = self._plantilla("Actor.npc", sistema)
+        img = a.get("img") or (f"{ruta_assets}/{a['retrato']}" if a.get("retrato") else (IMG["pnj"] if pnj else IMG["criatura"]))
+        token_img = f"{ruta_assets}/{a['token']}" if a.get("token") else img
+        doc = {"_id": _id, "name": d["nombre"], "type": "npc", "img": img, "system": sistema, "items": items, "effects": [],
+               "folder": self.carpeta("actores", "PNJ" if pnj else "Criaturas"), "sort": 0,
+               "prototypeToken": {"name": d["nombre"], "actorLink": pnj, "disposition": 0 if pnj else -1, "displayName": 20, "displayBars": 20,
+                                  "bar1": {"attribute": "hp"}, "texture": {"src": token_img}, "ring": {"enabled": bool(a.get("token"))}},
+               "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": d.get("pag")}}, "_stats": STATS, "_key": f"!actors!{_id}"}
+        self.docs["actores"].append(doc)
+        return doc
+
+    # ---------- objetos ----------
+    def objeto(self, o):
+        doc = copy.deepcopy(o["doc"])
+        _id = o.get("_id") or mkid(self.id, "obj", doc["name"])
+        o["_id"] = _id
+        carpeta = o.get("carpeta") or {"weapon": "Armas", "armor": "Armaduras", "consumable": "Consumibles"}.get(doc["type"], "Objetos maravillosos")
+        doc.update({"_id": _id, "img": doc.get("img") or IMG.get(doc["type"], IMG["equipment"]), "effects": doc.get("effects", []), "folder": self.carpeta("objetos", carpeta),
+                    "sort": 0, "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": o.get("pag"), **({"origen": o["uuid_ref"]} if o.get("uuid_ref") else {})}},
+                    "_stats": STATS, "_key": f"!items!{_id}"})
+        doc["system"]["ruleset"] = self.juego
+        doc["system"] = self._plantilla(f"Item.{doc['type']}", doc["system"])
+        self.docs["objetos"].append(doc)
+        return doc
+
+    # ---------- tablas ----------
+    def tabla(self, t, enlazar):
+        _id = t.get("_id") or mkid(self.id, "tabla", t["nombre"])
+        t["_id"] = _id
+        resultados = []
+        for k, f in enumerate(t["filas"]):
+            texto = f["texto"]
+            rid = mkid(_id, k)
+            r = {"_id": rid, "type": "text", "name": texto[:250], "description": esc(texto) if len(texto) > 250 else "", "img": IMG["tabla"], "weight": 1,
+                 "range": f["rango"], "drawn": False, "flags": {}, "_stats": STATS, "_key": f"!tables.results!{_id}.{rid}"}
+            uuid, nombre = enlazar(texto)
+            if uuid:
+                r.update({"type": "document", "documentUuid": uuid, "name": texto[:250], "description": esc(texto)})
+            resultados.append(r)
+        doc = {"_id": _id, "name": t["nombre"], "img": IMG["tabla"], "description": t.get("descripcion", ""), "results": resultados,
+               "formula": t["dado"], "replacement": True, "displayRoll": True, "folder": None, "sort": 0, "ownership": {"default": 0},
+               "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": t.get("pag")}}, "_stats": STATS, "_key": f"!tables!{_id}"}
+        self.docs["tablas"].append(doc)
+        return doc
+
+    # ---------- escenas ----------
+    def escena(self, im, ruta_assets):
+        _id = im.get("_id") or mkid(self.id, "escena", im["archivo"])
+        im["_id"] = _id
+        src = f"{ruta_assets}/{im['archivo']}"
+        cuad = im.get("cuadricula") or {}
+        doc = {"_id": _id, "name": im["nombre"], "active": False, "navigation": False, "navName": "", "thumb": f"{ruta_assets}/thumbs/{im['archivo']}",
+               "background": {"src": src, "fit": "fill", "anchorX": 0.5, "anchorY": 0.5, "offsetX": 0, "offsetY": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "tint": "#ffffff", "alphaThreshold": 0},
+               "width": round(im["ancho"] * cuad.get("escala", 1)), "height": round(im["alto"] * cuad.get("escala", 1)), "padding": 0.1, "backgroundColor": "#1e1e1e",
+               "grid": {"type": cuad.get("tipo", 1), "size": cuad.get("tam", 100), "style": "solidLines", "thickness": 1, "color": "#000000",
+                        "alpha": cuad.get("opacidad", 0), "distance": cuad.get("distancia", 1.5), "units": cuad.get("unidades", "m")},
+               "tokenVision": True, "fog": {"exploration": True}, "environment": {"globalLight": {"enabled": True}},
+               "drawings": [], "tokens": [], "lights": [], "notes": [], "sounds": [], "regions": [], "templates": [], "tiles": [], "walls": [],
+               "journal": None, "journalEntryPage": None, "playlist": None, "playlistSound": None, "weather": "", "folder": None, "sort": 0,
+               "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": im.get("pag")}}, "_stats": STATS, "_key": f"!scenes!{_id}"}
+        self.docs["escenas"].append(doc)
+        return doc
+
+    # ---------- diarios ----------
+    def diario(self, nombre, paginas, carpeta=None, orden=0):
+        _id = mkid(self.id, "diario", nombre)
+        pags = []
+        for k, pg in enumerate(paginas):
+            pid = mkid(_id, k, pg["nombre"])
+            base = {"_id": pid, "name": pg["nombre"][:250], "title": {"show": True, "level": 1}, "sort": (k + 1) * 100000, "ownership": {"default": -1},
+                    "flags": {}, "system": {}, "_stats": STATS, "_key": f"!journal.pages!{_id}.{pid}", "video": {"controls": True, "volume": 0.5}, "src": None, "image": {}}
+            if pg.get("tipo") == "image":
+                base.update({"type": "image", "src": pg["src"], "image": {"caption": pg.get("leyenda", "")}, "text": {"format": 1, "content": ""}})
+            else:
+                base.update({"type": "text", "text": {"format": 1, "content": pg["html"]}})
+            pags.append(base)
+        doc = {"_id": _id, "name": nombre, "pages": pags, "folder": self.carpeta("diarios", carpeta) if carpeta else None, "sort": orden, "categories": [],
+               "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"]}}, "_stats": STATS, "_key": f"!journal!{_id}"}
+        self.docs["diarios"].append(doc)
+        return doc
+
+    def pid(self, diario, k, nombre):
+        return mkid(diario["_id"], k, nombre)
+
+    # ---------- aventura (importación completa) ----------
+    def aventura(self, portada, descripcion):
+        _id = mkid(self.id, "aventura")
+        def limpiar(d):
+            d = copy.deepcopy(d); d.pop("_key", None)
+            for k in ("items", "pages", "results", "notes", "tokens"):
+                for e in d.get(k, []) or []:
+                    e.pop("_key", None)
+            return d
+        carpetas = []
+        for pack, cs in self.carpetas.items():
+            for c in cs.values():
+                c2 = dict(c); c2.pop("_key", None); carpetas.append(c2)
+        doc = {"_id": _id, "name": self.pr["titulo"], "img": portada, "caption": f"Aventura para {('Crónicas de la Marca' if self.juego == 'cronicas' else 'Aventuras en la Marca del Este')}",
+               "description": descripcion, "actors": [limpiar(d) for d in self.docs["actores"]], "items": [limpiar(d) for d in self.docs["objetos"]],
+               "journal": [limpiar(d) for d in self.docs["diarios"]], "scenes": [limpiar(d) for d in self.docs["escenas"]], "tables": [limpiar(d) for d in self.docs["tablas"]],
+               "macros": [], "cards": [], "playlists": [], "combats": [], "folders": carpetas, "sort": 0, "flags": {}, "_stats": STATS, "_key": f"!adventures!{_id}"}
+        self.docs["aventura"].append(doc)
+
+    # ---------- escritura ----------
+    def escribir(self, destino, assets_origen, autor=""):
+        if os.path.exists(destino):
+            shutil.rmtree(destino)
+        os.makedirs(destino)
+        packs, usados = [], []
+        for k, (tipo, etiqueta) in self.packs.items():
+            docs = self.docs[k]
+            if not docs:
+                continue
+            ids = [d["_id"] for d in docs] + [c["_id"] for c in self.carpetas[k].values()]
+            if len(ids) != len(set(ids)):
+                raise RuntimeError(f"Identificadores repetidos en el compendio «{k}»: revisa los nombres duplicados en proyecto.json")
+            d = os.path.join(destino, "src", "packs", k)
+            os.makedirs(d)
+            for doc in list(docs) + list(self.carpetas[k].values()):
+                nombre = re.sub(r"[^\w\-]+", "_", doc["name"])[:60] + "." + doc["_id"] + (".carpeta" if doc["_key"].startswith("!folders") else "") + ".json"
+                with open(os.path.join(d, nombre), "w", encoding="utf-8") as f:
+                    json.dump(doc, f, ensure_ascii=False, indent=1)
+            packs.append({"name": k, "label": etiqueta, "type": tipo, "path": f"packs/{k}", "system": SYS,
+                          "ownership": {"PLAYER": "NONE" if k in ("aventura", "diarios", "actores", "escenas", "tablas") else "OBSERVER", "ASSISTANT": "OWNER"}})
+            usados.append(k)
+        if assets_origen and os.path.isdir(assets_origen):
+            shutil.copytree(assets_origen, os.path.join(destino, "assets"))
+        manifest = {"id": self.id, "title": self.pr["titulo"], "description": f"<p>Compendio generado automáticamente a partir del PDF «{esc(os.path.basename(self.pr.get('fuente', '')))}» para el sistema La Marca del Este.</p>",
+                    "version": self.pr.get("version", "1.0.0"), "authors": [{"name": autor or "marca2foundry"}],
+                    "compatibility": {"minimum": "13", "verified": "14"},
+                    "relationships": {"systems": [{"id": SYS, "type": "system", "compatibility": {"minimum": "0.15.0"}}]},
+                    "packs": packs, "packFolders": [{"name": self.pr["titulo"], "sorting": "m", "color": "#8a2a22", "packs": usados}],
+                    "flags": {"marca2foundry": {"juego": self.juego}}}
+        with open(os.path.join(destino, "module.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, ensure_ascii=False, indent=2)
+        return manifest
+
+
+def compilar(destino, raiz_herramienta):
+    """Compila src/packs/* a LevelDB con @foundryvtt/foundryvtt-cli (Node)."""
+    from .externos import BASE
+    raiz_herramienta = BASE if os.path.exists(os.path.join(BASE, "compilar.mjs")) else raiz_herramienta
+    script = os.path.join(raiz_herramienta, "compilar.mjs")
+    if not binario("node"):
+        raise RuntimeError("Hace falta Node.js (v18 o superior) para compilar los compendios. Instálalo y ejecuta «npm install» en la carpeta de la herramienta.")
+    if not os.path.isdir(os.path.join(raiz_herramienta, "node_modules", "@foundryvtt")):
+        npm = binario("npm") or shutil.which("npm.cmd")
+        if not npm:
+            raise RuntimeError("Falta la CLI de Foundry (node_modules) y no encuentro npm para instalarla.")
+        subprocess.run([npm, "install", "--silent"], cwd=raiz_herramienta, check=True)
+    r = subprocess.run([binario("node"), script, destino], cwd=raiz_herramienta, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("Error al compilar los compendios:\n" + r.stdout + r.stderr)
+    return r.stdout
+
+
+def empaquetar(destino, zip_ruta):
+    with zipfile.ZipFile(zip_ruta, "w", zipfile.ZIP_DEFLATED) as z:
+        raiz = os.path.basename(destino.rstrip("/"))
+        for base, dirs, files in os.walk(destino):
+            if os.path.relpath(base, destino).startswith("src"):
+                continue
+            for f in files:
+                full = os.path.join(base, f)
+                z.write(full, os.path.join(raiz, os.path.relpath(full, destino)))
+    return zip_ruta

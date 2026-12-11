@@ -1,0 +1,9 @@
+{
+  "name": "marca2foundry",
+  "private": true,
+  "type": "module",
+  "description": "Compila los compendios de los módulos generados por marca2foundry",
+  "dependencies": {
+    "@foundryvtt/foundryvtt-cli": "^3.0.5"
+  }
+}

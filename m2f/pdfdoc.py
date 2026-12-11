@@ -1,0 +1,253 @@
+"""Lectura del PDF: líneas con posición, fuente y estilo, en orden de lectura (una o dos columnas).
+Las páginas sin capa de texto (escaneadas o con el texto incrustado como imagen) se pasan por OCR (tesseract, español)."""
+import collections, io, os, re, shutil, subprocess, tempfile, unicodedata
+from .externos import binario
+from dataclasses import dataclass, field
+import pymupdf
+
+DECORATIVAS = re.compile(r"zial|uncial|calvera|forgotten|uighur|celtic|gothic|blackletter|morris|caslon.?antique|trajan|cinzel|augusta", re.I)
+
+
+@dataclass
+class Linea:
+    pag: int                 # 1-based
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    texto: str
+    tam: float               # tamaño de letra (pt)
+    fuente: str
+    negrita: bool = False
+    cursiva: bool = False
+    spans: list = field(default_factory=list)   # [(texto, negrita, cursiva)]
+    caja: bool = False       # dentro de un recuadro sombreado (texto para leer en voz alta)
+    ocr: bool = False
+    col: int = 0             # 0 = izquierda / ancho completo, 1 = derecha
+
+    @property
+    def decorativa(self):
+        return bool(DECORATIVAS.search(self.fuente))
+
+
+@dataclass
+class Documento:
+    ruta: str
+    lineas: list
+    paginas: int
+    ancho: float
+    alto: float
+    cuerpo: float            # tamaño de letra del cuerpo de texto
+    fuente_cuerpo: str
+    paginas_ocr: list
+    pdf: object = None
+
+
+def _estilo(span):
+    f = span["font"]; fl = span["flags"]
+    negrita = bool(fl & 16) or bool(re.search(r"bold|black|heavy|smbd|semibold|demi", f, re.I))
+    cursiva = bool(fl & 2) or bool(re.search(r"italic|oblique|-it\b|it$|smbdit", f, re.I))
+    return negrita, cursiva
+
+
+def _cajas_sombreadas(page):
+    """Rectángulos rellenos de color claro (no blanco) que suelen enmarcar el texto para leer en voz alta."""
+    out = []
+    if not page.get_text("text").strip():
+        return out
+    try:
+        dibujos = page.get_cdrawings()   # versión rápida (sin objetos Python por cada trazo)
+    except Exception:  # noqa: BLE001
+        return out
+    area = page.rect.width * page.rect.height
+    for d in dibujos:
+        fill = d.get("fill")
+        if not fill or d.get("type") not in ("f", "fs"):
+            continue
+        r = pymupdf.Rect(d["rect"])
+        if r.width < 120 or r.height < 25 or r.get_area() > 0.9 * area:
+            continue
+        lum = sum(fill[:3]) / 3 if len(fill) >= 3 else fill[0]
+        if 0.55 < lum < 0.985:
+            out.append(r)
+    return out
+
+
+def _lineas_texto(page, pn):
+    cajas = _cajas_sombreadas(page)
+    out = []
+    for b in page.get_text("dict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP)["blocks"]:
+        if b["type"] != 0:
+            continue
+        for l in b["lines"]:
+            if abs(l["dir"][1]) > 0.2:      # texto girado (lomos, marcas de agua)
+                continue
+            spans = [s for s in l["spans"] if s["text"].strip()]
+            if not spans:
+                continue
+            txt = "".join(s["text"] for s in l["spans"]).replace("\xad", "­")
+            txt = re.sub(r"\s+", " ", txt).strip()
+            if not txt:
+                continue
+            principal = max(spans, key=lambda s: len(s["text"]))
+            neg = [(_estilo(s), len(s["text"])) for s in spans]
+            total = sum(n for _, n in neg) or 1
+            negrita = sum(n for (st, n) in neg if st[0]) / total > 0.6
+            cursiva = sum(n for (st, n) in neg if st[1]) / total > 0.6
+            bb = pymupdf.Rect(l["bbox"])
+            caja = any(r.contains(pymupdf.Point((bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2)) for r in cajas)
+            out.append(Linea(pn + 1, bb.x0, bb.y0, bb.x1, bb.y1, txt, round(principal["size"], 1), principal["font"], negrita, cursiva,
+                             [(re.sub(r"\s+", " ", s["text"]), *_estilo(s)) for s in l["spans"] if s["text"]], caja))
+    return out
+
+
+def _ocr_pagina(page, pn, dpi=300, minimo=60):
+    """OCR de una página con tesseract (TSV). Devuelve líneas con el alto de línea como «tamaño».
+    Si la confianza media es baja (mapas, ilustraciones, portadas), devuelve [] para no meter basura."""
+    if not binario("tesseract"):
+        return []
+    pix = page.get_pixmap(dpi=dpi)
+    with tempfile.TemporaryDirectory() as td:
+        img = os.path.join(td, "p.png"); pix.save(img)
+        r = subprocess.run([binario("tesseract"), img, "-", "-l", "spa", "--psm", "3", "tsv"], capture_output=True, text=True)
+    filas = collections.OrderedDict()
+    k = 72.0 / dpi
+    confs = []
+    for row in r.stdout.splitlines()[1:]:
+        c = row.split("\t")
+        if len(c) < 12 or c[0] != "5" or not c[11].strip():
+            continue
+        try:
+            conf = float(c[10])
+        except ValueError:
+            conf = 0
+        if re.search(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]{3,}", c[11]):
+            confs.append(conf)
+        if conf < 20:
+            continue
+        key = (int(c[2]), int(c[3]), int(c[4]))
+        x, y, w, h = (int(v) for v in c[6:10])
+        filas.setdefault(key, []).append((x, y, w, h, c[11]))
+    if len(confs) < 25 or sum(confs) / len(confs) < minimo:
+        return []
+    out = []
+    for words in filas.values():
+        x0 = min(w[0] for w in words) * k; y0 = min(w[1] for w in words) * k
+        x1 = max(w[0] + w[2] for w in words) * k; y1 = max(w[1] + w[3] for w in words) * k
+        alto = sorted(w[3] for w in words)[len(words) // 2] * k
+        txt = unicodedata.normalize("NFC", re.sub(r"\s+", " ", " ".join(w[4] for w in words)).strip())
+        if txt:
+            out.append(Linea(pn + 1, x0, y0, x1, y1, txt, round(alto * 1.35, 1), "OCR", spans=[(txt, False, False)], ocr=True))
+    return out
+
+
+def _orden_lectura(lineas, ancho):
+    """Orden de lectura en dos columnas: las líneas de ancho completo separan franjas; en cada franja, primero la columna izquierda."""
+    mid = ancho / 2
+    def tipo(l):
+        if l.x1 <= mid + 12:
+            return 0
+        if l.x0 >= mid - 12:
+            return 1
+        return 2
+    lineas = sorted(lineas, key=lambda l: (l.y0, l.x0))
+    # ¿hay realmente dos columnas en la página?
+    t = [tipo(l) for l in lineas]
+    if t.count(1) < 3 or t.count(0) < 3:
+        for l in lineas:
+            l.col = 0
+        return lineas
+    out, franja = [], []
+    def volcar():
+        izq = sorted([l for l in franja if tipo(l) == 0], key=lambda l: (l.y0, l.x0))
+        der = sorted([l for l in franja if tipo(l) == 1], key=lambda l: (l.y0, l.x0))
+        for l in izq: l.col = 0
+        for l in der: l.col = 1
+        out.extend(izq + der)
+    for l in lineas:
+        if tipo(l) == 2 and (l.x1 - l.x0) > ancho * 0.55:
+            volcar(); franja = []
+            l.col = 0; out.append(l)
+        else:
+            franja.append(l)
+    volcar()
+    return out
+
+
+def _ocr_con_cache(page, pn, cache, clave):
+    """El OCR es lo más lento: se guarda el resultado por página para no repetirlo al volver a extraer."""
+    import json
+    if cache:
+        ruta = os.path.join(cache, f"{clave}-p{pn + 1}.json")
+        if os.path.exists(ruta):
+            try:
+                return [Linea(**d) for d in json.load(open(ruta, encoding="utf-8"))]
+            except Exception:  # noqa: BLE001
+                pass
+    o = _ocr_pagina(page, pn)
+    if cache:
+        os.makedirs(cache, exist_ok=True)
+        with open(ruta, "w", encoding="utf-8") as f:
+            json.dump([{**l.__dict__, "spans": [list(x) for x in l.spans]} for l in o], f, ensure_ascii=False)
+    return o
+
+
+def cargar(ruta, ocr="auto", progreso=lambda *a, **k: None, cache=None):
+    import hashlib
+    _p = progreso
+    def progreso(*a, **k):   # admite funciones de progreso sin el argumento «fin»
+        try:
+            _p(*a, **k)
+        except TypeError:
+            _p(*a)
+    pdf = pymupdf.open(ruta)
+    with open(ruta, "rb") as f:
+        clave = hashlib.md5(f.read()).hexdigest()[:12]
+    if ocr != "nunca" and not binario("tesseract"):
+        progreso("  (Tesseract no está instalado: las páginas sin texto no se podrán leer)")
+        ocr = "nunca"
+    ancho, alto = pdf[0].rect.width, pdf[0].rect.height
+    lineas, ocr_pags = [], []
+    for pn, page in enumerate(pdf):
+        ls = _lineas_texto(page, pn)
+        letras = sum(len(l.texto) for l in ls)
+        area = page.rect.width * page.rect.height
+        cob = sum((pymupdf.Rect(i["bbox"]) & page.rect).get_area() for i in page.get_image_info()) / area if page.get_images() else 0
+        if ocr == "siempre" or (ocr == "auto" and page.get_images() and (letras < 40 or (letras < 700 and cob > 0.35))):
+            progreso(f"  OCR de la página {pn + 1}/{len(pdf)}…", fin="\r")
+            o = _ocr_con_cache(page, pn, cache, clave)
+            if o:
+                # el texto real manda; del OCR solo se añade lo que no está en la capa de texto
+                def solapa(q):
+                    return any(not (q.x1 < l.x0 or q.x0 > l.x1 or q.y1 < l.y0 or q.y0 > l.y1) for l in ls)
+                ls = ls + [q for q in o if not solapa(q)]
+                ocr_pags.append(pn + 1)
+        lineas.extend(_orden_lectura(ls, page.rect.width))
+    lineas = _quitar_cabeceras(lineas, len(pdf), alto)
+    c = collections.Counter()
+    for l in lineas:
+        if not l.decorativa:
+            c[(l.tam, l.fuente if not l.ocr else "OCR")] += len(l.texto)
+    (cuerpo, fuente), _ = c.most_common(1)[0] if c else ((11, ""), 0)
+    ocr_letras = sum(len(l.texto) for l in lineas if l.ocr)
+    if ocr_letras > 0.5 * max(1, sum(len(l.texto) for l in lineas)):
+        # mediana ponderada del alto de línea del OCR
+        tams = sorted((l.tam, len(l.texto)) for l in lineas if l.ocr)
+        tot, acc = sum(n for _, n in tams), 0
+        for t, n in tams:
+            acc += n
+            if acc >= tot / 2:
+                cuerpo, fuente = t, "OCR"; break
+    return Documento(ruta, lineas, len(pdf), ancho, alto, cuerpo, fuente, ocr_pags, pdf)
+
+
+def _quitar_cabeceras(lineas, npag, alto):
+    """Números de página, cabeceras y pies repetidos en muchas páginas."""
+    borde = [l for l in lineas if l.y0 < max(45, alto * 0.07) or l.y1 > alto - max(45, alto * 0.08)]
+    rep = collections.Counter(re.sub(r"\d+", "#", l.texto.lower()) for l in borde)
+    fuera = set()
+    for l in borde:
+        k = re.sub(r"\d+", "#", l.texto.lower())
+        if re.fullmatch(r"[\divxl]{1,4}", l.texto.lower()) or (npag > 4 and rep[k] >= max(3, npag * 0.3)):
+            fuera.add(id(l))
+    return [l for l in lineas if id(l) not in fuera]

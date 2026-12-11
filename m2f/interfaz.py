@@ -1,0 +1,316 @@
+"""Interfaz gráfica: una página local (http://127.0.0.1) donde se arrastra el PDF, se sigue el progreso, se revisa en el editor
+y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; no expone nada fuera del propio ordenador."""
+import json, os, re, shutil, threading, time, traceback, urllib.parse, webbrowser
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+from . import extraer as ex, construir as co, informe, sistema
+from .foundry import slug
+from .registro import Registro
+from .externos import binario
+
+TRABAJOS = {}     # id → {"fase", "mensajes", "error", "terminado"}
+CANDADO = threading.Lock()
+
+PAGINA = r"""<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>marca2foundry</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:0;background:#f4efe9;color:#222}header{background:#8a2a22;color:#fff;padding:14px 24px}header h1{margin:0;font-size:22px}
+header p{margin:2px 0 0;opacity:.85}main{max-width:980px;margin:0 auto;padding:20px}
+#zona{border:3px dashed #8a2a22;border-radius:12px;background:#fff;padding:40px;text-align:center;cursor:pointer;transition:.2s}#zona.sobre{background:#fbeee9}
+#zona b{font-size:18px;color:#8a2a22}.opc{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;margin-top:14px;font-size:14px}
+.card{background:#fff;border-radius:10px;padding:14px 18px;margin:14px 0;box-shadow:0 1px 3px #0001}
+.card h3{margin:0 0 6px}.log{font:12px/1.4 ui-monospace,monospace;background:#1d1d1d;color:#ddd;padding:8px;border-radius:6px;max-height:180px;overflow:auto;white-space:pre-wrap}
+button,a.b{background:#8a2a22;color:#fff;border:0;border-radius:5px;padding:7px 14px;cursor:pointer;text-decoration:none;font:inherit;display:inline-block;margin:4px 4px 0 0}
+button.s,a.s{background:#eee;color:#8a2a22}.ok{color:#2a6a22}.err{color:#a00}small{color:#666}table{width:100%;border-collapse:collapse}td{padding:4px;border-bottom:1px solid #eee}
+</style>
+<header><h1>marca2foundry</h1><p>Aventuras de la Marca del Este en PDF → módulo de Foundry VTT</p></header>
+<main>
+<div id="zona"><b>Arrastra aquí el PDF de la aventura</b><br><small>o haz clic para elegirlo (puedes soltar varios)</small>
+<input type="file" id="fich" accept="application/pdf" multiple hidden>
+<div class="opc"><label>Juego <select id="juego"><option value="aventuras">Aventuras en la Marca del Este</option><option value="cronicas">Crónicas de la Marca</option></select></label>
+<label>OCR <select id="ocr"><option value="auto">automático</option><option value="siempre">siempre</option><option value="nunca">nunca</option></select></label>
+<label><input type="checkbox" id="sinimg"> sin imágenes (más rápido)</label></div></div>
+<div id="trabajos"></div>
+<div class="card"><h3>Proyectos</h3><div id="proy"><small>Cargando…</small></div></div>
+<div class="card"><h3>Sistema y requisitos</h3><div id="diag"><small>Comprobando…</small></div>
+<button class="s" onclick="actualizar()">Buscar actualización del sistema</button></div>
+</main>
+<script>
+const z = document.getElementById('zona'), fich = document.getElementById('fich');
+z.onclick = (ev) => { if (!['SELECT', 'INPUT', 'OPTION', 'LABEL'].includes(ev.target.tagName)) fich.click(); };
+z.ondragover = (ev) => { ev.preventDefault(); z.classList.add('sobre'); }; z.ondragleave = () => z.classList.remove('sobre');
+z.ondrop = (ev) => { ev.preventDefault(); z.classList.remove('sobre'); [...ev.dataTransfer.files].forEach(subir); };
+fich.onchange = () => [...fich.files].forEach(subir);
+const e = (t) => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function subir(f) {
+  if (!f.name.toLowerCase().endsWith('.pdf')) { alert(f.name + ' no es un PDF'); return; }
+  const card = document.createElement('div'); card.className = 'card'; card.innerHTML = `<h3>${e(f.name)}</h3><div class="est">Subiendo…</div><div class="log"></div><div class="acc"></div>`;
+  document.getElementById('trabajos').prepend(card);
+  const q = new URLSearchParams({nombre: f.name, juego: juego.value, ocr: ocr.value, sin_imagenes: sinimg.checked ? '1' : ''});
+  const r = await fetch('/api/subir?' + q, {method: 'POST', body: f}); const d = await r.json();
+  if (d.error) { card.querySelector('.est').innerHTML = `<span class="err">✘ ${e(d.error)}</span>`; return; }
+  seguir(d.id, card);
+}
+async function seguir(id, card) {
+  const d = await (await fetch('/api/estado/' + id)).json();
+  card.querySelector('.est').textContent = d.fase; const log = card.querySelector('.log'); log.textContent = d.mensajes.join('\n'); log.scrollTop = 1e9;
+  if (d.error) { card.querySelector('.est').innerHTML = `<span class="err">✘ ${e(d.error)}</span>`; cargar(); return; }
+  if (!d.terminado) { setTimeout(() => seguir(id, card), 1000); return; }
+  card.querySelector('.est').innerHTML = '<span class="ok">✔ Extracción terminada</span>';
+  card.querySelector('.acc').innerHTML = acciones(id); cargar();
+}
+function acciones(id) {
+  return `<a class="b" href="/editor/${id}/" target="_blank">✎ Revisar y editar</a><button onclick="construir('${id}', this)">⚙ Construir módulo</button>
+    <a class="b s" href="/api/descargar/${id}">⬇ Descargar .zip</a><button class="s" onclick="instalar('${id}', this)">⤓ Instalar en Foundry</button>`;
+}
+async function construir(id, b) { b.disabled = true; b.textContent = 'Construyendo…'; const d = await (await fetch('/api/construir/' + id, {method: 'POST'})).json();
+  b.disabled = false; b.textContent = '⚙ Construir módulo'; if (d.error) alert('Error: ' + d.error); else { alert('Módulo construido: ' + d.modulo); location.href = '/api/descargar/' + id; } }
+async function instalar(id, b) { const ruta = prompt('Carpeta «Data» de Foundry (déjalo vacío para buscarla sola):', '') ; if (ruta === null) return;
+  b.disabled = true; const d = await (await fetch('/api/instalar/' + id + '?ruta=' + encodeURIComponent(ruta), {method: 'POST'})).json(); b.disabled = false;
+  alert(d.error ? 'Error: ' + d.error : 'Instalado en ' + d.ruta + '. Reinicia Foundry o vuelve a cargar el mundo.'); }
+async function cargar() {
+  const d = await (await fetch('/api/proyectos')).json();
+  document.getElementById('proy').innerHTML = d.length ? '<table>' + d.map(p => `<tr><td><b>${e(p.titulo)}</b><br><small>${e(p.carpeta)} · ${p.actores} fichas · ${p.mapas} mapas${p.zip ? ' · módulo construido' : ''}</small></td><td>${acciones(p.id)}</td></tr>`).join('') + '</table>' : '<small>Todavía no hay proyectos.</small>';
+}
+async function diag() { const d = await (await fetch('/api/diagnostico')).json(); document.getElementById('diag').innerHTML = d.map(x => `<div class="${x.ok ? 'ok' : 'err'}">${x.ok ? '✔' : '✘'} ${e(x.texto)}${!x.ok && x.ayuda ? ' — <small>' + e(x.ayuda) + '</small>' : ''}</div>`).join(''); }
+async function actualizar() { const d = await (await fetch('/api/actualizar', {method: 'POST'})).json(); alert(d.mensajes.join('\n') || 'Hecho'); diag(); }
+cargar(); diag();
+</script></html>"""
+
+
+def _diagnostico():
+    import shutil as sh, subprocess, sys
+    out = []
+    def l(ok, texto, ayuda=""):
+        out.append({"ok": bool(ok), "texto": texto, "ayuda": ayuda})
+    node = binario("node")
+    l(node, "Node.js (compila los compendios)", "Instala Node.js 18+ desde nodejs.org")
+    tess = binario("tesseract")
+    l(tess, "Tesseract OCR (PDF escaneados y números de los mapas)", "Instálalo con el idioma español")
+    ref = sistema.cargar_referencia()
+    v = (ref.get("sistema") or {}).get("version")
+    l(bool(ref), f"Referencia del sistema La Marca del Este {v or ''}".strip(), "Pulsa «Buscar actualización del sistema»")
+    l(co.carpeta_foundry(), f"Carpeta de Foundry: {co.carpeta_foundry() or 'no encontrada'}", "Al instalar, indica la carpeta Data a mano")
+    return out
+
+
+def _vendor(prog):
+    from .sistema import RAIZ
+    import sys
+    base = getattr(sys, "_MEIPASS", RAIZ)
+    for c in (os.path.join(base, "vendor", prog, prog + (".exe" if os.name == "nt" else "")), os.path.join(base, "vendor", prog, "bin", prog)):
+        if os.path.exists(c):
+            return c
+    return None
+
+
+class Manejador(BaseHTTPRequestHandler):
+    servidor_carpeta = None
+
+    def log_message(self, *a):
+        pass
+
+    def _json(self, datos, codigo=200):
+        cuerpo = json.dumps(datos, ensure_ascii=False).encode("utf-8")
+        self.send_response(codigo); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(cuerpo)))
+        self.end_headers(); self.wfile.write(cuerpo)
+
+    def _html(self, texto):
+        cuerpo = texto.encode("utf-8")
+        self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(cuerpo)))
+        self.end_headers(); self.wfile.write(cuerpo)
+
+    def _archivo(self, ruta, tipo=None, descarga=None):
+        if not os.path.isfile(ruta):
+            self.send_error(404); return
+        self.send_response(200)
+        self.send_header("Content-Type", tipo or {"webp": "image/webp", "png": "image/png", "jpg": "image/jpeg", "zip": "application/zip"}.get(ruta.rsplit(".", 1)[-1], "application/octet-stream"))
+        self.send_header("Content-Length", str(os.path.getsize(ruta)))
+        if descarga:
+            self.send_header("Content-Disposition", f"attachment; filename=\"{descarga}\"")
+        self.end_headers()
+        with open(ruta, "rb") as f:
+            shutil.copyfileobj(f, self.wfile)
+
+    def _carpeta(self, pid):
+        if not re.fullmatch(r"[a-z0-9\-]+", pid or ""):
+            return None
+        c = os.path.join(self.servidor_carpeta, pid)
+        return c if os.path.isdir(c) else None
+
+    # ------------------------------------------------------------ GET
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path); partes = [p for p in u.path.split("/") if p]
+        try:
+            if not partes:
+                return self._html(PAGINA)
+            if partes == ["favicon.ico"]:
+                self.send_response(204); self.end_headers(); return
+            if partes[0] == "api" and partes[1:2] == ["proyectos"]:
+                return self._json(self._proyectos())
+            if partes[0] == "api" and partes[1:2] == ["diagnostico"]:
+                return self._json(_diagnostico())
+            if partes[0] == "api" and partes[1:2] == ["estado"] and len(partes) == 3:
+                t = TRABAJOS.get(partes[2]) or {"fase": "desconocido", "mensajes": [], "terminado": True, "error": "trabajo no encontrado"}
+                return self._json({**t, "mensajes": t["mensajes"][-200:]})
+            if partes[0] == "api" and partes[1:2] == ["descargar"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                z = self._zip(c) if c else None
+                if not z:
+                    return self._json({"error": "Primero construye el módulo"}, 404)
+                return self._archivo(z, descarga=os.path.basename(z))
+            if partes[0] == "editor" and len(partes) >= 2:
+                c = self._carpeta(partes[1])
+                if not c:
+                    return self.send_error(404)
+                if len(partes) == 2:
+                    if not u.path.endswith("/"):
+                        self.send_response(301); self.send_header("Location", f"/editor/{partes[1]}/"); self.end_headers(); return
+                    return self._html(informe.generar(c, servidor_id=partes[1]))
+                if partes[2] == "assets":
+                    ruta = os.path.normpath(os.path.join(c, "assets", *partes[3:]))
+                    if not ruta.startswith(os.path.join(c, "assets")):
+                        return self.send_error(403)
+                    return self._archivo(ruta)
+            self.send_error(404)
+        except BrokenPipeError:
+            pass
+
+    # ------------------------------------------------------------ POST
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path); partes = [p for p in u.path.split("/") if p]; q = urllib.parse.parse_qs(u.query)
+        largo = int(self.headers.get("Content-Length") or 0)
+        try:
+            if partes[:2] == ["api", "subir"]:
+                if largo > 600 * 1024 * 1024:
+                    return self._json({"error": "El PDF es demasiado grande (máx. 600 MB)"}, 413)
+                nombre = os.path.basename(q.get("nombre", ["aventura.pdf"])[0])
+                pid = slug(os.path.splitext(nombre)[0], 50)
+                carpeta = os.path.join(self.servidor_carpeta, pid)
+                os.makedirs(carpeta, exist_ok=True)
+                seguro = re.sub(r"[^\w\-. ]+", "_", nombre).strip() or "aventura.pdf"
+                for viejo in os.listdir(carpeta):
+                    if viejo.lower().endswith(".pdf"):
+                        os.remove(os.path.join(carpeta, viejo))
+                pdf = os.path.join(carpeta, seguro)
+                with open(pdf, "wb") as f:
+                    restante = largo
+                    while restante > 0:
+                        trozo = self.rfile.read(min(1 << 20, restante))
+                        if not trozo:
+                            break
+                        f.write(trozo); restante -= len(trozo)
+                with open(pdf, "rb") as f:
+                    if f.read(5) != b"%PDF-":
+                        return self._json({"error": "El archivo no es un PDF válido"}, 400)
+                opciones = {"juego": q.get("juego", ["aventuras"])[0], "ocr": q.get("ocr", ["auto"])[0], "imagenes_on": not q.get("sin_imagenes", [""])[0]}
+                _lanzar(pid, pdf, carpeta, opciones)
+                return self._json({"id": pid})
+            if partes[:2] == ["api", "proyecto"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                if not c:
+                    return self._json({"error": "proyecto no encontrado"}, 404)
+                datos = json.loads(self.rfile.read(largo).decode("utf-8"))
+                tmp = os.path.join(c, "proyecto.json.tmp")
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(datos, f, ensure_ascii=False, indent=1)
+                os.replace(tmp, os.path.join(c, "proyecto.json"))
+                return self._json({"ok": True})
+            if partes[:2] == ["api", "construir"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                if not c:
+                    return self._json({"error": "proyecto no encontrado"}, 404)
+                with CANDADO:
+                    destino, z = co.construir(c, progreso=lambda *a, **k: None)
+                return self._json({"ok": True, "modulo": os.path.basename(destino), "zip": os.path.basename(z or "")})
+            if partes[:2] == ["api", "instalar"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                destino = self._modulo(c) if c else None
+                if not destino:
+                    return self._json({"error": "Primero construye el módulo"}, 404)
+                ruta = (q.get("ruta", [""])[0] or "auto").strip()
+                return self._json({"ok": True, "ruta": co.instalar_modulo(destino, ruta)})
+            if partes[:2] == ["api", "actualizar"]:
+                msgs = []
+                sistema.actualizar(forzar=False, progreso=lambda *a, **k: msgs.append(" ".join(map(str, a)).strip()))
+                return self._json({"mensajes": msgs})
+            self.send_error(404)
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            return self._json({"error": str(e)}, 500)
+
+    # ------------------------------------------------------------ util
+    def _modulo(self, c):
+        for d in os.listdir(c):
+            if d.startswith("marca-") and os.path.isfile(os.path.join(c, d, "module.json")):
+                return os.path.join(c, d)
+        return None
+
+    def _zip(self, c):
+        m = self._modulo(c)
+        return m + ".zip" if m and os.path.exists(m + ".zip") else None
+
+    def _proyectos(self):
+        out = []
+        base = self.servidor_carpeta
+        for d in sorted(os.listdir(base), key=lambda d: -os.path.getmtime(os.path.join(base, d))):
+            pj = os.path.join(base, d, "proyecto.json")
+            if not os.path.exists(pj):
+                continue
+            try:
+                p = json.load(open(pj, encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                continue
+            out.append({"id": d, "titulo": p.get("titulo"), "carpeta": os.path.join(base, d), "actores": len(p.get("actores", [])),
+                        "mapas": sum(1 for i in p.get("imagenes", []) if i.get("tipo") == "mapa"), "zip": bool(self._zip(os.path.join(base, d)))})
+        return out
+
+
+def _lanzar(pid, pdf, carpeta, opciones):
+    estado = {"fase": "Extrayendo…", "mensajes": [], "terminado": False, "error": None}
+    TRABAJOS[pid] = estado
+    def salida(*a, **k):
+        t = " ".join(str(x) for x in a).strip()
+        if t:
+            if k.get("end") == "\r" and estado["mensajes"] and estado["mensajes"][-1].startswith("…"):
+                estado["mensajes"][-1] = "…" + t
+            else:
+                estado["mensajes"].append(("…" if k.get("end") == "\r" else "") + t)
+    def trabajo():
+        reg = Registro(os.path.join(carpeta, "registro.txt"), salida=salida)
+        reg.tty = True     # para ver el progreso página a página
+        try:
+            with CANDADO:
+                ex.extraer(pdf, carpeta, juego=opciones["juego"], ocr=opciones["ocr"], imagenes_on=opciones["imagenes_on"],
+                           ref=sistema.cargar_referencia(), progreso=reg, forzar=True)
+                informe.generar(carpeta)
+                estado["fase"] = "Construyendo el módulo…"
+                co.construir(carpeta, progreso=salida)
+            estado["fase"] = "Listo"
+        except Exception as e:  # noqa: BLE001
+            estado["error"] = str(e).splitlines()[0]
+            reg.lineas.append(traceback.format_exc()); reg.guardar()
+        estado["terminado"] = True
+    threading.Thread(target=trabajo, daemon=True).start()
+
+
+def lanzar(carpeta=None, puerto=8765, abrir=True):
+    carpeta = os.path.abspath(carpeta or os.path.join(os.path.expanduser("~"), "marca2foundry-proyectos"))
+    os.makedirs(carpeta, exist_ok=True)
+    Manejador.servidor_carpeta = carpeta
+    srv = None
+    for p in range(puerto, puerto + 20):
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", p), Manejador); break
+        except OSError:
+            continue
+    if not srv:
+        raise RuntimeError("No hay ningún puerto libre entre %d y %d" % (puerto, puerto + 19))
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    print(f"marca2foundry: interfaz en {url}\n  proyectos en {carpeta}\n  (cierra esta ventana o pulsa Ctrl+C para salir)")
+    threading.Thread(target=sistema.comprobar_al_iniciar, kwargs={"progreso": lambda *a, **k: None}, daemon=True).start()
+    if abrir:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nAdiós.")

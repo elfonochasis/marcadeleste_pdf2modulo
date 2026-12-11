@@ -1,0 +1,273 @@
+"""Objetos del módulo: armas y armaduras mágicas («espada larga +2», «cota de malla +1»), objetos mágicos del Compendio
+(«Bastón de Luz», «anillo de protección +1»), pociones, pergaminos, varitas… y el equipo de los PNJ.
+Se enlazan con los objetos del sistema (data/referencia.json) cuando existen; si no, se crean desde el texto."""
+import copy, re
+from .fichas import norm, DADO
+
+ARMAS = {"espada": "1d8", "espadon": "1d10", "mandoble": "1d10", "daga": "1d4", "puñal": "1d4", "cuchillo": "1d4", "hacha": "1d6", "lanza": "1d6", "arco": "1d6",
+         "ballesta": "1d6", "maza": "1d6", "martillo": "1d6", "mangual": "1d6", "alabarda": "1d10", "cimitarra": "1d8", "baston": "1d6", "honda": "1d4",
+         "tridente": "1d6", "jabalina": "1d6", "kukri": "1d4", "estoque": "1d6", "sable": "1d8", "garrote": "1d4", "porra": "1d4", "pica": "1d8", "guja": "1d10",
+         "katana": "1d10", "tetsubo": "1d8", "kama": "1d6", "sai": "1d6", "chakram": "1d4", "nunchaku": "1d6", "flecha": "1d6", "virote": "1d4", "dardo": "1d3", "boleadora": "1d4"}
+ARMADURAS = {"armadura", "cota", "coraza", "escudo", "cuero", "loriga", "brigantina", "yelmo", "casco", "broquel"}
+MAGICOS = r"poci[oó]n(?:es)?|pergaminos?|varitas?|anillos?|amuletos?|talism[aá]n|capas?|botas|yelmos?|cetros?|collar(?:es)?|brazales|guanteletes?|cintur[oó]n|medall[oó]n|bast[oó]n|vara|orbe|figurita|cuerda|anteojos|t[uú]nica|tomo|libro|manual|gema|piedra|broche|diadema|tiara|espejo|cuerno|tambor|flauta|l[aá]mpara|bola"
+
+
+def _sing(w):
+    w = norm(w)
+    for suf, rep in (("ones", "on"), ("ces", "z"), ("les", "l"), ("res", "r"), ("nes", "n"), ("s", "")):
+        if w.endswith(suf) and len(w) > 4:
+            return w[: -len(suf)] + rep
+    return w
+
+
+def _palabras(t):
+    return [_sing(w) for w in re.findall(r"\+\s?\d+|[A-Za-zÁÉÍÓÚáéíóúñÑüÜ]+", t)]
+
+
+def _norm_igual(t):
+    """Como norm() pero conservando la longitud (para usar los índices en el texto original)."""
+    import unicodedata
+    out = []
+    for ch in t:
+        b = unicodedata.normalize("NFD", ch)[0]
+        out.append(b.lower() if b.isascii() else " ")
+    return "".join(out)
+
+
+def _cap(t):
+    t = re.sub(r"\s+", " ", t).strip(" ,.;:")
+    return t[:1].upper() + t[1:]
+
+
+def _frase(texto, a, b):
+    ini = max(texto.rfind(". ", 0, a), texto.rfind("; ", 0, a))
+    fin = min([x for x in (texto.find(". ", b), texto.find("; ", b)) if x >= 0] or [len(texto)])
+    return texto[ini + 1 if ini >= 0 else 0: fin + 1].strip()
+
+
+class Catalogo:
+    def __init__(self, ref, juego):
+        self.juego = juego
+        objs = [o for o in ref["objetos"] if o["juego"] == juego and o["doc"]["type"] != "spell"]
+        self.conjuros = {}
+        for o in ref["objetos"]:
+            if o["juego"] == juego and o["doc"]["type"] == "spell":
+                self.conjuros.setdefault(norm(o["doc"]["name"]), o)
+        self.objs = objs
+        self.por_nombre = {}
+        for o in objs:
+            k = " ".join(_palabras(o["doc"]["name"]))
+            self.por_nombre.setdefault(k, o)
+        self.base = [o for o in objs if o["doc"]["type"] in ("weapon", "armor") and "objetos-magicos" not in o["pack"] and "+" not in o["doc"]["name"]]
+        genericos = re.compile(r"^(arma|armadura|escudo|flecha|proyectil|municion)s?( |$)", re.I)
+        self.magicos = sorted([o for o in objs if "objetos-magicos" in o["pack"] and not genericos.match(norm(o["doc"]["name"]))],
+                              key=lambda o: -len(o["doc"]["name"]))
+        self.patrones = [(o, re.compile(r"\b" + r"\s+".join(re.escape(norm(w))[:-1] + r"\w{0,3}" if len(w) > 3 else re.escape(norm(w)) for w in o["doc"]["name"].split()) + r"(?![\w+])"))
+                         for o in self.magicos if len(o["doc"]["name"]) > 6]
+        self.hechizos = {norm(e["name"]): e for e in ref["indice"] if e["juego"] == juego and e["type"] == "spell"}
+
+    def base_de(self, ventana):
+        """Arma/armadura base cuyas palabras están todas en la ventana (la de nombre más largo)."""
+        ws = set(_palabras(ventana))
+        mejor = None
+        for o in self.base:
+            pw = [w for w in _palabras(o["doc"]["name"]) if w not in ("de", "del", "la", "el") and not w.startswith("+")]
+            if pw and set(pw) <= ws and (mejor is None or len(pw) > len(mejor[1])):
+                mejor = (o, pw)
+        return mejor[0] if mejor else None
+
+    def exacto(self, nombre):
+        return self.por_nombre.get(" ".join(_palabras(nombre)))
+
+
+def _nuevo(tipo, nombre, juego, desc, extra=None):
+    sis = {"ruleset": juego, "description": desc, "quantity": 1, "weight": 0, "ve": 0, "cost": 0}
+    if tipo == "weapon":
+        sis.update({"damage": "1d6", "bonus": 0, "ranged": False, "thrown": False, "range": "", "equipped": True, "crit": "", "size": "", "damageType": "", "properties": "", "magic": ""})
+    elif tipo == "armor":
+        sis.update({"acBonus": 1, "maxDex": 99, "checkPenalty": 0, "equipped": False, "onlyFor": "", "forbidden": "", "slot": "body"})
+    elif tipo == "consumable":
+        sis.update({"formula": "", "heals": False, "spell": "", "charges": {"enabled": False, "value": 0, "max": 0}})
+    else:
+        tipo = "equipment"
+        sis.update({"equipped": False, "acBonus": 0, "saveBonus": 0, "abilityMods": [], "spell": "", "charges": {"enabled": False, "value": 0, "max": 0}})
+    sis.update(extra or {})
+    return {"name": nombre, "type": tipo, "system": sis}
+
+
+def construir(cat, texto_obj, desc, bonus=None, danio=None):
+    """Crea el documento de objeto (sin _id) para el texto «espada larga +2», «Bastón de Luz»…"""
+    j = cat.juego
+    nombre = _cap(texto_obj)
+    ref_uuid = None
+    # 1) objeto del compendio con el mismo nombre (incluido «Anillo de protección +1»)
+    o = cat.exacto(nombre)
+    if o:
+        doc = copy.deepcopy(o["doc"]); doc.pop("_id", None)
+        doc["name"] = o["doc"]["name"]; doc["system"]["description"] = (doc["system"].get("description") or "") + desc
+        return doc, o["uuid"]
+    # 2) arma o armadura base + bonificador
+    if bonus is not None:
+        base = cat.base_de(texto_obj)
+        if base:
+            doc = copy.deepcopy(base["doc"]); doc.pop("_id", None)
+            ref_uuid = base["uuid"]
+            nb = base["doc"]["name"]
+            doc["name"] = f"{nb} +{bonus}"
+            extra = re.sub(r"\+\s*\d", "", texto_obj).strip()
+            if len(_palabras(extra)) > len(_palabras(nb)) + 1:
+                doc["name"] = f"{_cap(extra)} +{bonus}"
+            s = doc["system"]
+            if doc["type"] == "weapon":
+                s["bonus"] = bonus; s["properties"] = ", ".join(x for x in [s.get("properties"), "Mágica"] if x); s["magic"] = f"+{bonus}"
+                if danio:
+                    s["damage"] = danio
+            else:
+                s["acBonus"] = (s.get("acBonus") or 0) + bonus
+            s["description"] = desc + (s.get("description") or "")
+            s["cost"] = 0
+            return doc, ref_uuid
+        cabeza = _palabras(texto_obj)[:1]
+        if cabeza and cabeza[0] in ARMAS:
+            return _nuevo("weapon", f"{nombre}" if "+" in nombre else f"{nombre} +{bonus}", j, desc,
+                          {"damage": danio or ARMAS[cabeza[0]], "bonus": bonus, "properties": "Mágica", "magic": f"+{bonus}"}), None
+        if cabeza and cabeza[0] in ARMADURAS:
+            return _nuevo("armor", nombre if "+" in nombre else f"{nombre} +{bonus}", j, desc, {"acBonus": bonus, "slot": "shield" if cabeza[0] in ("escudo", "broquel") else "body"}), None
+    w = _palabras(texto_obj)[:1]
+    cab = w[0] if w else ""
+    if re.match(r"poci", cab):
+        return _nuevo("consumable", nombre, j, desc), None
+    if re.match(r"pergamino", cab):
+        sp = re.sub(r"^pergaminos?\s+(?:con|de)\s+(?:(?:el|los|un|una)\s+)?(?:hechizos?|conjuros?)?\s*(?:de\s+)?", "", norm(texto_obj))
+        h = cat.hechizos.get(sp)
+        return _nuevo("consumable", nombre, j, desc, {"spell": h["name"] if h else "", "charges": {"enabled": True, "value": 1, "max": 1}}), None
+    if cab in ARMAS:
+        return _nuevo("weapon", nombre, j, desc, {"damage": danio or ARMAS[cab], "properties": "Mágica" if bonus else ""}), None
+    if cab in ARMADURAS:
+        return _nuevo("armor", nombre, j, desc, {"slot": "shield" if cab == "escudo" else "body"}), None
+    return _nuevo("equipment", nombre, j, desc, {"charges": {"enabled": bool(re.match(r"varita|baston|vara|cetro", cab)), "value": 0, "max": 0}}), None
+
+
+RE_BONUS = re.compile(r"((?:[A-Za-zÁÉÍÓÚáéíóúñÑ]+\s+){0,4}[A-Za-zÁÉÍÓÚáéíóúñÑ]+)\s*(?:\((\d*d\d+[^)]*)\)\s*)?\+\s?(\d)\b(?!\s*(?:a |al |en |de bonificaci|por |contra |PG|puntos))")
+RE_GENERICO = re.compile(rf"\b((?:{MAGICOS})\s+(?:de\s+(?:la\s+|las\s+|los\s+|el\s+)?|del\s+|contra\s+(?:el\s+|la\s+)?)[A-Za-zÁÉÍÓÚáéíóúñÑ][\wÁÉÍÓÚáéíóúñÑ\- ]{{2,45}}?)(?=\s*(?:[,.;:()]|\+|\s+y\s|\s+o\s|\s+que\s|\s+con\s|\s+para\s|\s+en\s|\s+por\s|\s+a\s|\s+sobre\s|\s+cuyo|$))", re.I)
+RE_PERGAMINO = re.compile(r"\b(pergaminos?\s+(?:con|de)\s+(?:(?:el|los|un|una)\s+)?(?:hechizos?|conjuros?)\s+[A-ZÁÉÍÓÚ][^,.;(]{2,40})", re.U)
+
+
+def detectar(parrafos, cat, fuente, excluir=()):
+    """Busca objetos en los párrafos. Devuelve [{clave, doc, uuid_ref, pag, frase, puntos}]."""
+    encontrados = {}
+
+    def poner(txt, pag, frase, puntos, bonus=None, danio=None):
+        txt = re.sub(r"\s+", " ", txt).strip(" ,.;:")
+        txt = re.sub(r"^(?:un|una|unos|unas|el|la|los|las|dos|tres|cuatro|su|sus|otro|otra)\s+", "", txt, flags=re.I)
+        if len(txt) < 4:
+            return
+        desc = f"<p>{frase}</p><p><em>Fuente: {fuente}, pág. {pag}.</em></p>"
+        doc, uuid = construir(cat, txt + (f" +{bonus}" if bonus and "+" not in txt else ""), desc, bonus, danio)
+        k = norm(doc["name"])
+        if k in encontrados:
+            encontrados[k]["puntos"] = max(encontrados[k]["puntos"], puntos)
+            return
+        encontrados[k] = {"clave": k, "doc": doc, "uuid_ref": uuid, "pag": pag, "frase": frase, "puntos": puntos + (2 if uuid else 0)}
+
+    for i, p in enumerate(parrafos):
+        if p.tipo == "titulo" or i in excluir:
+            continue
+        t = p.texto
+        cursivas = " ".join(x for x, b, it in p.spans if it).lower()
+        magia = bool(re.search(r"m[aá]gic|cargas|encantad|conjuro|hechizo", t, re.I))
+        # «espada larga +2», «cota de malla +1», «dos escudos +1»
+        for m in RE_BONUS.finditer(t):
+            ventana, dado, b = m.group(1), m.group(2), int(m.group(3))
+            ws = ventana.split()
+            elegido = None
+            for k in range(len(ws), 0, -1):
+                cand = " ".join(ws[-k:])
+                cab = _sing(ws[-k])
+                if cat.exacto(f"{cand} +{b}") or cab in ARMAS or cab in ARMADURAS or re.match(MAGICOS, cab):
+                    elegido = cand
+                    break
+            if not elegido or norm(elegido) in ("arma", "armas", "armadura", "armaduras"):
+                continue
+            danio = None
+            if dado:
+                dm = DADO.search(dado)
+                if dm:
+                    danio = f"{dm.group(1) or 1}d{dm.group(2)}"
+            if cat.exacto(f"{elegido} +{b}"):
+                poner(f"{elegido} +{b}", p.pag, _frase(t, m.start(), m.end()), 3)
+            else:
+                poner(elegido, p.pag, _frase(t, m.start(), m.end()), 3, b, danio)
+        tn = _norm_igual(t)
+        # objetos mágicos del Compendio por su nombre
+        for o, rx in cat.patrones:
+            for m in rx.finditer(tn):
+                if re.match(r"\s*\+\s?\d", tn[m.end():m.end() + 3]) or re.search(r"[A-Z]{1,3}\d+\s*\W\s*$", t[max(0, m.start() - 9):m.start()]):
+                    continue
+                poner(t[m.start():m.end()], p.pag, _frase(t, m.start(), m.end()), 3)
+        # pergaminos con un conjuro concreto
+        for m in RE_PERGAMINO.finditer(t):
+            poner(m.group(1), p.pag, _frase(t, m.start(), m.end()), 3)
+        # pociones, varitas, anillos… (más fiable si van en cursiva o con contexto mágico)
+        for m in RE_GENERICO.finditer(t):
+            txt = m.group(1)
+            if re.search(r"[A-Z]{1,3}\d+\s*\W\s*$", t[max(0, m.start() - 9):m.start()]):
+                continue   # título de un suplemento: «SP1 - Tomo de Magia»
+            if re.match(r"(?i)pergamino", txt) and RE_PERGAMINO.search(t[m.start():m.end() + 40]):
+                continue
+            puntos = 0
+            if txt.lower()[:12] in cursivas:
+                puntos += 2
+            if re.match(r"(?i)poci|pergamino|varita|figurita", txt):
+                puntos += 2
+            if magia:
+                puntos += 1
+            if re.search(r"\b[A-ZÁÉÍÓÚ]", txt[1:]):
+                puntos += 1
+            if re.search(r"(?i)\bde (?:color|madera|cuero|piel|tela|lana|seda|oro|plata|hierro|bronce|piedra|hueso|metal|cobre|cristal|vidrio|papel)\b", txt):
+                puntos -= 2
+            if puntos >= 2:
+                poner(txt, p.pag, _frase(t, m.start(), m.end()), puntos)
+    return [e for e in encontrados.values() if e["puntos"] >= 2]
+
+
+def equipo_pnj(texto, cat, fuente, pag):
+    """«Armadura de escamas +2, anillo de protección +2, espada dao +4 (…), poción de curación» → documentos de objeto."""
+    partes, nivel, cur = [], 0, ""
+    for ch in texto:
+        if ch == "(":
+            nivel += 1
+        elif ch == ")":
+            nivel = max(0, nivel - 1)
+        if ch == "," and nivel == 0:
+            partes.append(cur); cur = ""
+        else:
+            cur += ch
+    partes.append(cur)
+    out = []
+    for parte in partes:
+        parte = parte.strip(" .;")
+        if not parte or len(parte) > 300:
+            continue
+        cuerpo = re.sub(r"\s*\(.*\)\s*", " ", parte).strip()
+        nota = re.search(r"\((.*)\)", parte)
+        cant = 1
+        mc = re.match(r"^(\d+)\s+(.*)$", cuerpo)
+        if mc:
+            cant, cuerpo = int(mc.group(1)), mc.group(2)
+        cuerpo = re.sub(r"^(?:un|una|unos|unas)\s+", "", cuerpo, flags=re.I)
+        mb = re.search(r"\+\s?(\d)", cuerpo)
+        b = int(mb.group(1)) if mb else None
+        nombre = re.sub(r"\s*\+\s?\d", "", cuerpo).strip() if b else cuerpo
+        desc = (f"<p>{nota.group(1)}</p>" if nota else "") + f"<p><em>Fuente: {fuente}, pág. {pag}.</em></p>"
+        danio = None
+        if nota:
+            dm = DADO.search(nota.group(1))
+            if dm and not re.search(r"cura|recupera", nota.group(1), re.I):
+                danio = f"{dm.group(1) or 1}d{dm.group(2)}"
+        doc, uuid = construir(cat, nombre + (f" +{b}" if b else ""), desc, b, None)
+        if doc["type"] in ("weapon", "armor", "equipment"):
+            doc["system"]["equipped"] = True
+        doc["system"]["quantity"] = cant
+        out.append((doc, uuid, bool(b or nota or uuid)))
+    return out

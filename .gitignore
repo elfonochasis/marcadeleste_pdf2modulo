@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+node_modules/
+build/
+dist/
+vendor/
+*.pdf
+.cache_ocr/
+.huella
+*.bak
+marca2foundry-proyectos/

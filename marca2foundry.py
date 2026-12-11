@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""marca2foundry — convierte aventuras en PDF de «Aventuras en la Marca del Este» / «Crónicas de la Marca»
+en un módulo de Foundry VTT (v13/v14) para el sistema «La Marca del Este» (marca-del-este).
+
+  python3 marca2foundry.py convertir aventura.pdf                 # PDF → módulo (.zip) en un paso
+  python3 marca2foundry.py extraer aventura.pdf -o proyecto/      # 1) PDF → proyecto.json + imágenes + revision.html
+  python3 marca2foundry.py construir proyecto/                    # 2) proyecto (revisado) → módulo
+  python3 marca2foundry.py lote carpeta_con_pdfs/ -o salida/      # todos los PDF de una carpeta
+  python3 marca2foundry.py diagnostico                            # comprueba que está todo instalado
+  python3 marca2foundry.py interfaz                               # interfaz gráfica en el navegador (también sin argumentos)
+  python3 marca2foundry.py actualizar                             # descarga el sistema y actualiza la referencia
+
+Opciones: --juego aventuras|cronicas  --ocr auto|siempre|nunca  --sin-imagenes  --autor NOMBRE
+          --instalar [RUTA|auto]  (copia el módulo a la carpeta Data/modules de Foundry)
+          --abrir (abre revision.html)  --forzar (re-extrae aunque hayas editado proyecto.json)  -v (trazas de error)
+"""
+import argparse, glob, json, os, shutil, subprocess, sys, time, webbrowser
+
+RAIZ = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, RAIZ)
+VERSION = "1.2.0"
+
+
+def _ref():
+    from m2f import sistema
+    sistema.comprobar_al_iniciar()
+    ref = sistema.cargar_referencia()
+    if not ref:
+        print("⚠ No hay referencia del sistema: ejecuta «marca2foundry.py actualizar» (no se enlazarán objetos ni conjuros).")
+    return ref
+
+
+def diagnostico():
+    ok = True
+    def linea(bien, texto, ayuda=""):
+        nonlocal ok
+        ok &= bien or ayuda.startswith("(opcional)")
+        print(f"  {'✔' if bien else '✘'} {texto}" + (f"\n      → {ayuda}" if not bien and ayuda else ""))
+    print(f"marca2foundry {VERSION} — diagnóstico")
+    linea(sys.version_info >= (3, 9), f"Python {sys.version.split()[0]}", "Hace falta Python 3.9 o superior")
+    for mod, pip in (("pymupdf", "pymupdf"), ("PIL", "Pillow"), ("numpy", "numpy")):
+        try:
+            __import__(mod); linea(True, f"módulo {pip}")
+        except ImportError:
+            linea(False, f"módulo {pip}", ("(opcional) mejora la detección de mapas y cuadrículas: " if mod == "numpy" else "") + f"pip install {pip}")
+    from m2f.externos import binario
+    node = binario("node")
+    v = subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip() if node else ""
+    linea(bool(node) and int((v.lstrip("v").split(".") or ["0"])[0] or 0) >= 18, f"Node.js {v or '(no encontrado)'}", "Instala Node.js 18+ (https://nodejs.org) para compilar los compendios")
+    linea(os.path.isdir(os.path.join(RAIZ, "node_modules", "@foundryvtt")), "CLI de Foundry (node_modules)", "(opcional) se instala sola la primera vez; o ejecuta «npm install» aquí")
+    tess = binario("tesseract")
+    langs = subprocess.run([tess, "--list-langs"], capture_output=True, text=True).stdout if tess else ""
+    linea(bool(tess), "Tesseract OCR", "(opcional) necesario para PDF escaneados y para reconocer mapas")
+    if tess:
+        linea("spa" in langs.split(), "Tesseract: idioma español (spa)", "(opcional) instala el paquete de idioma «spa» de Tesseract")
+    from m2f import sistema
+    ref = sistema.cargar_referencia()
+    linea(bool(ref), f"referencia del sistema {(ref.get('sistema') or {}).get('version', '')} ({sistema.ruta_referencia()})", "Ejecuta «marca2foundry.py actualizar»")
+    for mod in ("scipy",):
+        try:
+            __import__(mod); linea(True, "módulo scipy")
+        except ImportError:
+            linea(False, "módulo scipy", "(opcional) necesario para leer los números de zona de los mapas: pip install scipy")
+    from m2f.construir import carpeta_foundry
+    d = carpeta_foundry()
+    print(f"  {'✔' if d else '·'} carpeta de datos de Foundry: {d or 'no encontrada (usa --instalar RUTA)'}")
+    print("Todo listo." if ok else "Hay requisitos sin cumplir (ver arriba).")
+    return ok
+
+
+def cmd_extraer(a, pdf=None, salida=None):
+    from m2f import extraer as ex, informe
+    from m2f.foundry import slug
+    from m2f.registro import Registro
+    pdf = pdf or a.pdf
+    salida = salida or a.salida or os.path.join(os.getcwd(), slug(os.path.splitext(os.path.basename(pdf))[0], 50))
+    reg = Registro(os.path.join(salida, "registro.txt"), detallado=a.detallado)
+    pr = ex.extraer(pdf, salida, juego=a.juego, ocr=a.ocr, imagenes_on=not a.sin_imagenes, ref=_ref(), progreso=reg, forzar=a.forzar)
+    r = informe.generar(salida)
+    print(f"Proyecto en {salida}\n  revisión: {r}" + (f"\n  {len(pr['avisos'])} avisos (ver revisión o registro.txt)" if pr.get("avisos") else ""))
+    if getattr(a, "abrir", False):
+        webbrowser.open("file://" + os.path.abspath(r))
+    return salida
+
+
+def cmd_construir(a, carpeta=None):
+    from m2f import construir as co
+    carpeta = carpeta or a.proyecto
+    destino, zipf = co.construir(carpeta, compilar_packs=not a.sin_compilar, autor=a.autor, instalar=a.instalar)
+    print(f"Módulo: {destino}" + (f"\nZIP para instalar: {zipf}" if zipf else ""))
+    return destino, zipf
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"marca2foundry {VERSION}")
+    sub = ap.add_subparsers(dest="orden", required=True)
+    def comunes(p, construir=True, extraer=True):
+        p.add_argument("-v", "--detallado", action="store_true", help="muestra las trazas completas de los errores")
+        if extraer:
+            p.add_argument("--juego", choices=["aventuras", "cronicas"], default="aventuras", help="reglamento de las fichas (por defecto: aventuras)")
+            p.add_argument("--ocr", choices=["auto", "siempre", "nunca"], default="auto", help="OCR para páginas sin texto (por defecto: auto)")
+            p.add_argument("--sin-imagenes", action="store_true", help="no extraer ilustraciones ni mapas")
+            p.add_argument("--forzar", action="store_true", help="vuelve a extraer aunque proyecto.json tenga cambios (guarda copia .bak)")
+            p.add_argument("--abrir", action="store_true", help="abre revision.html en el navegador al terminar")
+        if construir:
+            p.add_argument("--autor", default="", help="autor que figura en el módulo")
+            p.add_argument("--sin-compilar", action="store_true", help="no compilar los compendios (deja solo src/packs en JSON)")
+            p.add_argument("--instalar", nargs="?", const="auto", default=None, metavar="RUTA", help="copia el módulo a Foundry (carpeta Data; sin RUTA la busca sola)")
+    p = sub.add_parser("extraer", help="PDF → proyecto editable"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p, construir=False)
+    p = sub.add_parser("construir", help="proyecto → módulo de Foundry"); p.add_argument("proyecto"); comunes(p, extraer=False)
+    p = sub.add_parser("convertir", help="PDF → módulo en un paso"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p)
+    p = sub.add_parser("lote", help="convierte todos los PDF de una carpeta"); p.add_argument("carpeta"); p.add_argument("-o", "--salida", default="salida"); comunes(p)
+    p = sub.add_parser("revisar", help="regenera y abre revision.html de un proyecto"); p.add_argument("proyecto")
+    sub.add_parser("diagnostico", help="comprueba las dependencias")
+    p = sub.add_parser("interfaz", help="abre la interfaz gráfica en el navegador"); p.add_argument("--carpeta", help="carpeta de proyectos"); p.add_argument("--puerto", type=int, default=8765)
+    p.add_argument("--no-abrir", action="store_true", help="no abre el navegador")
+    p = sub.add_parser("actualizar", help="descarga el sistema La Marca del Este y regenera la referencia"); p.add_argument("--forzar", action="store_true")
+    if len(sys.argv) == 1:          # doble clic en el ejecutable: interfaz gráfica
+        sys.argv.append("interfaz")
+    a = ap.parse_args()
+    t0 = time.time()
+    from m2f.extraer import ErrorPDF
+    from m2f.validar import ProyectoInvalido
+    try:
+        if a.orden == "diagnostico":
+            sys.exit(0 if diagnostico() else 1)
+        elif a.orden == "interfaz":
+            from m2f import interfaz
+            interfaz.lanzar(a.carpeta, a.puerto, not a.no_abrir)
+            return
+        elif a.orden == "actualizar":
+            from m2f import sistema
+            hecho, cambios = sistema.actualizar(forzar=a.forzar)
+            print("Referencia actualizada." if hecho else "Sin cambios.")
+            if cambios:
+                print(f"⚠ El formato de {len(cambios)} tipos de documento ha cambiado (detalles en {os.path.join(sistema.USUARIO, 'cambios_formato.json')}). "
+                      "Las fichas se generan a partir de las plantillas nuevas; revisa el módulo tras convertir.")
+        elif a.orden == "revisar":
+            from m2f import informe
+            webbrowser.open("file://" + os.path.abspath(informe.generar(a.proyecto)))
+        elif a.orden == "extraer":
+            cmd_extraer(a)
+        elif a.orden == "construir":
+            cmd_construir(a)
+        elif a.orden == "convertir":
+            cmd_construir(a, cmd_extraer(a))
+        elif a.orden == "lote":
+            from m2f.foundry import slug
+            pdfs = sorted(glob.glob(os.path.join(a.carpeta, "*.pdf")) + glob.glob(os.path.join(a.carpeta, "*.PDF")))
+            if not pdfs:
+                raise ErrorPDF(f"No hay PDF en {a.carpeta}")
+            os.makedirs(a.salida, exist_ok=True)
+            resumen = []
+            for n, pdf in enumerate(pdfs, 1):
+                print(f"\n[{n}/{len(pdfs)}] {os.path.basename(pdf)}")
+                try:
+                    carpeta = cmd_extraer(a, pdf, os.path.join(a.salida, slug(os.path.splitext(os.path.basename(pdf))[0], 50)))
+                    resumen.append((pdf, cmd_construir(a, carpeta)[1] or carpeta, ""))
+                except KeyboardInterrupt:
+                    raise
+                except Exception as e:  # noqa: BLE001 — sigue con el resto
+                    resumen.append((pdf, "", str(e).splitlines()[0]))
+                    print(f"  ✘ {e}")
+            print("\nResumen:")
+            with open(os.path.join(a.salida, "resumen.txt"), "w", encoding="utf-8") as f:
+                for pdf, r, err in resumen:
+                    l = f"  {'✔' if not err else '✘'} {os.path.basename(pdf)} → {r or err}"
+                    print(l); f.write(l + "\n")
+            if any(err for _, _, err in resumen):
+                sys.exit(1)
+    except (ErrorPDF, ProyectoInvalido, RuntimeError) as e:
+        print(f"✘ {e}", file=sys.stderr)
+        if getattr(a, "detallado", False):
+            raise
+        sys.exit(1)
+    except KeyboardInterrupt:
+        print("\nInterrumpido.", file=sys.stderr)
+        sys.exit(130)
+    print(f"Hecho en {time.time() - t0:.0f} s.")
+
+
+if __name__ == "__main__":
+    main()

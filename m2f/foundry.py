@@ -321,7 +321,8 @@ class Modulo:
             usados.append(k)
         if assets_origen and os.path.isdir(assets_origen):
             # la galería (todas las imágenes del PDF) solo se copia en lo que usa el módulo (retratos elegidos en el editor)
-            shutil.copytree(assets_origen, os.path.join(destino, "assets"), ignore=shutil.ignore_patterns("galeria"))
+            shutil.copytree(assets_origen, os.path.join(destino, "assets"),
+                            ignore=lambda d, n: ["galeria"] if os.path.samefile(d, assets_origen) and "galeria" in n else [])
             texto = json.dumps(self.docs, ensure_ascii=False)
             for rel in set(re.findall(r"/assets/(galeria/[^\s\"']+?\.webp)", texto)):
                 o = os.path.join(assets_origen, rel)

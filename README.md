@@ -106,12 +106,17 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
   **Elegir retrato y recorte del token…** abre la **galería con todas las imágenes del PDF** (las de la página de la ficha primero): eliges una
   y ajustas el círculo del token (arrastrar para moverlo, esquina o rueda del ratón para el tamaño). Al construir se recorta el token de 400×400.
 - **Objetos, tablas y tesoros**: incluir o no, nombre y tipo.
-- **Imágenes y mapas**: mapa o ilustración y nombre. En los mapas, **Pines y cuadrícula…** abre el plano a pantalla completa:
+- **Imágenes y mapas**: mapa o ilustración y nombre. Debajo, la **galería del PDF** con las imágenes que no se han detectado:
+  **+ mapa** (crea una escena) o **+ ilustración**. En los mapas, **Pines y cuadrícula…** abre el plano a pantalla completa:
   - **pines**: arrástralos para recolocarlos; pulsa una clave (en rojo las que faltan) y después el punto del mapa para colocarla; «quitar» borra el seleccionado.
   - **cuadrícula**: se superpone al plano. Ajusta el tamaño de la casilla (px del plano), el desplazamiento X/Y, la distancia por casilla, las unidades
     y la opacidad en Foundry, o usa **📏 Medir**: pulsa dos cruces de la cuadrícula a N casillas en la misma fila o columna. Al construir, la escena
     se escala para que la casilla mida 100 px y el fondo se desplaza para que la cuadrícula del plano coincida con la de Foundry (pines y tokens incluidos).
-- **Diario**: renombrar páginas, **fusionar** una página con la siguiente o **dividirla** por uno de sus subtítulos.
+- **Diario**: editor de páginas. A la izquierda, la lista de páginas con **buscador** de texto; a la derecha, el contenido de la página
+  bloque a bloque y editable: párrafos (con negrita, cursiva y subrayado), **texto para leer en voz alta**, listas, títulos (1–4), bloques de
+  estadísticas (con su ficha), tablas e imágenes. Cada bloque se puede cambiar de tipo, subir, bajar, quitar, insertar otro debajo
+  (párrafo, texto para leer, título, lista, imagen —también de la galería del PDF— o ficha) o **empezar una página nueva** en él.
+  Las páginas se renombran, se reordenan, se fusionan con la siguiente, se borran o se crean. **Vista previa** muestra la página como quedará en Foundry.
 
 Fuera de la interfaz, **Guardar proyecto.json** descarga el archivo corregido; dentro, guarda directamente. Muestra también los avisos de la extracción.
 

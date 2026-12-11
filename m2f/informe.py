@@ -39,6 +39,19 @@ button.p{border:1px solid #ccc;background:#f6f6f6;border-radius:3px;cursor:point
 .gal figure.sel{border-color:var(--r)}.gal small{display:block;text-align:center;color:#666}
 .rec{position:absolute;border:2px solid #ff0;box-shadow:0 0 0 9999px #0008;cursor:move;touch-action:none;border-radius:50%}.rec i{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;background:#ff0;border-radius:3px;cursor:nwse-resize}
 .mret{display:inline-block;width:46px;height:46px;border-radius:50%;background:#eee no-repeat;vertical-align:middle}
+.dia{display:grid;grid-template-columns:270px 1fr;gap:12px;min-height:70vh}.pags{border-right:1px solid var(--b);padding-right:8px;max-height:80vh;overflow:auto;position:sticky;top:60px}
+.pags ol{padding-left:26px;margin:6px 0}.pags li{cursor:pointer;padding:3px 4px;border-radius:4px;margin:1px 0}.pags li:hover{background:#f3eee8}.pags li.on{background:#f1ddd9;font-weight:600}
+.pags li small{display:block;color:#888;font-weight:400}.dcab{position:sticky;top:52px;background:#fff;z-index:3;padding:6px 0;border-bottom:1px solid var(--b);margin-bottom:6px}
+.dnom{font-size:18px!important;font-weight:600;margin-bottom:6px}.dbot{display:flex;flex-wrap:wrap;gap:4px}
+.bq{display:grid;grid-template-columns:120px 1fr auto;gap:6px;padding:3px 0;border-bottom:1px dashed #eee;position:relative}.bq:hover{background:#fcfaf7}
+.bqiz select{width:100%;font-size:12px}.bqde{opacity:.25;white-space:nowrap}.bq:hover .bqde{opacity:1}.bqde button{padding:0 5px}
+.ed{outline:none;padding:3px 6px;border-radius:3px;min-height:1.4em}.ed:focus{background:#fff;box-shadow:0 0 0 1px #c9b8a6}.t-leer .ed{background:#f5efe3;border-left:4px solid #b08a50;font-style:italic}
+.t-li .ed::before{content:"• ";color:#999}.ed.h{font-weight:700;color:var(--r)}.ed.h1{font-size:22px}.ed.h2{font-size:19px}.ed.h3{font-size:16px}.ed.h4{font-size:14px}
+.t-ficha .bqc{background:#f4f4f8;padding:4px;border-radius:4px}.t-ficha textarea{font-style:italic;font-size:12px}.bqimg{max-width:100%;max-height:260px;display:block;margin-top:4px}
+.menu{grid-column:1/-1;background:#f6f1ea;padding:4px;border-radius:4px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;font-size:12px}
+.vista{max-width:760px;font-family:Georgia,serif;font-size:15px;line-height:1.55}.vista img{max-width:100%}.vista blockquote{background:#f5efe3;border-left:4px solid #b08a50;margin:8px 0;padding:6px 12px;font-style:italic}
+.vista h1,.vista h2,.vista h3,.vista h4{color:var(--r);font-family:system-ui,sans-serif}.vficha{background:#f4f4f8;padding:6px 10px;border-radius:4px;margin:6px 0;font-size:13px}
+.vista table{width:auto;margin:6px 0}
 #estado{position:fixed;bottom:12px;right:12px;background:#222;color:#fff;padding:8px 14px;border-radius:6px;display:none;z-index:10}
 </style>
 <header><h1>Revisión: <span id="t"></span></h1>
@@ -157,9 +170,21 @@ lista('tab', 'Tablas', P.tablas, ['Nombre', 'Dado', 'Resultados'], (t) => `<td><
 lista('tes', 'Tesoros', P.tesoros || [], ['Dónde', 'Tesoro', 'Valor (mo)', 'Pág.'], (t) => `<td><input type="text" data-k="seccion"><div class="ficha">${e(t.frase.slice(0, 200))}</div></td>
   <td>${e(Object.entries(t.monedas).map(([k, v]) => v + ' ' + k).concat(t.objetos.map(o => o.cantidad + ' × ' + o.que + ' (' + o.valor_unidad + ' ' + o.unidad + ')')).join(', '))}</td><td><input type="number" data-k="valor_mo"></td><td>${t.pag ?? ''}</td>`);
 
-// ---------- imágenes
-const ti2 = pestana('img', 'Imágenes y mapas', P.imagenes.length); const g = $('<div class="grid"></div>');
-P.imagenes.forEach(x => {
+// ---------- imágenes: las detectadas y la galería con todas las imágenes del PDF
+const ti2 = pestana('img', 'Imágenes y mapas', P.imagenes.length);
+function anadirDeGaleria(it, tipo) {
+  let k = P.imagenes.findIndex(i => i.archivo === it.archivo);
+  if (k < 0) { P.imagenes.push({archivo: it.archivo, pag: it.pag, ancho: it.ancho, alto: it.alto, tipo, incluir: true, zonas: [],
+      nombre: tipo === 'mapa' ? `Mapa (pág. ${it.pag})` : `Ilustración (pág. ${it.pag})`, manual: true}); k = P.imagenes.length - 1; }
+  else { P.imagenes[k].tipo = tipo; P.imagenes[k].incluir = true; }
+  tabs.img[0].querySelector('small').textContent = `(${P.imagenes.length})`; return k;
+}
+// imágenes de la galería que ya están entre las detectadas (otro archivo, misma página y proporción)
+const yaDetectada = (g) => P.imagenes.some(i => i.archivo === g.archivo || (i.pag === g.pag && i.ancho && Math.abs(g.ancho / g.alto - i.ancho / i.alto) < 0.05 * (i.ancho / i.alto)));
+function pintarImagenes() {
+  ti2.innerHTML = ''; const g = $('<div class="grid"></div>');
+  if (!P.imagenes.length) ti2.appendChild($(`<p class="avisos"><b>No se ha detectado ninguna ilustración ni mapa.</b> Añádelos desde la galería del PDF de abajo.</p>`));
+  P.imagenes.forEach(x => {
   const fz = $(`<figure><img src="assets/${e(x.archivo)}" loading="lazy"><figcaption><label><input type="checkbox" class="inc"> incluir</label>
     <select data-k="tipo"><option value="mapa">mapa (escena)</option><option value="ilustracion">ilustración</option></select>
     <input type="text" data-k="nombre"><small class="inf"></small><button class="p bmapa" type="button" style="margin-top:4px">📍 Pines y cuadrícula…</button></figcaption></figure>`);
@@ -171,27 +196,141 @@ P.imagenes.forEach(x => {
   const cb = fz.querySelector('.inc'); cb.checked = x.incluir !== false; cb.onchange = () => { x.incluir = cb.checked; upd(); }; fz.querySelector('select').addEventListener('change', upd); upd();
   fz.querySelector('img').onclick = () => { const z = document.getElementById('zoom'); z.querySelector('img').src = fz.querySelector('img').src; z.style.display = 'flex'; };
   g.appendChild(fz);
-}); ti2.appendChild(g);
-
-// ---------- diario: renombrar, fusionar, dividir
-const td = pestana('dia', 'Diario', P.diario.length);
-function pintarDiario() {
-  td.innerHTML = '<p>Renombra las páginas, <b>fusiona</b> una página con la siguiente o <b>divide</b> una página por uno de sus subtítulos.</p>';
-  const ol = document.createElement('ol'); td.appendChild(ol);
-  P.diario.forEach((p, i) => {
-    const li = $(`<li style="margin-bottom:6px"><input type="text" style="width:55%"> <small>${p.bloques.length} bloques · pág. ${p.pag}</small>
-      ${i < P.diario.length - 1 ? '<button class="p" data-a="fus">⤓ fusionar con la siguiente</button>' : ''} <details style="display:inline-block"><summary class="p">dividir…</summary><div class="bloques"></div></details></li>`);
-    const inp = li.querySelector('input'); inp.value = p.nombre; inp.oninput = () => p.nombre = inp.value;
-    const bf = li.querySelector('[data-a=fus]'); if (bf) bf.onclick = () => { const s = P.diario[i + 1]; p.bloques.push({t: 'h', nivel: 2, texto: s.nombre}, ...s.bloques); P.diario.splice(i + 1, 1); pintarDiario(); aviso('Páginas fusionadas'); };
-    const bl = li.querySelector('.bloques');
-    p.bloques.forEach((b, j) => { if (j === 0) return; const txt = b.t === 'h' ? '<b>' + e(b.texto) + '</b>' : e((b.html || b.texto || ('[' + b.t + ']')).replace(/<[^>]+>/g, '').slice(0, 90));
-      const row = $(`<div>${b.t === 'h' ? '<button class="p">✂ nueva página aquí</button> ' : ''}${txt}</div>`); const bt = row.querySelector('button');
-      if (bt) bt.onclick = () => { const resto = p.bloques.splice(j); const h = resto.shift(); P.diario.splice(i + 1, 0, {nombre: h.texto, bloques: resto, pag: p.pag}); pintarDiario(); aviso('Página dividida'); };
-      bl.appendChild(row); });
-    ol.appendChild(li);
-  });
+  }); ti2.appendChild(g);
+  const gal = (P.galeria || []).filter(i => !yaDetectada(i));
+  ti2.appendChild($(`<h3>Galería del PDF <small>(${gal.length} imágenes más)</small></h3>`));
+  ti2.appendChild($(`<p class="ficha">Todas las imágenes del PDF. Añade como <b>mapa</b> (crea una escena) o como <b>ilustración</b> (va al diario de ilustraciones) las que falten.${P.galeria ? '' : ' Este proyecto no tiene galería: se crea al abrir el editor si el PDF sigue en su sitio.'}</p>`));
+  const gg = $('<div class="grid"></div>');
+  gal.forEach(it => { const f = $(`<figure><img src="assets/${e(it.min)}" loading="lazy"><figcaption><small>pág. ${it.pag} · ${it.ancho}×${it.alto}</small><br>
+      <button class="p" data-t="mapa">+ mapa</button> <button class="p" data-t="ilustracion">+ ilustración</button></figcaption></figure>`);
+    f.querySelector('img').onclick = () => { const z = g$('zoom'); z.querySelector('img').src = `assets/${it.archivo}`; z.style.display = 'flex'; };
+    f.querySelectorAll('button').forEach(b => b.onclick = () => { anadirDeGaleria(it, b.dataset.t); pintarImagenes(); aviso(b.dataset.t === 'mapa' ? 'Añadido como mapa' : 'Añadida como ilustración'); });
+    gg.appendChild(f); });
+  ti2.appendChild(gg);
 }
-pintarDiario();
+
+// ---------- diario: editor de páginas y bloques
+const td = pestana('dia', 'Diario', P.diario.length);
+const D_ = {pag: 0, vista: false, filtro: ''};
+const TIPOS = [['p', 'Párrafo'], ['leer', 'Leer en voz alta'], ['li', 'Lista'], ['h1', 'Título 1'], ['h2', 'Título 2'], ['h3', 'Título 3'], ['h4', 'Título 4']];
+const tipoDe = (b) => b.t === 'h' ? 'h' + Math.min(4, b.nivel || 2) : b.t;
+const plano = (h) => String(h ?? '').replace(/<[^>]+>/g, '');
+function limpiar(h) {   // solo negrita, cursiva, subrayado y saltos de línea
+  const d = document.createElement('div'); d.innerHTML = h;
+  const sal = (n) => [...n.childNodes].map(c => { if (c.nodeType === 3) return e(c.textContent);
+    if (c.nodeType !== 1) return ''; const t = c.tagName.toLowerCase(), m = {b: 'strong', strong: 'strong', i: 'em', em: 'em', u: 'u', sup: 'sup', sub: 'sub'}[t];
+    if (t === 'br') return '<br>'; const dentro = sal(c); if (m) return `<${m}>${dentro}</${m}>`; return (t === 'div' || t === 'p') && dentro ? '<br>' + dentro : dentro; }).join('');
+  return sal(d).replace(/^(<br>)+|(<br>)+$/g, '');
+}
+const textoPagina = (p) => p.bloques.map(b => b.t === 'h' || b.t === 'ficha' ? b.texto : b.t === 'img' ? (P.imagenes[b.imagen] || {}).nombre : plano(b.html)).join(' ').toLowerCase();
+function pintarDiario() {
+  D_.pag = Math.max(0, Math.min(D_.pag, P.diario.length - 1));
+  td.innerHTML = `<div class="dia"><div class="pags"><input type="text" id="d-busca" placeholder="🔍 buscar en el diario…">
+    <ol id="d-lista"></ol><button class="p" id="d-nueva">+ página nueva</button></div><div class="pagina" id="d-pag"></div></div>`;
+  const bus = g$('d-busca'); bus.value = D_.filtro; bus.oninput = () => { D_.filtro = bus.value; pintarLista(); };
+  g$('d-nueva').onclick = () => { P.diario.splice(D_.pag + 1, 0, {nombre: 'Página nueva', pag: (P.diario[D_.pag] || {}).pag, bloques: [{t: 'p', html: ''}]}); D_.pag++; pintarDiario(); };
+  pintarLista(); pintarPagina();
+  tabs.dia[0].querySelector('small').textContent = `(${P.diario.length})`;
+}
+function pintarLista() {
+  const ol = g$('d-lista'); ol.innerHTML = ''; const f = D_.filtro.trim().toLowerCase();
+  P.diario.forEach((p, i) => {
+    if (f && !(p.nombre.toLowerCase().includes(f) || textoPagina(p).includes(f))) return;
+    const li = $(`<li class="${i === D_.pag ? 'on' : ''}" value="${i + 1}"><span>${e(p.nombre)}</span><small>pág. ${p.pag ?? '—'} · ${p.bloques.length}</small></li>`);
+    li.onclick = () => { D_.pag = i; pintarDiario(); }; ol.appendChild(li);
+  });
+  if (!ol.children.length) ol.appendChild($('<p class="ficha">Ninguna página contiene ese texto.</p>'));
+}
+function pintarPagina() {
+  const cont = g$('d-pag'), p = P.diario[D_.pag]; cont.innerHTML = '';
+  if (!p) { cont.innerHTML = '<p>No hay páginas.</p>'; return; }
+  const i = D_.pag;
+  const cab = $(`<div class="dcab"><input type="text" class="dnom"><div class="dbot">
+    <button class="p" data-a="vista">${D_.vista ? '✎ Editar' : '👁 Vista previa'}</button>
+    <span class="fmt"><button class="p" data-f="bold" title="Negrita"><b>N</b></button><button class="p" data-f="italic" title="Cursiva"><i>C</i></button><button class="p" data-f="underline" title="Subrayado"><u>S</u></button></span>
+    <button class="p" data-a="sube" ${i ? '' : 'disabled'}>↑ subir página</button><button class="p" data-a="baja" ${i < P.diario.length - 1 ? '' : 'disabled'}>↓ bajar</button>
+    <button class="p" data-a="fus" ${i < P.diario.length - 1 ? '' : 'disabled'}>⤓ fusionar con la siguiente</button><button class="p" data-a="borra">🗑 borrar página</button></div></div>`);
+  const nom = cab.querySelector('.dnom'); nom.value = p.nombre; nom.oninput = () => { p.nombre = nom.value; pintarLista(); };
+  cab.querySelectorAll('[data-f]').forEach(b => b.onmousedown = (ev) => { ev.preventDefault(); document.execCommand(b.dataset.f); });
+  cab.querySelector('.fmt').style.display = D_.vista ? 'none' : '';
+  const acc = {vista: () => { D_.vista = !D_.vista; },
+    sube: () => { [P.diario[i - 1], P.diario[i]] = [P.diario[i], P.diario[i - 1]]; D_.pag--; },
+    baja: () => { [P.diario[i + 1], P.diario[i]] = [P.diario[i], P.diario[i + 1]]; D_.pag++; },
+    fus: () => { const s = P.diario[i + 1]; p.bloques.push({t: 'h', nivel: 2, texto: s.nombre}, ...s.bloques); P.diario.splice(i + 1, 1); aviso('Páginas fusionadas'); },
+    borra: () => { if (!confirm(`¿Borrar la página «${p.nombre}» y su contenido?`)) return false; P.diario.splice(i, 1); aviso('Página borrada'); }};
+  cab.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { if (acc[b.dataset.a]() !== false) pintarDiario(); });
+  cont.appendChild(cab);
+  if (D_.vista) { cont.appendChild($(`<div class="vista">${vistaPagina(p)}</div>`)); return; }
+  if (!p.bloques.length) p.bloques.push({t: 'p', html: ''});
+  p.bloques.forEach((b, j) => cont.appendChild(bloque(p, b, j)));
+}
+function vistaPagina(p) {
+  let h = '', lista = false;
+  p.bloques.forEach(b => {
+    if (b.t !== 'li' && lista) { h += '</ul>'; lista = false; }
+    if (b.t === 'p') h += `<p>${b.html}</p>`;
+    else if (b.t === 'leer') h += `<blockquote>${b.html}</blockquote>`;
+    else if (b.t === 'li') { if (!lista) { h += '<ul>'; lista = true; } h += `<li>${b.html}</li>`; }
+    else if (b.t === 'h') h += `<h${b.nivel}>${e(b.texto)}</h${b.nivel}>`;
+    else if (b.t === 'ficha') { const a = P.actores[b.actor]; h += `<div class="vficha"><b>${e(a ? a.datos.nombre : '¿?')}</b><br><em>${e(b.texto)}</em></div>`; }
+    else if (b.t === 'tabla') h += tablaHtml(b.grupo);
+    else if (b.t === 'img') { const im = P.imagenes[b.imagen]; if (im && im.incluir !== false) h += `${im.tipo === 'mapa' ? `<p><b>Mapa:</b> ${e(im.nombre)}</p>` : ''}<img src="assets/${e(im.archivo)}">`; }
+  });
+  return h + (lista ? '</ul>' : '');
+}
+function tablaHtml(grupo) {
+  const t = (P.tablas_html || {})[String(grupo)]; const docs = P.tablas.filter(x => x.grupo === grupo);
+  let h = t ? `<table><tr><th>${e(t.dado)}</th>${t.columnas.map(c => `<th>${e(c)}</th>`).join('')}</tr>${t.filas.map(f => `<tr><td>${f.rango[0]}${f.rango[1] !== f.rango[0] ? '–' + f.rango[1] : ''}</td>${f.celdas.map(c => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</table>` : '';
+  return h + (docs.length ? `<p class="ficha">Tablas aleatorias: ${docs.map(d => e(d.nombre)).join(', ')}</p>` : '');
+}
+function opcImagenes(sel) {
+  return P.imagenes.map((im, k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${im.tipo === 'mapa' ? '🗺' : '🖼'} pág. ${im.pag} · ${e(im.nombre)}${im.incluir === false ? ' (excluida)' : ''}</option>`).join('')
+    + ((P.galeria || []).some(g => !yaDetectada(g)) ? `<optgroup label="Galería del PDF">${(P.galeria || []).filter(g => !yaDetectada(g)).map(g => `<option value="g:${e(g.archivo)}">pág. ${g.pag} · ${e(g.archivo.split('/').pop())}</option>`).join('')}</optgroup>` : '');
+}
+function bloque(p, b, j) {
+  const tipo = tipoDe(b), fijo = ['ficha', 'tabla', 'img'].includes(b.t);
+  const row = $(`<div class="bq t-${b.t}"><div class="bqiz">${fijo ? `<span class="tag">${{ficha: 'ficha', tabla: 'tabla', img: 'imagen'}[b.t]}</span>` : `<select>${TIPOS.map(([v, n]) => `<option value="${v}" ${v === tipo ? 'selected' : ''}>${n}</option>`).join('')}</select>`}</div>
+    <div class="bqc"></div><div class="bqde"><button class="p" data-a="sube" title="Subir" ${j ? '' : 'disabled'}>↑</button><button class="p" data-a="baja" title="Bajar" ${j < p.bloques.length - 1 ? '' : 'disabled'}>↓</button>
+    <button class="p" data-a="mas" title="Añadir debajo">＋</button><button class="p" data-a="corta" title="Empezar una página nueva aquí" ${j ? '' : 'disabled'}>✂</button><button class="p" data-a="borra" title="Quitar">✕</button></div></div>`);
+  const c = row.querySelector('.bqc');
+  if (b.t === 'p' || b.t === 'leer' || b.t === 'li') {
+    const ed = $(`<div class="ed" contenteditable="true"></div>`); ed.innerHTML = b.html || ''; ed.oninput = () => { b.html = limpiar(ed.innerHTML); }; c.appendChild(ed);
+  } else if (b.t === 'h') {
+    const ed = $(`<div class="ed h h${Math.min(4, b.nivel || 2)}" contenteditable="plaintext-only"></div>`); ed.textContent = b.texto || ''; ed.oninput = () => { b.texto = ed.textContent; }; c.appendChild(ed);
+  } else if (b.t === 'ficha') {
+    const sel = $(`<select>${P.actores.map((a, k) => `<option value="${k}" ${k === b.actor ? 'selected' : ''}>${e(a.datos.nombre)}</option>`).join('')}</select>`);
+    sel.onchange = () => { b.actor = +sel.value; }; const ta = $(`<textarea rows="2"></textarea>`); ta.value = b.texto || ''; ta.oninput = () => { b.texto = ta.value; };
+    c.append($('<span class="ficha">Bloque de estadísticas enlazado a la ficha: </span>'), sel, ta);
+  } else if (b.t === 'tabla') {
+    c.innerHTML = tablaHtml(b.grupo) || '<p class="ficha">Tabla sin contenido.</p>';
+  } else if (b.t === 'img') {
+    const sel = $(`<select style="max-width:100%">${opcImagenes(b.imagen)}</select>`); const im = P.imagenes[b.imagen];
+    sel.onchange = () => { let v = sel.value; if (v.startsWith('g:')) { const it = P.galeria.find(g => g.archivo === v.slice(2)); v = anadirDeGaleria(it, 'ilustracion'); pintarImagenes(); } b.imagen = +v; pintarPagina(); };
+    c.append(sel); if (im) c.appendChild($(`<img class="bqimg ${im.incluir === false ? 'off' : ''}" src="assets/${e(im.archivo)}" loading="lazy">`));
+  }
+  const s = row.querySelector('.bqiz select');
+  if (s) s.onchange = () => { const v = s.value; const txt = b.t === 'h' ? e(b.texto || '') : b.html || '';
+    if (v.startsWith('h')) { b.t = 'h'; b.nivel = +v[1]; b.texto = plano(txt).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'); delete b.html; }
+    else { b.t = v; b.html = txt; delete b.texto; delete b.nivel; } pintarPagina(); };
+  const acc = {sube: () => { [p.bloques[j - 1], p.bloques[j]] = [p.bloques[j], p.bloques[j - 1]]; },
+    baja: () => { [p.bloques[j + 1], p.bloques[j]] = [p.bloques[j], p.bloques[j + 1]]; },
+    borra: () => { p.bloques.splice(j, 1); },
+    corta: () => { const resto = p.bloques.splice(j); const nombre = resto[0].t === 'h' ? resto.shift().texto : 'Página nueva';
+      P.diario.splice(D_.pag + 1, 0, {nombre, bloques: resto, pag: p.pag}); D_.pag++; aviso('Página dividida'); pintarDiario(); return false; },
+    mas: () => { menuAnadir(row, p, j); return false; }};
+  row.querySelectorAll('.bqde [data-a]').forEach(x => x.onclick = () => { if (acc[x.dataset.a]() !== false) pintarPagina(); });
+  return row;
+}
+function menuAnadir(row, p, j) {
+  row.querySelector('.menu')?.remove();
+  const m = $(`<div class="menu">Añadir debajo: <button class="p" data-t="p">Párrafo</button><button class="p" data-t="leer">Leer en voz alta</button><button class="p" data-t="h">Título</button>
+    <button class="p" data-t="li">Lista</button>${P.imagenes.length || (P.galeria || []).length ? '<button class="p" data-t="img">Imagen</button>' : ''}${P.actores.length ? '<button class="p" data-t="ficha">Ficha</button>' : ''}<button class="p" data-t="x">✕</button></div>`);
+  m.querySelectorAll('button').forEach(x => x.onclick = () => { const t = x.dataset.t; if (t === 'x') { m.remove(); return; }
+    const nb = t === 'h' ? {t: 'h', nivel: 3, texto: 'Título'} : t === 'img' ? {t: 'img', imagen: 0} : t === 'ficha' ? {t: 'ficha', actor: 0, texto: ''} : {t, html: ''};
+    if (t === 'img' && !P.imagenes.length) nb.imagen = anadirDeGaleria(P.galeria[0], 'ilustracion');
+    p.bloques.splice(j + 1, 0, nb); pintarPagina(); const nuevo = g$('d-pag').querySelectorAll('.bq')[j + 1]; nuevo?.querySelector('.ed')?.focus(); });
+  row.appendChild(m);
+}
 
 // ---------- construir para Aventuras o Crónicas
 const sp = document.getElementById('para'); sp.value = P.construir_para || P.juego || 'aventuras';
@@ -318,6 +457,9 @@ g$('mr-sin').onclick = () => { const a = R_.a; a.retrato = null; a.token = null;
 g$('mr-ok').onclick = () => { const a = R_.a; if (!R_.archivo) { cerrarRet(); return; } a.retrato = R_.archivo; a.recorte = R_.rec; a.token = null; a.retrato_cambiado = true;
   cerrarRet(); R_.cb && R_.cb(); aviso('Retrato elegido: el token se recortará al construir'); };
 window.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { g$('mmapa').classList.remove('on'); cerrarRet(); } });
+
+pintarImagenes();
+pintarDiario();
 
 // ---------- guardar / construir
 async function guardar() {

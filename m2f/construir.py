@@ -57,6 +57,7 @@ def _miniaturas(assets, imgs):
             continue
         with Image.open(src) as i:
             i.thumbnail((400, 400))
+            os.makedirs(os.path.dirname(os.path.join(d, im["archivo"])), exist_ok=True)   # imágenes añadidas desde galeria/
             i.save(os.path.join(d, im["archivo"]), "WEBP", quality=75)
 
 
@@ -198,6 +199,8 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                         zonas_pag.setdefault(clave, []).append((len(paginas) + 1, pg.get("pag"), re.split(r"[.:;]", tit)[0][:50]))
                 elif t == "h" and b.get("nivel", 9) <= 2:
                     zona_actual = None
+            if t in ("p", "leer", "li") and not re.sub(r"<[^>]+>|&nbsp;|\s", "", b.get("html") or ""):
+                continue      # párrafo vacío (borrado en el editor)
             if t == "p":
                 partes.append(f"<p>{enl.aplicar(b['html'], hechos)}</p>")
             elif t == "leer":

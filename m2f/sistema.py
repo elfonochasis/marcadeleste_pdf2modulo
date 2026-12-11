@@ -37,13 +37,17 @@ def ruta_referencia():
     if not cands:
         return None
     def ver(r):
+        # (versión del sistema, fecha del último cambio del repositorio): una referencia de la misma versión pero de un commit
+        # posterior (compendios corregidos sin cambiar de versión) también es más reciente
         try:
             with open(r, encoding="utf-8") as f:
-                cab = f.read(400)
+                cab = f.read(600)
             i = cab.find('"version":"')
-            return _version_tupla(cab[i + 11: cab.find('"', i + 11)]) if i >= 0 else (0,)
+            v = _version_tupla(cab[i + 11: cab.find('"', i + 11)]) if i >= 0 else (0,)
+            j = cab.find('"fecha_commit":"')
+            return (v, cab[j + 16: cab.find('"', j + 16)] if j >= 0 else "")
         except OSError:
-            return (0,)
+            return ((0,), "")
     return max(cands, key=ver)
 
 
@@ -82,6 +86,37 @@ def version_remota(timeout=8):
         return json.loads(resp.read().decode("utf-8")).get("version")
 
 
+def commit_remoto(timeout=8):
+    """Último commit de la rama del sistema (git ls-remote o la API de GitHub); None si no se puede saber."""
+    if shutil.which("git"):
+        try:
+            r = subprocess.run(["git", "ls-remote", f"https://github.com/{REPO}.git", f"refs/heads/{RAMA}"], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", timeout=timeout)
+            if r.returncode == 0 and r.stdout.strip():
+                return r.stdout.split()[0]
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/commits/{RAMA}",
+                                     headers={"Accept": "application/vnd.github.sha", "User-Agent": "marca2foundry"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            t = resp.read().decode("utf-8").strip()
+            return t if len(t) == 40 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _commit_local(repo):
+    try:
+        r = subprocess.run(["git", "-C", repo, "log", "-1", "--format=%H %cI"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode == 0 and r.stdout.strip():
+            sha, fecha = r.stdout.split()
+            return sha, fecha
+    except Exception:  # noqa: BLE001
+        pass
+    return None, None
+
+
 # ---------------------------------------------------------------- referencia
 def _limpia(d):
     d = dict(d)
@@ -106,7 +141,10 @@ def _claves(d, pref=""):
 def generar_referencia(repo, destino=REF_USUARIO, progreso=print):
     sysj = json.load(open(os.path.join(repo, "system.json"), encoding="utf-8"))
     src = os.path.join(repo, "src", "packs")
-    ref = {"sistema": {"id": sysj["id"], "version": sysj["version"], "fecha": time.strftime("%Y-%m-%d")},
+    sha, fecha_commit = _commit_local(repo)
+    sha = sha or getattr(generar_referencia, "_sha", None)
+    ref = {"sistema": {"id": sysj["id"], "version": sysj["version"], "fecha_commit": fecha_commit or time.strftime("%Y-%m-%dT%H:%M:%S"),
+                       "fecha": time.strftime("%Y-%m-%d"), "commit": sha},
            "objetos": [], "indice": [], "clases": {}, "plantillas": {}, "formato": {}}
     for pack in sorted(os.listdir(src)):
         juego = pack.split("-")[0]
@@ -172,21 +210,77 @@ def comparar_formato(viejo, nuevo):
     return cambios
 
 
+def diferencias(vieja, nueva):
+    """Qué ha cambiado en los compendios entre dos referencias: por compendio, entradas nuevas, quitadas y modificadas."""
+    import hashlib
+    def por_pack(ref):
+        out = {}
+        docs = {o["uuid"]: o["doc"] for o in (ref or {}).get("objetos", []) + (ref or {}).get("actores", [])}
+        for e in (ref or {}).get("indice", []):
+            d = docs.get(e["uuid"])
+            h = hashlib.md5(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest() if d else None
+            out.setdefault(e["pack"], {})[e["uuid"]] = (e["name"], h)
+        return out
+    a, b = por_pack(vieja), por_pack(nueva)
+    res = {}
+    for pack in sorted(set(a) | set(b)):
+        va, vb = a.get(pack, {}), b.get(pack, {})
+        nuevas = sorted(vb[u][0] for u in set(vb) - set(va))
+        quitadas = sorted(va[u][0] for u in set(va) - set(vb))
+        cambiadas = sorted(vb[u][0] for u in set(va) & set(vb) if va[u][1] != vb[u][1] or va[u][0] != vb[u][0])
+        if nuevas or quitadas or cambiadas:
+            res[pack] = {"nuevas": nuevas, "quitadas": quitadas, "cambiadas": cambiadas}
+    return res
+
+
+def estado(consultar=True, timeout=8):
+    """Para la interfaz: referencia en uso y lo último que hay en GitHub."""
+    ref = cargar_referencia()
+    s = ref.get("sistema") or {}
+    import collections
+    por_juego = collections.Counter((e["juego"], e["type"]) for e in ref.get("indice", []))
+    out = {"version": s.get("version"), "commit": (s.get("commit") or "")[:7], "fecha": s.get("fecha_commit") or s.get("fecha"),
+           "entradas": len(ref.get("indice", [])), "remota": None, "commit_remoto": None, "hay_nueva": False, "error": None,
+           "resumen": {j: {"criaturas": por_juego[(j, "npc")], "conjuros": por_juego[(j, "spell")],
+                           "objetos": sum(por_juego[(j, t)] for t in ("weapon", "armor", "equipment", "consumable")), "tablas": por_juego[(j, "RollTable")]}
+                       for j in JUEGOS},
+           "ultimos_cambios": None}
+    try:
+        with open(os.path.join(USUARIO, "ultimos_cambios.json"), encoding="utf-8") as f:
+            out["ultimos_cambios"] = json.load(f)
+    except (OSError, ValueError):
+        pass
+    if consultar and not os.environ.get("MARCA2FOUNDRY_SIN_RED"):
+        try:
+            out["remota"] = version_remota(timeout)
+            c = commit_remoto(timeout)
+            out["commit_remoto"] = (c or "")[:7]
+            out["hay_nueva"] = _version_tupla(out["remota"]) > _version_tupla(out["version"] or "0") or bool(c and s.get("commit") and c != s.get("commit"))
+        except Exception as e:  # noqa: BLE001
+            out["error"] = f"No se puede consultar GitHub: {e}"
+    return out
+
+
 def actualizar(forzar=False, progreso=print):
-    """Descarga el sistema y regenera la referencia si hay versión nueva (o si se fuerza). Devuelve (actualizado, cambios_de_formato)."""
+    """Descarga el sistema y regenera la referencia si hay versión o cambios nuevos (o si se fuerza).
+    Devuelve (actualizado, cambios_de_formato). Las diferencias de los compendios se guardan en ultimos_cambios.json."""
     vieja = cargar_referencia()
-    v_local = (vieja.get("sistema") or {}).get("version", "0")
+    s = vieja.get("sistema") or {}
+    v_local = s.get("version", "0")
     try:
         v_remota = version_remota()
     except Exception as e:  # noqa: BLE001
         progreso(f"  no se puede consultar la versión del sistema en GitHub ({e})")
         return False, {}
+    c_remoto = commit_remoto()
     _marca_comprobacion()
-    if not forzar and _version_tupla(v_remota) <= _version_tupla(v_local):
-        progreso(f"  la referencia ya está al día (sistema {v_local})")
+    mismo_commit = bool(c_remoto and s.get("commit") == c_remoto)
+    if not forzar and _version_tupla(v_remota) <= _version_tupla(v_local) and (mismo_commit or not c_remoto or not s.get("commit")):
+        progreso(f"  los compendios ya están al día (sistema {v_local}{', ' + s['commit'][:7] if s.get('commit') else ''})")
         return False, {}
-    progreso(f"  descargando el sistema {v_remota} (la referencia es de la {v_local})…")
+    progreso(f"  descargando el sistema {v_remota}{' (' + c_remoto[:7] + ')' if c_remoto else ''}; la referencia era de la {v_local}…")
     repo = descargar_repo(os.path.join(USUARIO, "sistema"), progreso)
+    generar_referencia._sha = c_remoto
     nueva = generar_referencia(repo, REF_USUARIO, progreso)
     cambios = comparar_formato(vieja, nueva)
     for k, c in cambios.items():
@@ -194,6 +288,12 @@ def actualizar(forzar=False, progreso=print):
     if cambios:
         with open(os.path.join(USUARIO, "cambios_formato.json"), "w", encoding="utf-8") as f:
             json.dump({"de": v_local, "a": v_remota, "cambios": cambios}, f, ensure_ascii=False, indent=1)
+    dif = diferencias(vieja, nueva)
+    total = {k: sum(len(v[k]) for v in dif.values()) for k in ("nuevas", "quitadas", "cambiadas")}
+    progreso(f"  compendios: {total['nuevas']} entradas nuevas, {total['cambiadas']} modificadas y {total['quitadas']} quitadas")
+    with open(os.path.join(USUARIO, "ultimos_cambios.json"), "w", encoding="utf-8") as f:
+        json.dump({"de": f"{v_local} {(s.get('commit') or '')[:7]}".strip(), "a": f"{v_remota} {(c_remoto or '')[:7]}".strip(),
+                   "fecha": time.strftime("%Y-%m-%d %H:%M"), "total": total, "packs": dif}, f, ensure_ascii=False, indent=1)
     return True, cambios
 
 

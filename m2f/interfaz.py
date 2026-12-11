@@ -3,13 +3,42 @@ y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; 
 import json, os, re, shutil, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import extraer as ex, construir as co, informe, sistema
+from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer
 from .foundry import slug
 from .registro import Registro
 from .externos import binario
 
 TRABAJOS = {}     # id → {"fase", "mensajes", "error", "terminado"}
 CANDADO = threading.Lock()
+_CACHE_VERSION = {"t": 0, "datos": None}
+
+
+def _version_app(forzar=False):
+    """Estado de la aplicación en GitHub (en caché 6 h: la API de GitHub limita las consultas sin cuenta)."""
+    if os.environ.get("MARCA2FOUNDRY_SIN_RED"):
+        return {"actual": aplicacion.version_actual(), "modo": aplicacion.modo(), "ultima": None, "hay_nueva": False, "puede": False,
+                "error": "Sin conexión (MARCA2FOUNDRY_SIN_RED)."}
+    if forzar or time.time() - _CACHE_VERSION["t"] > 6 * 3600 or not _CACHE_VERSION["datos"]:
+        _CACHE_VERSION["datos"] = aplicacion.estado()
+        _CACHE_VERSION["t"] = time.time()
+    return _CACHE_VERSION["datos"]
+
+
+def _guardar_proyecto(c, pr):
+    ruta = os.path.join(c, "proyecto.json")
+    if os.path.exists(ruta):
+        shutil.copy2(ruta, ruta + ".bak")
+    with open(ruta + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(pr, f, ensure_ascii=False, indent=1)
+    os.replace(ruta + ".tmp", ruta)
+
+
+def _reenlazar(c):
+    with open(os.path.join(c, "proyecto.json"), encoding="utf-8") as f:
+        pr = json.load(f)
+    res = enriquecer.reenlazar(pr, sistema.cargar_referencia())
+    _guardar_proyecto(c, pr)
+    return {**res, "titulo": pr.get("titulo"), "referencia": pr.get("referencia")}
 
 PAGINA = r"""<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>marca2foundry</title>
 <style>
@@ -20,7 +49,10 @@ header p{margin:2px 0 0;opacity:.85}main{max-width:980px;margin:0 auto;padding:2
 .card{background:#fff;border-radius:10px;padding:14px 18px;margin:14px 0;box-shadow:0 1px 3px #0001}
 .card h3{margin:0 0 6px}.log{font:12px/1.4 ui-monospace,monospace;background:#1d1d1d;color:#ddd;padding:8px;border-radius:6px;max-height:180px;overflow:auto;white-space:pre-wrap}
 button,a.b{background:#8a2a22;color:#fff;border:0;border-radius:5px;padding:7px 14px;cursor:pointer;text-decoration:none;font:inherit;display:inline-block;margin:4px 4px 0 0}
-button.s,a.s{background:#eee;color:#8a2a22}.ok{color:#2a6a22}.err{color:#a00}small{color:#666}table{width:100%;border-collapse:collapse}td{padding:4px;border-bottom:1px solid #eee}
+button.s,a.s{background:#eee;color:#8a2a22}button:disabled{opacity:.6;cursor:wait}.dos{display:grid;grid-template-columns:1fr 1fr;gap:18px}@media(max-width:760px){.dos{grid-template-columns:1fr}}
+h4{margin:6px 0;color:#8a2a22}.notas{background:#faf7f2;border-radius:6px;padding:6px 10px;font-size:13px;max-height:180px;overflow:auto;white-space:pre-wrap}
+.banner{background:#fff3c4;border:1px solid #e0c060;border-radius:8px;padding:10px 14px;margin:14px 0}.tag{background:#eee;border-radius:10px;padding:0 7px;font-size:12px}
+details.dif summary{cursor:pointer}details.dif li{font-size:13px}.ok{color:#2a6a22}.err{color:#a00}small{color:#666}table{width:100%;border-collapse:collapse}td{padding:4px;border-bottom:1px solid #eee}
 </style>
 <header><h1>marca2foundry</h1><p>Aventuras de la Marca del Este en PDF → módulo de Foundry VTT</p></header>
 <main>
@@ -30,9 +62,13 @@ button.s,a.s{background:#eee;color:#8a2a22}.ok{color:#2a6a22}.err{color:#a00}sma
 <label>OCR <select id="ocr"><option value="auto">automático</option><option value="siempre">siempre</option><option value="nunca">nunca</option></select></label>
 <label><input type="checkbox" id="sinimg"> sin imágenes (más rápido)</label></div></div>
 <div id="trabajos"></div>
-<div class="card"><h3>Proyectos</h3><div id="proy"><small>Cargando…</small></div></div>
+<div id="aviso-app"></div>
+<div class="card"><h3>Proyectos <input id="busca" placeholder="🔍 buscar…" style="float:right;font:inherit;padding:3px 8px;border:1px solid #ccc;border-radius:5px"></h3><div id="proy"><small>Cargando…</small></div></div>
+<div class="card"><h3>Actualizaciones</h3>
+<div class="dos"><div><h4>Aplicación</h4><div id="app"><small>Comprobando…</small></div></div>
+<div><h4>Compendios del sistema La Marca del Este</h4><div id="sis"><small>Comprobando…</small></div></div></div></div>
 <div class="card"><h3>Sistema y requisitos</h3><div id="diag"><small>Comprobando…</small></div>
-<button class="s" onclick="actualizar()">Buscar actualización del sistema</button></div>
+<button class="s" onclick="if(confirm('¿Cerrar marca2foundry? La página dejará de funcionar hasta que lo vuelvas a abrir.'))fetch('/api/cerrar',{method:'POST'}).then(()=>document.body.innerHTML='<main><h2>marca2foundry se ha cerrado.</h2></main>')">⏻ Cerrar la aplicación</button></div>
 </main>
 <script>
 const z = document.getElementById('zona'), fich = document.getElementById('fich');
@@ -60,20 +96,68 @@ async function seguir(id, card) {
 }
 function acciones(id) {
   return `<a class="b" href="/editor/${id}/" target="_blank">✎ Revisar y editar</a><button onclick="construir('${id}', this)">⚙ Construir módulo</button>
-    <a class="b s" href="/api/descargar/${id}">⬇ Descargar .zip</a><button class="s" onclick="instalar('${id}', this)">⤓ Instalar en Foundry</button>`;
+    <a class="b s" href="/api/descargar/${id}">⬇ Descargar .zip</a><button class="s" onclick="instalar('${id}', this)">⤓ Instalar en Foundry</button>
+    <button class="s" title="Volver a buscar fichas, conjuros y objetos en los compendios (tras actualizarlos)" onclick="reenlazar('${id}', this)">↻ Compendios</button>
+    <button class="s" title="Abrir la carpeta del proyecto" onclick="fetch('/api/abrir/${id}',{method:'POST'})">📂</button>
+    <button class="s" title="Mover el proyecto a la papelera" onclick="borrar('${id}')">🗑</button>`;
 }
+async function post(url) { const r = await fetch(url, {method: 'POST'}); try { return await r.json(); } catch (_) { return {error: 'respuesta no válida (' + r.status + ')'}; } }
+async function reenlazar(id, b) { b.disabled = true; const d = await post('/api/reenlazar/' + id); b.disabled = false;
+  alert(d.error ? 'Error: ' + d.error : `Enlaces revisados con los compendios ${d.referencia.version} ${d.referencia.commit}:\n${d.fichas} fichas, ${d.conjuros} conjuros y ${d.objetos} objetos cambian de enlace` + (d.enlaces_rotos ? `\n⚠ ${d.enlaces_rotos} enlaces ya no existen en los compendios` : '') + '\nVuelve a construir el módulo para aplicarlo.'); }
+async function borrar(id) { if (!confirm('¿Mover este proyecto a la papelera? (carpeta .papelera, se puede recuperar)')) return; const d = await post('/api/borrar/' + id); if (d.error) alert(d.error); cargar(); }
+const md = (t) => e(t).replace(/^#+\s*(.*)$/gm, '<b>$1</b>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^[-*]\s+/gm, '• ');
+async function estadoApp(forzar) {
+  const d = await (await fetch('/api/version' + (forzar ? '?forzar=1' : ''))).json(); const el = document.getElementById('app'), u = d.ultima;
+  el.innerHTML = `Instalada: <b>${e(d.actual)}</b> <span class="tag">${{ejecutable: 'ejecutable', git: 'copia de git', codigo: 'código'}[d.modo]}</span><br>
+    Última publicada: ${u ? `<b>${e(u.version)}</b>${u.fecha ? ' · ' + e(u.fecha) : ''} <a href="${e(u.url)}" target="_blank">ver en GitHub</a>` : '—'}
+    ${d.hay_nueva ? '<br><b class="ok">Hay una versión nueva.</b>' : (u ? '<br><span class="ok">✔ Estás en la última versión.</span>' : '')}
+    ${d.error ? `<br><span class="err">${e(d.error)}</span>` : ''}
+    ${u && u.notas && d.hay_nueva ? `<div class="notas">${md(u.notas)}</div>` : ''}
+    <div>${d.hay_nueva && d.puede ? '<button onclick="actualizarApp(this)">⬆ Actualizar la aplicación</button>' : ''}<button class="s" onclick="estadoApp(true)">Buscar de nuevo</button></div>`;
+  document.getElementById('aviso-app').innerHTML = d.hay_nueva ? `<div class="banner">⬆ Hay una versión nueva de marca2foundry (<b>${e(u.version)}</b>). Puedes instalarla desde «Actualizaciones», más abajo.</div>` : '';
+}
+async function actualizarApp(b) {
+  if (!confirm('Se descargará e instalará la última versión. Si hay un trabajo en marcha, espera a que termine. ¿Seguir?')) return;
+  b.disabled = true; b.textContent = 'Actualizando…'; const d = await post('/api/actualizar_app');
+  if (!d.ok) { b.disabled = false; b.textContent = '⬆ Actualizar la aplicación'; alert('No se ha podido actualizar: ' + (d.mensaje || d.error)); return; }
+  document.getElementById('app').innerHTML = `<b class="ok">${e(d.mensaje)}</b><br><small>La página se recargará cuando el programa vuelva a estar en marcha…</small>`;
+  const esperar = async (n) => { try { const r = await fetch('/api/ping'); if (r.ok) { location.reload(); return; } } catch (_) {} if (n < 120) setTimeout(() => esperar(n + 1), 1500); };
+  setTimeout(() => esperar(0), 3000);
+}
+async function estadoSistema(consultar) {
+  const d = await (await fetch('/api/sistema' + (consultar ? '' : '?local=1'))).json(); const el = document.getElementById('sis');
+  const r = (j) => d.resumen[j] ? `${d.resumen[j].criaturas} criaturas, ${d.resumen[j].conjuros} conjuros, ${d.resumen[j].objetos} objetos, ${d.resumen[j].tablas} tablas` : '';
+  const c = d.ultimos_cambios;
+  el.innerHTML = `En uso: <b>${e(d.version || '—')}</b>${d.commit ? ` <span class="tag">${e(d.commit)}</span>` : ''}${d.fecha ? ' · ' + e(String(d.fecha).slice(0, 10)) : ''}<br>
+    <small>Aventuras: ${r('aventuras')}<br>Crónicas: ${r('cronicas')}</small><br>
+    En GitHub: ${d.remota ? `<b>${e(d.remota)}</b>${d.commit_remoto ? ` <span class="tag">${e(d.commit_remoto)}</span>` : ''}` : '—'}
+    ${d.hay_nueva ? '<br><b class="ok">Hay cambios nuevos en los compendios.</b>' : (d.remota ? '<br><span class="ok">✔ Al día.</span>' : '')}
+    ${d.error ? `<br><span class="err">${e(d.error)}</span>` : ''}
+    ${c ? `<details class="dif"><summary>Última actualización (${e(c.fecha)}): ${c.total.nuevas} nuevas, ${c.total.cambiadas} modificadas, ${c.total.quitadas} quitadas</summary><ul>${Object.entries(c.packs).map(([p, v]) =>
+      `<li><b>${e(p)}</b>: ${v.nuevas.length ? '+' + v.nuevas.length + ' (' + e(v.nuevas.slice(0, 8).join(', ')) + (v.nuevas.length > 8 ? '…' : '') + ')' : ''} ${v.cambiadas.length ? '~' + v.cambiadas.length : ''} ${v.quitadas.length ? '−' + v.quitadas.length + ' (' + e(v.quitadas.slice(0, 5).join(', ')) + ')' : ''}</li>`).join('') || '<li>Sin cambios en el contenido.</li>'}</ul></details>` : ''}
+    <div><button onclick="actualizarSistema(this, false)">⟳ Actualizar compendios</button><button class="s" onclick="actualizarSistema(this, true)" title="Descarga y regenera aunque no haya cambios">Forzar</button>
+    <button class="s" onclick="reenlazarTodos(this)" title="Revisa los enlaces de todos los proyectos con los compendios actuales">↻ Reenlazar todos los proyectos</button></div>`;
+}
+async function actualizarSistema(b, forzar) { b.disabled = true; const t = b.textContent; b.textContent = 'Descargando…'; const d = await post('/api/actualizar' + (forzar ? '?forzar=1' : ''));
+  b.disabled = false; b.textContent = t; alert((d.mensajes || []).join('\n') || d.error || 'Hecho'); estadoSistema(true); diag();
+  if (d.actualizado && confirm('Los compendios han cambiado. ¿Revisar ahora los enlaces de todos los proyectos?')) reenlazarTodos(b); }
+async function reenlazarTodos(b) { b.disabled = true; const d = await post('/api/reenlazar_todos'); b.disabled = false;
+  alert(d.error ? 'Error: ' + d.error : d.proyectos.map(p => `${p.titulo}: ${p.error ? '✘ ' + p.error : `${p.fichas} fichas, ${p.conjuros} conjuros, ${p.objetos} objetos`}`).join('\n') + '\n\nVuelve a construir los módulos para aplicarlo.'); }
 async function construir(id, b) { b.disabled = true; b.textContent = 'Construyendo…'; const d = await (await fetch('/api/construir/' + id, {method: 'POST'})).json();
   b.disabled = false; b.textContent = '⚙ Construir módulo'; if (d.error) alert('Error: ' + d.error); else { alert('Módulo construido: ' + d.modulo); location.href = '/api/descargar/' + id; } }
 async function instalar(id, b) { const ruta = prompt('Carpeta «Data» de Foundry (déjalo vacío para buscarla sola):', '') ; if (ruta === null) return;
   b.disabled = true; const d = await (await fetch('/api/instalar/' + id + '?ruta=' + encodeURIComponent(ruta), {method: 'POST'})).json(); b.disabled = false;
   alert(d.error ? 'Error: ' + d.error : 'Instalado en ' + d.ruta + '. Reinicia Foundry o vuelve a cargar el mundo.'); }
-async function cargar() {
-  const d = await (await fetch('/api/proyectos')).json();
-  document.getElementById('proy').innerHTML = d.length ? '<table>' + d.map(p => `<tr><td><b>${e(p.titulo)}</b><br><small>${e(p.carpeta)} · ${p.actores} fichas · ${p.mapas} mapas${p.zip ? ' · módulo construido' : ''}</small></td><td>${acciones(p.id)}</td></tr>`).join('') + '</table>' : '<small>Todavía no hay proyectos.</small>';
+let PROY = [];
+async function cargar() { PROY = await (await fetch('/api/proyectos')).json(); pintarProy(); }
+function pintarProy() {
+  const q = (document.getElementById('busca').value || '').toLowerCase(), d = PROY.filter(p => !q || (p.titulo + ' ' + p.id).toLowerCase().includes(q));
+  document.getElementById('proy').innerHTML = d.length ? '<table>' + d.map(p => `<tr><td><b>${e(p.titulo)}</b><br><small>${e(p.carpeta)} · ${p.actores} fichas · ${p.mapas} mapas${p.para ? ' · para ' + e(p.para) : ''}${p.zip ? ' · módulo construido' : ''}${p.referencia ? ' · compendios ' + e(p.referencia) : ''}</small></td><td>${acciones(p.id)}</td></tr>`).join('') + '</table>'
+    : `<small>${PROY.length ? 'Ningún proyecto coincide.' : 'Todavía no hay proyectos.'}</small>`;
 }
+document.getElementById('busca').oninput = pintarProy;
 async function diag() { const d = await (await fetch('/api/diagnostico')).json(); document.getElementById('diag').innerHTML = d.map(x => `<div class="${x.ok ? 'ok' : 'err'}">${x.ok ? '✔' : '✘'} ${e(x.texto)}${!x.ok && x.ayuda ? ' — <small>' + e(x.ayuda) + '</small>' : ''}</div>`).join(''); }
-async function actualizar() { const d = await (await fetch('/api/actualizar', {method: 'POST'})).json(); alert(d.mensajes.join('\n') || 'Hecho'); diag(); }
-cargar(); diag();
+cargar(); diag(); estadoSistema(false); estadoApp(false); setTimeout(() => estadoSistema(true), 300);
 </script></html>"""
 
 
@@ -151,6 +235,14 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._json(self._proyectos())
             if partes[0] == "api" and partes[1:2] == ["diagnostico"]:
                 return self._json(_diagnostico())
+            if partes[0] == "api" and partes[1:2] == ["ping"]:
+                return self._json({"app": "marca2foundry", "version": aplicacion.version_actual()})
+            if partes[0] == "api" and partes[1:2] == ["version"]:
+                q = urllib.parse.parse_qs(u.query)
+                return self._json(_version_app(bool(q.get("forzar"))))
+            if partes[0] == "api" and partes[1:2] == ["sistema"]:
+                q = urllib.parse.parse_qs(u.query)
+                return self._json(sistema.estado(consultar=not q.get("local")))
             if partes[0] == "api" and partes[1:2] == ["estado"] and len(partes) == 3:
                 t = TRABAJOS.get(partes[2]) or {"fase": "desconocido", "mensajes": [], "terminado": True, "error": "trabajo no encontrado"}
                 return self._json({**t, "mensajes": t["mensajes"][-200:]})
@@ -236,8 +328,58 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "ruta": ", ".join(co.instalar_modulo(d, ruta) for d in destinos)})
             if partes[:2] == ["api", "actualizar"]:
                 msgs = []
-                sistema.actualizar(forzar=False, progreso=lambda *a, **k: msgs.append(" ".join(map(str, a)).strip()))
-                return self._json({"mensajes": msgs})
+                with CANDADO:
+                    hecho, _ = sistema.actualizar(forzar=bool(q.get("forzar")), progreso=lambda *a, **k: msgs.append(" ".join(map(str, a)).strip()))
+                return self._json({"mensajes": msgs, "actualizado": hecho})
+            if partes[:2] == ["api", "actualizar_app"]:
+                msgs = []
+                if any(not t.get("terminado") for t in TRABAJOS.values()):
+                    return self._json({"ok": False, "mensaje": "Hay una extracción en marcha: espera a que termine."})
+                with CANDADO:
+                    r = aplicacion.actualizar(progreso=lambda *a, **k: msgs.append(" ".join(map(str, a)).strip()))
+                r["mensajes"] = msgs
+                if r.get("ok") and r.get("reiniciar") == "proceso":
+                    threading.Thread(target=aplicacion.reiniciar_proceso, daemon=True).start()
+                elif r.get("ok") and r.get("reiniciar") == "script":
+                    threading.Timer(1.0, lambda: os._exit(0)).start()
+                return self._json(r)
+            if partes[:2] == ["api", "reenlazar"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                if not c:
+                    return self._json({"error": "proyecto no encontrado"}, 404)
+                with CANDADO:
+                    return self._json(_reenlazar(c))
+            if partes[:2] == ["api", "reenlazar_todos"]:
+                out = []
+                with CANDADO:
+                    for p in self._proyectos():
+                        try:
+                            out.append(_reenlazar(p["carpeta"]))
+                        except Exception as e:  # noqa: BLE001
+                            out.append({"titulo": p["titulo"], "error": str(e)})
+                return self._json({"proyectos": out})
+            if partes[:2] == ["api", "abrir"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                if c:
+                    import subprocess, sys as _s
+                    if os.name == "nt":
+                        os.startfile(c)  # noqa: S606
+                    else:
+                        subprocess.Popen(["open" if _s.platform == "darwin" else "xdg-open", c], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self._json({"ok": bool(c)})
+            if partes[:2] == ["api", "borrar"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                if not c or not os.path.exists(os.path.join(c, "proyecto.json")) and not any(f.endswith(".pdf") for f in os.listdir(c)):
+                    return self._json({"error": "proyecto no encontrado"}, 404)
+                if partes[2] in TRABAJOS and not TRABAJOS[partes[2]].get("terminado"):
+                    return self._json({"error": "El proyecto se está extrayendo"}, 409)
+                papelera = os.path.join(self.servidor_carpeta, ".papelera")
+                os.makedirs(papelera, exist_ok=True)
+                shutil.move(c, os.path.join(papelera, f"{partes[2]}-{time.strftime('%Y%m%d-%H%M%S')}"))
+                return self._json({"ok": True})
+            if partes[:2] == ["api", "cerrar"]:
+                threading.Timer(0.5, lambda: os._exit(0)).start()
+                return self._json({"ok": True})
             self.send_error(404)
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
@@ -277,7 +419,10 @@ class Manejador(BaseHTTPRequestHandler):
                 p = json.load(open(pj, encoding="utf-8"))
             except Exception:  # noqa: BLE001
                 continue
+            ref_p = p.get("referencia") or {}
             out.append({"id": d, "titulo": p.get("titulo"), "carpeta": os.path.join(base, d), "actores": len(p.get("actores", [])),
+                        "para": {"cronicas": "Crónicas", "ambos": "los dos", "aventuras": "Aventuras"}.get(p.get("construir_para") or p.get("juego") or "aventuras"),
+                        "referencia": f"{ref_p.get('version', '')} {ref_p.get('commit', '')}".strip(),
                         "mapas": sum(1 for i in p.get("imagenes", []) if i.get("tipo") == "mapa"), "zip": bool(self._zip(os.path.join(base, d)))})
         return out
 
@@ -319,6 +464,19 @@ def lanzar(carpeta=None, puerto=8765, abrir=True):
     carpeta = os.path.abspath(carpeta or os.path.join(os.path.expanduser("~"), "marca2foundry-proyectos"))
     os.makedirs(carpeta, exist_ok=True)
     Manejador.servidor_carpeta = carpeta
+    # ¿ya está abierta? (doble clic otra vez en el ejecutable): se abre el navegador en la que hay
+    for p in range(puerto, puerto + 20):
+        try:
+            import urllib.request as _ur
+            with _ur.urlopen(f"http://127.0.0.1:{p}/api/ping", timeout=0.4) as r:
+                if json.loads(r.read().decode()).get("app") == "marca2foundry":
+                    url = f"http://127.0.0.1:{p}/"
+                    print(f"marca2foundry ya está abierto en {url}")
+                    if abrir:
+                        webbrowser.open(url)
+                    return
+        except Exception:  # noqa: BLE001
+            continue
     srv = None
     for p in range(puerto, puerto + 20):
         try:

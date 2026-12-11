@@ -28,17 +28,22 @@ def comparar_con_sistema(actores, objetos_, ref, juego):
     """Marca cada actor/objeto con lo que ya existe en los compendios del sistema."""
     idx = {}
     for e in ref.get("indice", []):
-        if e["juego"] != juego:
-            continue
-        for v in _variantes(e["name"]):
-            idx.setdefault((e["doc_type"], v), e)
+        if e["juego"] == juego:
+            for v in _variantes(e["name"]):
+                idx.setdefault((e["doc_type"], v), []).append(e)
+
+    def buscar(tipo, nombre):
+        # determinista: antes los compendios básicos que los suplementos, luego el nombre tal cual y las variantes más largas
+        exacto = norm(re.sub(r"\s*\(.*?\)", "", nombre))
+        cands = [(("suplemento" in e["pack"]), v != exacto, -len(v), e["name"], e["uuid"], e) for v in _variantes(nombre) for e in idx.get((tipo, v), [])]
+        return min(cands, key=lambda c: c[:5])[5] if cands else None
     for a in actores:
         d = a["datos"]
-        e = next((idx[("Actor", v)] for v in _variantes(d["nombre"]) if ("Actor", v) in idx), None)
+        e = buscar("Actor", d["nombre"])
         a["en_sistema"] = {"uuid": e["uuid"], "name": e["name"], "pack": e["pack"]} if e else None
         a.setdefault("usar_sistema", False)
     for o in objetos_:
-        e = next((idx[("Item", v)] for v in _variantes(o["doc"]["name"]) if ("Item", v) in idx), None)
+        e = buscar("Item", o["doc"]["name"])
         o["en_sistema"] = bool(e) or bool(o.get("uuid_ref") and "+" not in o["doc"]["name"])
         if e and not o.get("uuid_ref"):
             o["uuid_ref"] = e["uuid"]
@@ -52,11 +57,11 @@ def conjuros_de(texto, catalogo, clase=None):
         return []
     out, nivel = [], None
     conocidos = getattr(catalogo, "conjuros", {}) if catalogo else {}
-    for trozo in re.split(r"[;,\n]|\s+y\s+", texto):
-        t = trozo.strip(" .:")
+    for trozo in re.split(r"[;,\n]|\s+[yo]\s+", texto):
+        t = trozo.strip(" .:;-–")
         m = re.match(r"^(?:nivel|niv\.?|n)\s*(\d)\s*(?:º|°|\.)?\s*[:\-–]?\s*(.*)$", t, re.I) or re.match(r"^(\d)(?:º|°|er|o)?\s*(?:nivel)?\s*[:\-–]\s*(.*)$", t, re.I)
         if m:
-            nivel = int(m.group(1)); t = m.group(2).strip()
+            nivel = int(m.group(1)); t = m.group(2).strip(" .:;-–")
         t = re.sub(r"\s*\((?:x?\s*\d+|×\s*\d+|\d+\s*veces?)\)|\s*[x×]\s*\d+$", "", t, flags=re.I).strip(" .")
         t = re.sub(r"^\(?\d+(?:/\d+)*\)?\s*", "", t)
         if not t or len(t) < 3 or len(t) > 50 or re.search(r"\d+\s*/\s*\d+", t):
@@ -72,6 +77,21 @@ def conjuros_de(texto, catalogo, clase=None):
         if not e and conocidos:
             cerca = difflib.get_close_matches(k, list(conocidos), n=1, cutoff=0.86)
             e = conocidos[cerca[0]] if cerca else None
+        if not e:
+            # «proyectil mágico verdoso», «protección contra el bien»: el conjuro cuyo nombre empieza igual (el más largo)
+            base = getattr(catalogo, "conjuros_base", {}) if catalogo else {}
+            pal = k.split()
+            cl = norm(clase or "")
+            elegir = lambda lista: next((o for o in lista if cl and cl in norm(o["doc"]["name"])), None) or lista[0]
+            for n in range(len(pal) - 1, 0, -1):
+                pre = " ".join(pal[:n])
+                if n == 1 and len(pre) < 6:
+                    break
+                if pre in conocidos or pre in base:
+                    e = conocidos.get(pre) or elegir(base[pre])
+                    break
+            if not e and re.match(r"proteccion contra el bien", k) and "proteccion contra el mal" in base:
+                e = elegir(base["proteccion contra el mal"])      # el mismo conjuro invertido
         out.append({"nombre": e["doc"]["name"] if e else t[:1].upper() + t[1:], "nivel": (e["doc"]["system"].get("level") if e else nivel) or nivel or 1,
                     "uuid_ref": e["uuid"] if e else None})
     vistos, res = set(), []
@@ -307,3 +327,45 @@ def tesoros(pars, seccion_de, actores, excluir=(), fuente=""):
             out.append({"seccion": f"{d['nombre']}", "pag": d.get("pag"), "frase": t, "monedas": mon, "objetos": objs, "notas": notas,
                         "valor_mo": valor_tesoro(mon, objs), "origen": "ficha", "incluir": True})
     return out
+
+
+# ---------------------------------------------------------------- volver a enlazar con los compendios
+def reenlazar(pr, ref):
+    """Tras actualizar los compendios: vuelve a buscar en ellos las fichas, los conjuros y los objetos del proyecto.
+    Respeta lo decidido en el editor (usar la ficha del sistema, objetos editados). Devuelve un resumen de los cambios."""
+    from .objetos import Catalogo
+    juego = pr.get("juego") or "aventuras"
+    uuids = {e["uuid"] for e in ref.get("indice", [])}
+    res = {"fichas": 0, "conjuros": 0, "objetos": 0, "enlaces_rotos": 0}
+    antes = {id(a): (a.get("en_sistema") or {}).get("uuid") for a in pr.get("actores", [])}
+    comparar_con_sistema(pr.get("actores", []), [], ref, juego)
+    for a in pr.get("actores", []):
+        nuevo = (a.get("en_sistema") or {}).get("uuid")
+        if nuevo != antes[id(a)]:
+            res["fichas"] += 1
+            if not nuevo:
+                a["usar_sistema"] = False
+    cat = Catalogo(ref, juego)
+    for a in pr.get("actores", []):
+        for c in a.get("conjuros") or []:
+            viejo = c.get("uuid_ref")
+            if viejo and viejo in uuids:
+                continue
+            k = norm(c.get("nombre") or "")
+            e = cat.conjuros.get(k) or (cat.conjuros_base.get(k) or [None])[0]
+            c["uuid_ref"] = e["uuid"] if e else None
+            if c["uuid_ref"] != viejo:
+                res["conjuros"] += 1
+                res["enlaces_rotos"] += bool(viejo and not e)
+    for o in pr.get("objetos", []):
+        viejo = o.get("uuid_ref")
+        if viejo and viejo in uuids:
+            continue
+        e = cat.exacto(o["doc"]["name"])
+        o["uuid_ref"] = e["uuid"] if e else None
+        if o["uuid_ref"] != viejo:
+            res["objetos"] += 1
+            res["enlaces_rotos"] += bool(viejo and not e)
+    s = (ref.get("sistema") or {})
+    pr["referencia"] = {"version": s.get("version"), "commit": (s.get("commit") or "")[:7]}
+    return res

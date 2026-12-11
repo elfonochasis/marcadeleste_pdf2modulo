@@ -11,7 +11,22 @@ MAPA_FUERTE = re.compile(r"\b(mapas?|planos?|mazmorra|escala|cuadr[ií]cula|1\s*
 
 
 def _palabras(texto):
-    return 2 if MAPA_FUERTE.search(texto) else 1 if PALABRAS_MAPA.search(texto) else 0
+    """«Mapa», «plano», «escala»… cerca de la imagen. En una línea corta (pie, rótulo) cuentan más que dentro de un párrafo
+    («…asentamientos no indicados en el mapa general» no dice que la imagen sea un mapa)."""
+    cortas = [l for l in texto.splitlines() if len(l.strip()) < 80]
+    if any(MAPA_FUERTE.search(l) for l in cortas):
+        return 2
+    if any(PALABRAS_MAPA.search(l) for l in cortas):
+        return 1
+    return 1 if MAPA_FUERTE.search(texto) else 0
+
+
+def _nums_fiables(nums, pos, eje, lamina=False):
+    """Números leídos con confianza; en una imagen que no parece un plano (pocas líneas rectas, en una página con texto)
+    hacen falta más."""
+    if eje >= 0.3 or lamina:
+        return set(nums)
+    return set(nums) if len(nums) >= 4 else set()
 
 
 def _eje(img):
@@ -450,7 +465,10 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
             lamina = palabras_pag - len((pie or "").split()) < 40 and cob >= 0.25 and 1 < pn < len(pdf) - 2
             titulos = {norm_t(t) for t in titulos_por_pagina.values() if t}
             pie_es_lugar = bool(pie) and any(norm_t(pie) in t or t in norm_t(pie) for t in titulos if len(t) > 4)
-            puntos = (_puntos_numeros(nums, claves) + _palabras(cerca) + (1 if cob > 0.5 else 0) + (_puntos_eje(img) if cob > 0.12 else 0)
+            eje = _eje(img) if cob > 0.12 else 0
+            # una cuadrícula dibujada es la mejor señal de que es un plano
+            rejilla = 3 if cob > 0.2 and eje >= 0.3 and min(img.size) >= 300 and cuadricula(img) else 0
+            puntos = (_puntos_numeros(_nums_fiables(nums, pos, eje, lamina), claves) + _palabras(cerca) + (1 if cob > 0.5 else 0) + (2 if eje > 0.6 else 1 if eje > 0.35 else 0) + rejilla
                       - (2 if pn == 0 or pn == len(pdf) - 1 else 0) + (3 if len(zt) >= 3 else 0) + (2 if lamina else 0) + (1 if lamina and pie else 0) + (1 if lamina and pie_es_lugar else 0))
             leyenda = next((l.strip() for l in cerca.splitlines() if PALABRAS_MAPA.search(l) and len(l.strip()) < 60), "") or (pie if lamina or pie_es_lugar else "")
             out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums),

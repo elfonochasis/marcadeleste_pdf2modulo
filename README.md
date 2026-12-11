@@ -23,7 +23,18 @@ python3 marca2foundry.py            # (o doble clic en el ejecutable)
 
 Se abre una página en el navegador: arrastra uno o varios PDF, sigue el progreso y, al terminar, **Revisar y editar**, **Construir módulo**,
 **Descargar .zip** o **Instalar en Foundry**. Todo ocurre en tu ordenador (la página solo escucha en `127.0.0.1`).
-Los proyectos se guardan en `~/marca2foundry-proyectos` (cámbialo con `interfaz --carpeta`).
+Los proyectos se guardan en `~/marca2foundry-proyectos` (cámbialo con `interfaz --carpeta`). En la lista de proyectos hay un buscador y,
+para cada uno, **↻ Compendios** (volver a enlazar), **📂** (abrir la carpeta) y **🗑** (a la papelera, la carpeta `.papelera`, recuperable).
+Si vuelves a abrir el programa con la interfaz ya abierta, no se abre otra: se va a la que hay. **⏻ Cerrar la aplicación** la cierra.
+
+**Actualizaciones** (en la misma página):
+- **Aplicación**: la versión instalada y la última publicada en GitHub (con sus novedades). **⬆ Actualizar la aplicación** la instala:
+  con el ejecutable descarga el de la última *Release* para tu sistema y lo sustituye al cerrarse (se vuelve a abrir solo); con una copia de git
+  hace `git pull`; con el código descargado, copia el nuevo encima (guarda una copia de la versión anterior en `~/.marca2foundry/copia-app-*.zip`)
+  y actualiza las dependencias. Después la aplicación se reinicia y la página se recarga sola. Los proyectos, la caché del OCR y la referencia
+  del sistema están en otras carpetas y no se tocan. En la línea de órdenes: `marca2foundry.py actualizar --app`.
+- **Compendios del sistema**: la versión y el commit en uso y en GitHub, cuántas criaturas, conjuros, objetos y tablas tiene cada reglamento,
+  **⟳ Actualizar compendios** (o *Forzar*), qué cambió en la última actualización y **↻ Reenlazar todos los proyectos**.
 
 Hay **ejecutables para Windows y macOS** que no necesitan instalar Python: descárgalos de la página de
 [*Releases*](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases) (en Windows llevan también Node y Tesseract; ver `empaquetado/README.md`).
@@ -91,7 +102,12 @@ La herramienta lleva una **referencia** de los compendios del sistema (objetos, 
 - enlazar las criaturas que ya existen (en el editor puedes marcar «usar la ficha del sistema» en vez de crear una copia);
 - avisar en «Para el narrador» de lo que es **nuevo** y no está en el sistema.
 
-Una vez al día comprueba en GitHub si hay una versión nueva del sistema; si la hay, la descarga y regenera la referencia en `~/.marca2foundry/`.
+Una vez al día comprueba en GitHub si hay una versión nueva del sistema **o cambios en sus compendios** (aunque no cambie el número de versión:
+se compara el último commit); si los hay, la descarga y regenera la referencia en `~/.marca2foundry/` y guarda qué ha cambiado
+(entradas nuevas, modificadas y quitadas por compendio) para verlo en la interfaz.
+Después, **Reenlazar** vuelve a buscar en los compendios las fichas, los conjuros y los objetos de un proyecto (o de todos): enlaza lo que ahora
+existe y avisa de los enlaces que ya no existen. Respeta lo que hayas decidido en el editor. A mano: `marca2foundry.py reenlazar <proyecto>`.
+La búsqueda en los compendios es determinista: ante varias coincidencias, antes el libro básico que los suplementos.
 Si el sistema cambia el **formato** de sus fichas, lo detecta (campos nuevos o quitados), lo avisa y genera los documentos a partir de las
 plantillas reales del sistema, de modo que los campos nuevos llevan su valor por defecto. A mano: `marca2foundry.py actualizar [--forzar]`.
 Para trabajar sin red: variable de entorno `MARCA2FOUNDRY_SIN_RED=1`.
@@ -221,7 +237,8 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 
 - Es una conversión automática: revisa las fichas raras (atributos fuera de lo normal, ataques sin daño claro) y los objetos detectados.
 - Las escenas se crean sin muros ni luces. Si no se detecta la cuadrícula (cuadrículas de puntos o muy tenues), ajústala en el editor con **Pines y cuadrícula…**.
-- La detección de mapas es la parte menos fiable: revisa en el editor qué imágenes son mapas.
+- La detección de mapas es la parte menos fiable: revisa en el editor qué imágenes son mapas. Cuentan los números de zona leídos en la imagen,
+  la palabra «mapa/plano» en un pie o rótulo, las líneas rectas, una cuadrícula dibujada y que sea una lámina (página casi sin texto).
 - Los **pines de zona** se colocan leyendo los números dibujados en el plano: funciona bien con números grandes y claros sobre fondo limpio
   (planos de mazmorra), peor con letra a mano muy pequeña, planos isométricos o escaneados. Los pines dudosos llevan «?» y «Para el narrador»
   lista las zonas sin pin: colócalos o recolócalos en el editor con **Pines y cuadrícula…**.

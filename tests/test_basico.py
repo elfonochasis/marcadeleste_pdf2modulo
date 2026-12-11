@@ -276,3 +276,34 @@ class TablasTesorosObjetos(unittest.TestCase):
         self.assertEqual(recortar("Poción de curación x3"), ("Poción de curación", 3))
         self.assertEqual(recortar("Pociones de curar heridas moderadas")[0], "Poción de curar heridas moderadas")
         self.assertEqual(recortar("Libro de los muertos durante los siguientes tres días")[0], "Libro de los muertos")
+
+
+class Actualizaciones(unittest.TestCase):
+    def test_versiones(self):
+        from m2f import aplicacion
+        self.assertGreater(aplicacion.tupla("v1.10.0"), aplicacion.tupla("1.9.3"))
+        self.assertEqual(aplicacion.tupla("1.7.0"), (1, 7, 0))
+        self.assertIn(aplicacion.modo(), ("ejecutable", "git", "codigo"))
+
+    def test_diferencias_de_compendios(self):
+        from m2f.sistema import diferencias
+        a = {"indice": [{"uuid": "u1", "name": "Goblin", "pack": "p"}, {"uuid": "u2", "name": "Orco", "pack": "p"}],
+             "actores": [{"uuid": "u1", "doc": {"system": {"hp": 3}}}]}
+        b = {"indice": [{"uuid": "u1", "name": "Goblin", "pack": "p"}, {"uuid": "u3", "name": "Troll", "pack": "p"}],
+             "actores": [{"uuid": "u1", "doc": {"system": {"hp": 4}}}]}
+        self.assertEqual(diferencias(a, b), {"p": {"nuevas": ["Troll"], "quitadas": ["Orco"], "cambiadas": ["Goblin"]}})
+
+    def test_reenlazar(self):
+        from m2f.enriquecer import reenlazar
+        pr = {"juego": "aventuras", "actores": [{"datos": {"nombre": "Ratas gigantes"}, "conjuros": [{"nombre": "Proyectil mágico", "uuid_ref": "roto"}]}],
+              "objetos": [{"doc": {"name": "Poción de curación", "type": "consumable", "system": {}}, "uuid_ref": None}]}
+        r = reenlazar(pr, REF)
+        self.assertEqual(pr["actores"][0]["en_sistema"]["name"], "Rata gigante")
+        self.assertTrue(pr["actores"][0]["conjuros"][0]["uuid_ref"].startswith("Compendium."))
+        self.assertTrue(pr["objetos"][0]["uuid_ref"])
+        self.assertEqual((r["conjuros"], r["objetos"]), (1, 1))
+
+    def test_palabras_de_mapa(self):
+        from m2f.imagenes import _palabras
+        self.assertEqual(_palabras("Mapa de la mazmorra"), 2)
+        self.assertEqual(_palabras("Ocasionalmente se pueden encontrar pequeños asentamientos no indicados en el mapa general de la región, que es muy grande."), 1)

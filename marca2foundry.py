@@ -9,6 +9,8 @@ en un módulo de Foundry VTT (v13/v14) para el sistema «La Marca del Este» (ma
   python3 marca2foundry.py diagnostico                            # comprueba que está todo instalado
   python3 marca2foundry.py interfaz                               # interfaz gráfica en el navegador (también sin argumentos)
   python3 marca2foundry.py actualizar                             # descarga el sistema y actualiza la referencia
+  python3 marca2foundry.py actualizar --app                       # instala la última versión de esta aplicación
+  python3 marca2foundry.py reenlazar salida/mi-aventura           # revisa los enlaces con los compendios actuales
 
 Opciones: --juego aventuras|cronicas  --para aventuras|cronicas|ambos  --ocr auto|siempre|nunca  --sin-imagenes  --autor NOMBRE
           --instalar [RUTA|auto]  (copia el módulo a la carpeta Data/modules de Foundry)
@@ -18,7 +20,7 @@ import argparse, glob, json, os, shutil, subprocess, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 
 
 def _ref():
@@ -120,7 +122,9 @@ def main():
     sub.add_parser("diagnostico", help="comprueba las dependencias")
     p = sub.add_parser("interfaz", help="abre la interfaz gráfica en el navegador"); p.add_argument("--carpeta", help="carpeta de proyectos"); p.add_argument("--puerto", type=int, default=8765)
     p.add_argument("--no-abrir", action="store_true", help="no abre el navegador")
-    p = sub.add_parser("actualizar", help="descarga el sistema La Marca del Este y regenera la referencia"); p.add_argument("--forzar", action="store_true")
+    p = sub.add_parser("actualizar", help="descarga el sistema La Marca del Este y regenera la referencia (con --app, actualiza esta aplicación)")
+    p.add_argument("--forzar", action="store_true"); p.add_argument("--app", action="store_true", help="instala la última versión de marca2foundry")
+    p = sub.add_parser("reenlazar", help="vuelve a buscar en los compendios las fichas, conjuros y objetos de un proyecto"); p.add_argument("proyecto")
     if len(sys.argv) == 1:          # doble clic en el ejecutable: interfaz gráfica
         sys.argv.append("interfaz")
     a = ap.parse_args()
@@ -133,6 +137,29 @@ def main():
         elif a.orden == "interfaz":
             from m2f import interfaz
             interfaz.lanzar(a.carpeta, a.puerto, not a.no_abrir)
+            return
+        elif a.orden == "actualizar" and a.app:
+            from m2f import aplicacion
+            e = aplicacion.estado()
+            print(f"Instalada: {e['actual']} ({e['modo']}); última: {(e['ultima'] or {}).get('version', '?')}" + (f" — {e['error']}" if e["error"] else ""))
+            if not e["hay_nueva"] and not a.forzar:
+                print("Ya tienes la última versión."); return
+            r = aplicacion.actualizar()
+            print(r["mensaje"])
+            if r.get("reiniciar") == "script":
+                os._exit(0)
+            return
+        elif a.orden == "reenlazar":
+            from m2f import sistema, enriquecer
+            import json as _json, shutil as _sh
+            ruta = os.path.join(a.proyecto, "proyecto.json") if os.path.isdir(a.proyecto) else a.proyecto
+            pr = _json.load(open(ruta, encoding="utf-8"))
+            r = enriquecer.reenlazar(pr, sistema.cargar_referencia())
+            _sh.copy2(ruta, ruta + ".bak")
+            with open(ruta, "w", encoding="utf-8") as f:
+                _json.dump(pr, f, ensure_ascii=False, indent=1)
+            print(f"{r['fichas']} fichas, {r['conjuros']} conjuros y {r['objetos']} objetos cambian de enlace"
+                  + (f"; {r['enlaces_rotos']} enlaces ya no existen" if r["enlaces_rotos"] else "") + ". Vuelve a construir el módulo.")
             return
         elif a.orden == "actualizar":
             from m2f import sistema

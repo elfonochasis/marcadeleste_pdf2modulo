@@ -345,3 +345,42 @@ Hace ya meses que la niebla…\r
         self.assertEqual(len(codex.proyectos_de(e, [{"titulo": "La niebla", "codigo": "B24"}, {"titulo": "La niebla roja", "codigo": ""}, {"titulo": "Otra", "codex": {"slug": "b24-la-niebla"}}])), 2)
         p = codex.entrada("el-pueblo.md", self.MD.replace("B24 - La Niebla", "El Pueblo"))
         self.assertEqual(codex.proyectos_de(p, [{"titulo": "El Pueblo Bendecido"}]), [])
+
+
+class MundoYBiblioteca(unittest.TestCase):
+    def test_enlaces_del_mundo(self):
+        from m2f import mundo
+        t = mundo._cambiar('@UUID[Compendium.marca-x.actores.Actor.abc]{Orco} <img src="modules/marca-x/assets/a.webp">', "marca-x", "marca-x")
+        self.assertEqual(t, '@UUID[Actor.abc]{Orco} <img src="worlds/marca-x/assets/a.webp">')
+        # los enlaces a los compendios del sistema no se tocan
+        self.assertIn("Compendium.marca-del-este.", mundo._cambiar("@UUID[Compendium.marca-del-este.conjuros.Item.q]", "marca-x", "marca-x"))
+
+    def test_descripcion(self):
+        from m2f import mundo
+        self.assertEqual(mundo.descripcion({"descripcion": " Hola "}), "Hola")
+        pr = {"diario": [{"bloques": [{"t": "p", "html": "corto"}, {"t": "p", "html": "<b>Largo</b> " + "x" * 150}]}]}
+        self.assertTrue(mundo.descripcion(pr).startswith("Largo"))
+        self.assertIn("<p>a</p><p>b</p>", mundo.html_descripcion("a\n\nb"))
+
+    def test_biblioteca(self):
+        from m2f import biblioteca as bib
+        with tempfile.TemporaryDirectory() as tmp:
+            viejo = bib.CARPETA
+            bib.CARPETA = os.path.join(tmp, "bib")
+            try:
+                mod = os.path.join(tmp, "marca-x")
+                os.makedirs(os.path.join(mod, "src", "packs", "actores"))
+                with open(os.path.join(mod, "src", "packs", "actores", "orco.json"), "w") as f:
+                    json.dump({"_id": "a1", "name": "Orco", "img": "modules/marca-x/assets/orco.webp", "_key": "!actors!a1"}, f)
+                man = {"id": "marca-x", "title": "X", "flags": {"marca2foundry": {"juego": "aventuras"}}}
+                bib.anadir(mod, man, progreso=lambda *a: None, compilar_ya=False)
+                ind = bib.anadir(mod, man, progreso=lambda *a: None, compilar_ya=False)
+                self.assertEqual(ind["aventuras"]["marca-x"]["veces"], 2)
+                self.assertEqual(ind["version"], "1.0.2")
+                doc = json.load(open(os.path.join(bib.CARPETA, "marca-biblioteca", "src", "packs", "actores", "marca-x", "orco.json")))
+                self.assertEqual(doc["img"], "modules/marca-biblioteca/assets/marca-x/orco.webp")
+                self.assertTrue(doc["folder"])
+                m = json.load(open(os.path.join(bib.CARPETA, "marca-biblioteca", "module.json")))
+                self.assertEqual(m["version"], "1.0.2")
+            finally:
+                bib.CARPETA = viejo

@@ -74,6 +74,7 @@ ul.revision{list-style:none;padding:0}ul.revision li{padding:3px 0}ul.revision l
 </style>
 <header><h1>Revisión: <span id="t"></span></h1>
 <label>Título <input id="titulo"></label><label>Id. <input id="idmod"></label>
+<label>Crear <select id="crear"><option value="modulo">módulo</option><option value="mundo">mundo</option><option value="ambos">módulo y mundo</option></select></label>
 <label>Módulo para <select id="para"><option value="aventuras">Aventuras</option><option value="cronicas">Crónicas</option><option value="ambos">Los dos reglamentos</option></select></label>
 <button onclick="guardar()" id="bguardar">💾 Guardar proyecto.json</button><button class="sec" id="bconstruir" style="display:none" onclick="construir()">⚙ Construir módulo</button></header>
 <nav id="nav"></nav><main id="cont"></main><div id="zoom" onclick="this.style.display='none'"><img></div><div id="estado"></div>
@@ -666,7 +667,8 @@ function menuAnadir(row, p, j) {
 
 // ---------- construir para Aventuras o Crónicas
 const sp = document.getElementById('para'); sp.value = P.construir_para || P.juego || 'aventuras';
-const etiqConstruir = () => { document.getElementById('bconstruir').textContent = sp.value === 'ambos' ? '⚙ Construir los dos módulos' : '⚙ Construir módulo'; };
+const etiqConstruir = () => { const c = P.crear || 'modulo', dos = sp.value === 'ambos';
+  document.getElementById('bconstruir').textContent = c === 'mundo' ? (dos ? '🌍 Crear los dos mundos' : '🌍 Crear mundo') : c === 'ambos' ? '⚙ Construir módulo y mundo' : (dos ? '⚙ Construir los dos módulos' : '⚙ Construir módulo'); };
 sp.onchange = () => { P.construir_para = sp.value; etiqConstruir(); sucio();
   aviso({cronicas: 'Se construirá para Crónicas de la Marca', aventuras: 'Se construirá para Aventuras en la Marca del Este', ambos: 'Se construirá un módulo para cada reglamento'}[sp.value] + (sp.value !== 'ambos' && sp.value !== ORIGEN ? ' (convirtiendo las fichas con el apéndice)' : ''), 4000); };
 etiqConstruir();
@@ -772,9 +774,9 @@ g$('mm-ok').onclick = () => { g$('mmapa').classList.remove('on'); M_.x = null; }
 
 // ---------- retrato y token: cualquier imagen del PDF, con recorte
 const R_ = {a: null, cb: null, archivo: null, rec: null, w: 0, h: 0};
-function elegirRetrato(a, cb) {
-  R_.a = a; R_.cb = cb; R_.archivo = a.retrato || null; R_.rec = a.recorte ? {...a.recorte} : null;
-  g$('mr-t').textContent = `Retrato de ${a.datos.nombre} · elige una imagen y ajusta el círculo del token (arrástralo; esquina o rueda del ratón para el tamaño)`;
+function elegirRetrato(a, cb, sinRecorte) {
+  R_.a = a; R_.cb = cb; R_.archivo = a.retrato || null; R_.rec = a.recorte ? {...a.recorte} : null; R_.sinRecorte = !!sinRecorte;
+  g$('mr-t').textContent = sinRecorte ? `Elige ${a.datos.nombre}` : `Retrato de ${a.datos.nombre} · elige una imagen y ajusta el círculo del token (arrástralo; esquina o rueda del ratón para el tamaño)`;
   const pag = a.datos.pag || 0, vistos = new Set();
   const gl = P.galeria || [];
   // las ilustraciones ya extraídas que también están en la galería (misma página y proporción) no se repiten
@@ -789,7 +791,7 @@ function elegirRetrato(a, cb) {
 function cargarRecorte() {
   const img = g$('mr-img'), rec = g$('mr-rec');
   if (!R_.archivo) { img.removeAttribute('src'); rec.style.display = 'none'; return; }
-  rec.style.display = 'block';
+  rec.style.display = R_.sinRecorte ? 'none' : 'block';
   img.onload = () => { R_.w = img.naturalWidth; R_.h = img.naturalHeight;
     if (!R_.rec || R_.rec.w !== R_.w) { const l = Math.min(R_.w, R_.h); R_.rec = {x: Math.round((R_.w - l) / 2), y: R_.h > R_.w * 1.15 ? Math.round(Math.min(R_.h - l, R_.h * 0.04)) : 0, lado: l, w: R_.w, h: R_.h}; }
     pintarRecorte(); };
@@ -811,11 +813,28 @@ const cerrarRet = () => g$('mret').classList.remove('on');
 g$('mr-no').onclick = cerrarRet;
 g$('mr-sin').onclick = () => { const a = R_.a; a.retrato = null; a.token = null; a.recorte = null; a.retrato_cambiado = true; cerrarRet(); R_.cb && R_.cb(); };
 g$('mr-ok').onclick = () => { const a = R_.a; if (!R_.archivo) { cerrarRet(); return; } a.retrato = R_.archivo; a.recorte = R_.rec; a.token = null; a.retrato_cambiado = true;
-  cerrarRet(); R_.cb && R_.cb(); aviso('Retrato elegido: el token se recortará al construir'); };
+  cerrarRet(); R_.cb && R_.cb(); aviso(R_.sinRecorte ? 'Imagen elegida' : 'Retrato elegido: el token se recortará al construir'); };
 window.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { g$('mmapa').classList.remove('on'); cerrarRet(); } });
 
 pintarImagenes();
 pintarDiario();
+// qué se crea: módulo, mundo o los dos
+(() => { const c = g$('crear'); c.value = P.crear || 'modulo'; c.onchange = () => { P.crear = c.value; sucio(); etiqConstruir(); aviso({modulo: 'Se creará el módulo', mundo: 'Se creará un mundo de Foundry con la aventura cargada', ambos: 'Se crearán el módulo y un mundo'}[c.value]); }; })();
+// presentación: descripción y portada del módulo y del mundo
+(() => {
+  const auto = P.codex ? 'el resumen del Códex' : 'el primer párrafo largo de la aventura';
+  const caja = $(`<div class="card" style="margin:10px 0"><h3 style="margin-top:0">Presentación del módulo y del mundo</h3>
+    <div style="display:grid;grid-template-columns:150px 1fr;gap:12px"><div><div id="pp" style="width:150px;height:200px;background:#eee center/cover no-repeat;border-radius:6px"></div>
+      <button class="p" id="pp-elegir" style="margin-top:4px">🖼 Elegir portada…</button><button class="p" id="pp-auto">automática</button></div>
+    <label style="font-size:13px">Descripción (vacía: ${auto}; se usa en el módulo, en el mundo y en la aventura importable)<textarea id="pp-desc" rows="7"></textarea></label></div>
+    <p class="ficha">El mundo se llama como la aventura (<b>${e(P.titulo)}</b>), usa el sistema La Marca del Este y tiene la portada como imagen de fondo. Sin portada elegida: la del Códex o la primera página del PDF.</p></div>`);
+  r.insertBefore(caja, r.children[1] || null);
+  const pinta = () => { g$('pp').style.backgroundImage = P.portada ? `url('assets/${P.portada}')` : (P.galeria && P.galeria[0] ? `url('assets/${P.galeria[0].min}')` : 'none'); g$('pp').title = P.portada ? 'Portada elegida' : 'Automática'; };
+  const d = g$('pp-desc'); d.value = P.descripcion || ''; d.oninput = () => { P.descripcion = d.value; };
+  g$('pp-elegir').onclick = () => { const f = {datos: {nombre: 'la portada'}, retrato: P.portada}; elegirRetrato(f, () => { P.portada = f.retrato || null; pinta(); sucio(); }, true); };
+  g$('pp-auto').onclick = () => { P.portada = null; pinta(); sucio(); };
+  pinta();
+})();
 // resumen por reglamento
 (() => { const filas = ['aventuras', 'cronicas'].map(j => { const inc = P.actores.filter(a => a.incluir !== false);
     const best = inc.filter(a => usaBest(a, j)).length, man = inc.filter(a => Object.keys(((a.sistemas || {})[j]) || {}).some(k => k !== 'bestiario')).length;
@@ -852,10 +871,10 @@ async function guardar() {
   sucio(false); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([json], {type: 'application/json'})); a.download = 'proyecto.json'; a.click(); return true;
 }
 async function construir() {
-  if (!await guardar()) return; aviso(P.construir_para === 'ambos' ? 'Construyendo los dos módulos…' : 'Construyendo el módulo…', 0);
+  if (!await guardar()) return; aviso(P.crear === 'mundo' ? 'Creando el mundo…' : P.construir_para === 'ambos' ? 'Construyendo los dos módulos…' : 'Construyendo el módulo…', 0);
   const r = await fetch(`/api/construir/${window.M2F_PROYECTO}`, {method: 'POST'}); const d = await r.json();
   if (d.error) { aviso('Error: ' + d.error, 8000); return; }
-  aviso(P.construir_para === 'ambos' ? 'Módulos listos: se descarga un .zip con los dos' : 'Módulo listo'); window.location.href = `/api/descargar/${window.M2F_PROYECTO}`;
+  aviso(P.crear === 'mundo' ? 'Mundo listo: descomprime el .zip en Data/worlds de Foundry' : P.crear === 'ambos' ? 'Listo: el .zip lleva el módulo y el mundo' : P.construir_para === 'ambos' ? 'Módulos listos: se descarga un .zip con los dos' : 'Módulo listo'); window.location.href = `/api/descargar/${window.M2F_PROYECTO}`;
 }
 </script></html>"""
 

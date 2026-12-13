@@ -22,7 +22,7 @@ import argparse, glob, json, os, re, shutil, subprocess, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "1.9.0"
+VERSION = "2.0.0"
 
 
 def _ref():
@@ -90,7 +90,8 @@ def cmd_extraer(a, pdf=None, salida=None):
 def cmd_construir(a, carpeta=None):
     from m2f import construir as co
     carpeta = carpeta or a.proyecto
-    destino, zipf = co.construir(carpeta, compilar_packs=not a.sin_compilar, autor=a.autor, instalar=a.instalar, para=getattr(a, "para", None))
+    destino, zipf = co.construir(carpeta, compilar_packs=not a.sin_compilar, autor=a.autor, instalar=a.instalar, para=getattr(a, "para", None),
+                                  crear=getattr(a, "crear", None), biblioteca=False if getattr(a, "sin_biblioteca", False) else None)
     if isinstance(destino, list):
         print("Módulos: " + ", ".join(destino) + (f"\nZIP con los dos: {zipf}" if zipf else ""))
     else:
@@ -116,6 +117,10 @@ def main():
             p.add_argument("--instalar", nargs="?", const="auto", default=None, metavar="RUTA", help="copia el módulo a Foundry (carpeta Data; sin RUTA la busca sola)")
             p.add_argument("--para", choices=["aventuras", "cronicas", "ambos"], default=None,
                            help="reglamento del módulo («ambos»: uno para cada uno); el que no es el del PDF se convierte con el apéndice de conversión")
+            p.add_argument("--crear", choices=["modulo", "mundo", "ambos"], default=None,
+                           help="qué crear: módulo (por defecto), mundo de Foundry con la aventura cargada, o los dos")
+            p.add_argument("--mundo", dest="crear", action="store_const", const="mundo", help="atajo de --crear mundo")
+            p.add_argument("--sin-biblioteca", action="store_true", help="no añadir la aventura a la biblioteca de aventuras")
     p = sub.add_parser("extraer", help="PDF → proyecto editable"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p, construir=False)
     p = sub.add_parser("construir", help="proyecto → módulo de Foundry"); p.add_argument("proyecto"); comunes(p, extraer=False)
     p = sub.add_parser("convertir", help="PDF → módulo en un paso"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p)
@@ -130,6 +135,10 @@ def main():
     p.add_argument("buscar", nargs="?", default="", help="texto a buscar (título, autor, línea…)")
     p.add_argument("--descargar", metavar="SLUG"); p.add_argument("--convertir", metavar="SLUG"); p.add_argument("-o", "--salida", default="salida")
     p.add_argument("--actualizar", action="store_true", help="vuelve a leer el catálogo"); comunes(p)
+    p = sub.add_parser("biblioteca", help="módulo único con todas las aventuras: listar, quitar, compilar o instalar")
+    p.add_argument("accion", nargs="?", default="listar", choices=["listar", "quitar", "compilar", "instalar", "auto"])
+    p.add_argument("aventura", nargs="?", help="id del módulo de la aventura (quitar) o on/off (auto)")
+    p.add_argument("--cronicas", action="store_true", help="la biblioteca de Crónicas"); p.add_argument("--ruta", default="auto", help="carpeta Data de Foundry (instalar)")
     p = sub.add_parser("reenlazar", help="vuelve a buscar en los compendios las fichas, conjuros y objetos de un proyecto"); p.add_argument("proyecto")
     if len(sys.argv) == 1:          # doble clic en el ejecutable: interfaz gráfica
         sys.argv.append("interfaz")
@@ -180,6 +189,24 @@ def main():
                     continue
                 niv = f"niv. {e['nivel_min']}-{e['nivel_max']}" if e.get("nivel_min") else ""
                 print(f"{e['slug']:45} {e['titulo'][:45]:45} {e['linea'] or '':10} {niv:11} {'oficial' if e['oficial'] else 'comunidad'}  {e['fecha']}")
+            return
+        elif a.orden == "biblioteca":
+            from m2f import biblioteca as bib
+            juego = "cronicas" if a.cronicas else "aventuras"
+            if a.accion == "quitar":
+                bib.quitar(juego, a.aventura or sys.exit("Indica el id de la aventura")); print("Quitada.")
+            elif a.accion == "compilar":
+                print(bib.compilar_biblioteca(juego) or "La biblioteca está vacía")
+            elif a.accion == "instalar":
+                print("Instalada en", bib.instalar(juego, a.ruta))
+            elif a.accion == "auto":
+                bib.guardar_ajustes({"biblioteca_automatica": (a.aventura or "on") != "off"}); print("Hecho.")
+            e = bib.estado()
+            print(f"Añadir automáticamente: {'sí' if e['automatica'] else 'no'}")
+            for b in e["bibliotecas"]:
+                print(f"\n{b['titulo']} ({b['id']}) {('v' + b['version']) if b['version'] else '(vacía)'} — {b['carpeta']}")
+                for x in b["aventuras"]:
+                    print(f"  {x['id']:45} {x['titulo'][:40]:40} {x['fecha']}")
             return
         elif a.orden == "reenlazar":
             from m2f import sistema, enriquecer

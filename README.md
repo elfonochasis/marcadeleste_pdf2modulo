@@ -102,6 +102,8 @@ Opciones:
 | `--instalar [RUTA]` | Copia el módulo a `Data/modules` de Foundry. Sin RUTA busca la carpeta de datos por defecto del sistema operativo. |
 | `--abrir` | Abre `revision.html` al terminar la extracción. |
 | `--forzar` | Vuelve a extraer aunque hayas editado `proyecto.json` (guarda una copia en `proyecto.json.bak`). |
+| `--crear modulo\|mundo\|ambos`, `--mundo` | Qué crear: el módulo (por defecto), un **mundo** de Foundry con la aventura ya cargada, o los dos. |
+| `--sin-biblioteca` | No añadir la aventura a la biblioteca de aventuras. |
 | `--autor`, `--sin-compilar`, `-v` | Autor del módulo; dejar los compendios en JSON; ver las trazas de error completas. |
 
 `revisar CARPETA` regenera y abre el informe de revisión de un proyecto.
@@ -110,6 +112,27 @@ Opciones:
 
 Con `--instalar` se copia solo. A mano: descomprime el `.zip` en la carpeta `Data/modules/` de Foundry (queda `Data/modules/marca-…/module.json`),
 reinicia Foundry, activa el módulo en tu mundo del sistema La Marca del Este y abre el compendio **Aventura (importar todo)** → *Importar*.
+
+### Crear un mundo con la aventura cargada
+
+Con «🌍 Crear mundo» (en la lista de proyectos), el selector **Crear** del editor o `--mundo`, se genera un mundo de Foundry v13 listo para jugar:
+sistema La Marca del Este, el **nombre del mundo es el de la aventura**, la **descripción** es la escrita en el editor (o, si está vacía, el resumen
+del Códex o el primer párrafo largo de la aventura) y la **imagen de fondo es la portada** (la elegida en el editor, la del Códex o la primera página
+del PDF). Dentro están ya los PNJ, objetos, diarios, escenas (con sus notas y en la barra de navegación) y tablas, en sus carpetas y con los enlaces
+entre ellos apuntando a los documentos del mundo; los enlaces a los compendios del sistema se conservan. Tiene un usuario «Gamemaster» sin contraseña.
+
+Para instalarlo, «⤓ Instalar en Foundry» o descomprime el `.zip` en `Data/worlds/` (queda `Data/worlds/marca-…/world.json`). Si ya existe un mundo con
+ese id, se guarda antes como copia (`…-copia-FECHA`): reconstruir un mundo **no** conserva lo jugado en él. Con «Módulo y mundo» se descarga un `.zip`
+con los dos.
+
+### Biblioteca de aventuras: un módulo con todas
+
+Cada aventura que se construye se añade también (o se actualiza, si ya estaba) a un **módulo único**, *La Marca del Este: biblioteca de aventuras*
+(`marca-biblioteca`; para Crónicas, `marca-biblioteca-cronicas`). Cada compendio tiene una carpeta por aventura, y el compendio *Aventuras* un documento
+importable por aventura. Cada cambio sube la versión del módulo, así que basta con sustituirlo en Foundry para tener las aventuras nuevas y mejoradas.
+Se guarda en `~/.marca2foundry/biblioteca/`. En la página de inicio, la tarjeta **Biblioteca de aventuras** permite descargarla, instalarla, quitar
+aventuras, desactivar el añadido automático y **reconstruir todas las aventuras** con la versión actual de la herramienta y de los compendios.
+En consola: `python3 marca2foundry.py biblioteca [listar|quitar ID|compilar|instalar|auto on/off] [--cronicas]`.
 
 ## Enlaces con el sistema y actualizaciones
 

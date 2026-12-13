@@ -68,7 +68,8 @@ def _tabla_html(t):
     return f"<table><thead><tr><th>{esc(t['dado'])}</th>{cab}</tr></thead><tbody>{filas}</tbody></table>"
 
 
-def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True, autor="", progreso=print, instalar=None, para=None):
+def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True, autor="", progreso=print, instalar=None, para=None,
+              crear=None, biblioteca=None):
     """`para`: «aventuras» o «cronicas» (por defecto, el que se eligió en el editor o al extraer)."""
     from .validar import validar, ProyectoInvalido
     ruta_pr = os.path.join(carpeta_proyecto, "proyecto.json")
@@ -86,21 +87,27 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
         hechos = []
         for j in ("aventuras", "cronicas"):
             progreso(f"— Módulo para {cronicas.nombre_juego(j)} —")
-            hechos.append(construir(carpeta_proyecto, salida, compilar_packs, zip_final, autor, progreso, instalar, para=j))
+            hechos.append(construir(carpeta_proyecto, salida, compilar_packs, zip_final, autor, progreso, instalar, para=j, crear=crear, biblioteca=biblioteca))
         zips = [z for _, z in hechos if z]
+        for d, _ in hechos:      # y los mundos, si se han creado
+            zm = os.path.join(os.path.dirname(os.path.abspath(d)), "mundo", os.path.basename(os.path.abspath(d)) + ".zip")
+            if os.path.exists(zm) and zm not in zips and (crear or pr.get("crear")) in ("mundo", "ambos"):
+                zips.append(zm)
         conjunto = None
-        if len(zips) == 2:
+        if len(zips) >= 2:
             import zipfile
             conjunto = os.path.join(os.path.dirname(zips[0]), re.sub(r"-(cronicas|aventuras)$", "", os.path.basename(hechos[0][0])) + "-ambos.zip")
             with zipfile.ZipFile(conjunto, "w", zipfile.ZIP_STORED) as z:
                 for x in zips:
-                    z.write(x, os.path.basename(x))
+                    z.write(x, ("mundo-" if os.sep + "mundo" + os.sep in x else "") + os.path.basename(x))
+        _apuntar(carpeta_proyecto, [d for d, _ in hechos], conjunto)
         return [d for d, _ in hechos], conjunto
     validacion = validar(pr, carpeta_proyecto)
     for aviso in validacion:
         progreso(f"  ⚠ {aviso}")
     from .sistema import cargar_referencia
     ref = cargar_referencia()
+    pr["_carpeta"] = os.path.basename(os.path.abspath(carpeta_proyecto))
     juego = cronicas.objetivo(pr, para)
     if juego != (pr.get("juego") or "aventuras") or juego == "cronicas":
         progreso(f"  construyendo para {cronicas.nombre_juego(juego)}")
@@ -352,21 +359,60 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
           for k, im in enumerate(pr.get("imagenes", [])) if im.get("incluir", True)]
     if pi:
         M.diario(f"{pr['titulo']}: ilustraciones y mapas", pi, orden=1000)
-    descripcion = next((re.sub(r"<[^>]+>", "", b["html"]) for pg in pr.get("diario", []) for b in pg["bloques"] if b["t"] in ("p", "leer") and len(b.get("html", "")) > 120), "")
-    M.aventura(portada or "icons/svg/book.svg", f"<p>{esc(descripcion[:600])}</p>")
+    from . import mundo
+    rel = mundo.portada(carpeta_proyecto, pr, assets_src, progreso) if os.path.isdir(assets_src) else None
+    if rel:
+        portada = f"{ruta_assets}/{rel}"
+    pr["_portada_url"] = portada
+    pr["_descripcion_html"] = mundo.html_descripcion(mundo.descripcion(pr), pr)
+    M.aventura(portada or "icons/svg/book.svg", pr["_descripcion_html"] or "<p></p>")
 
     destino = salida or os.path.join(carpeta_proyecto, M.id)
     M.escribir(destino, assets_src if os.path.isdir(assets_src) else None, autor)
     progreso(f"Módulo «{M.id}»: {len(M.docs['diarios'])} diarios ({len(paginas)} páginas), {len(M.docs['actores'])} actores, "
              f"{len(M.docs['objetos'])} objetos, {len(M.docs['tablas'])} tablas, {len(M.docs['escenas'])} escenas.")
     zip_ruta = None
+    crear = crear or pr.get("crear") or "modulo"         # «modulo», «mundo» o «ambos»
     if compilar_packs:
         compilar(destino, RAIZ)
         if zip_final:
             zip_ruta = empaquetar(destino, destino.rstrip("/") + ".zip")
-        if instalar:
+        if instalar and crear != "mundo":
             progreso(f"Instalado en {instalar_modulo(destino, instalar)}")
+        manifest = json.load(open(os.path.join(destino, "module.json"), encoding="utf-8"))
+        if crear in ("mundo", "ambos"):
+            dm, zm = mundo.crear(destino, manifest, pr, ref, progreso=progreso, zip_final=zip_final, raiz=RAIZ)
+            if instalar:
+                progreso(f"Mundo instalado en {mundo.instalar(dm, instalar)}")
+            if crear == "mundo":
+                zip_ruta = zm or zip_ruta
+            if crear == "ambos" and zip_ruta and zm:
+                import zipfile
+                junto = destino.rstrip("/") + "-modulo-y-mundo.zip"
+                with zipfile.ZipFile(junto, "w", zipfile.ZIP_STORED) as z:
+                    z.write(zip_ruta, os.path.basename(zip_ruta)); z.write(zm, "mundo-" + os.path.basename(zm))
+                zip_ruta = junto
+        from . import biblioteca as bib
+        if biblioteca if biblioteca is not None else bib.automatica():
+            try:
+                bib.anadir(destino, manifest, pr, progreso=progreso)
+            except Exception as e:  # noqa: BLE001  (la biblioteca nunca impide tener el módulo)
+                progreso(f"  ⚠ no se ha podido añadir a la biblioteca: {e}")
+        if not para or para != "ambos":
+            _apuntar(carpeta_proyecto, [destino], zip_ruta, crear)
     return destino, zip_ruta
+
+
+def _apuntar(carpeta, modulos, zip_ruta, crear=None):
+    """Qué produjo la última construcción (para la interfaz: qué descargar e instalar)."""
+    mundos = [m for m in (os.path.join(os.path.dirname(os.path.abspath(d)), "mundo", os.path.basename(os.path.abspath(d))) for d in modulos)
+              if os.path.exists(os.path.join(m, "world.json"))] if (crear or "ambos") != "modulo" else []
+    try:
+        with open(os.path.join(carpeta, "ultima_construccion.json"), "w", encoding="utf-8") as f:
+            json.dump({"modulos": [os.path.abspath(d) for d in modulos], "mundos": mundos, "zip": zip_ruta,
+                       "solo_mundo": crear == "mundo" and bool(mundos), "fecha": __import__("time").strftime("%Y-%m-%d %H:%M")}, f, ensure_ascii=False, indent=1)
+    except OSError:
+        pass
 
 
 def carpeta_foundry():

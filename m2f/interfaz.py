@@ -3,7 +3,7 @@ y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; 
 import json, os, re, shutil, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex
+from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, biblioteca as bib
 from .foundry import slug
 from .registro import Registro
 from .externos import binario
@@ -74,6 +74,10 @@ nav.secs button.on{color:#fff;border-bottom-color:#fff}#cx-nuevas:not(:empty){ba
 <label><input type="checkbox" id="sinimg"> sin imágenes (más rápido)</label></div></div>
 <div id="aviso-app"></div>
 <div class="card"><h3>Proyectos <input id="busca" placeholder="🔍 buscar…" style="float:right;font:inherit;padding:3px 8px;border:1px solid #ccc;border-radius:5px"></h3><div id="proy"><small>Cargando…</small></div></div>
+<div class="card"><h3>Biblioteca de aventuras <small>— un solo módulo con todas</small></h3>
+<p><small>Cada aventura que construyes se añade (o se actualiza) en un módulo único: <i>La Marca del Este: biblioteca de aventuras</i>
+(y otro para Crónicas), con cada aventura en su carpeta de cada compendio. Instálalo una vez en Foundry y, al actualizarlo, tendrás las aventuras nuevas y mejoradas.</small></p>
+<label><input type="checkbox" id="bib-auto"> Añadir automáticamente cada aventura que se construya</label><div id="bib"></div></div>
 <div class="card"><h3>Actualizaciones</h3>
 <div class="dos"><div><h4>Aplicación</h4><div id="app"><small>Comprobando…</small></div></div>
 <div><h4>Compendios del sistema La Marca del Este</h4><div id="sis"><small>Comprobando…</small></div></div></div></div>
@@ -118,11 +122,12 @@ async function seguir(id, card) {
   if (!d.terminado) { setTimeout(() => seguir(id, card), 1000); return; }
   card.querySelector('.est').innerHTML = `<span class="ok">✔ Terminado${d.duracion ? ' en ' + (d.duracion > 90 ? Math.round(d.duracion / 60) + ' min' : d.duracion + ' s') : ''}</span>`;
   if (CX) cargarCodex(false);
-  card.querySelector('.acc').innerHTML = acciones(id); cargar();
+  card.querySelector('.acc').innerHTML = id === 'biblioteca' ? '' : acciones(id); cargar(); biblio();
 }
 function acciones(id) {
   return `<a class="b" href="/editor/${id}/" target="_blank">✎ Revisar y editar</a><button onclick="construir('${id}', this)">⚙ Construir módulo</button>
     <a class="b s" href="/api/descargar/${id}">⬇ Descargar .zip</a><button class="s" onclick="instalar('${id}', this)">⤓ Instalar en Foundry</button>
+    <button class="s" title="Crear un mundo de Foundry con la aventura cargada (nombre, descripción y portada de la aventura)" onclick="construir('${id}', this, 'mundo')">🌍 Crear mundo</button>
     <button class="s" title="Volver a buscar fichas, conjuros y objetos en los compendios (tras actualizarlos)" onclick="reenlazar('${id}', this)">↻ Compendios</button>
     <button class="s" title="Abrir la carpeta del proyecto" onclick="fetch('/api/abrir/${id}',{method:'POST'})">📂</button>
     <button class="s" title="Mover el proyecto a la papelera" onclick="borrar('${id}')">🗑</button>`;
@@ -169,8 +174,26 @@ async function actualizarSistema(b, forzar) { b.disabled = true; const t = b.tex
   if (d.actualizado && confirm('Los compendios han cambiado. ¿Revisar ahora los enlaces de todos los proyectos?')) reenlazarTodos(b); }
 async function reenlazarTodos(b) { b.disabled = true; const d = await post('/api/reenlazar_todos'); b.disabled = false;
   alert(d.error ? 'Error: ' + d.error : d.proyectos.map(p => `${p.titulo}: ${p.error ? '✘ ' + p.error : `${p.fichas} fichas, ${p.conjuros} conjuros, ${p.objetos} objetos`}`).join('\n') + '\n\nVuelve a construir los módulos para aplicarlo.'); }
-async function construir(id, b) { b.disabled = true; b.textContent = 'Construyendo…'; const d = await (await fetch('/api/construir/' + id, {method: 'POST'})).json();
-  b.disabled = false; b.textContent = '⚙ Construir módulo'; if (d.error) alert('Error: ' + d.error); else { alert('Módulo construido: ' + d.modulo); location.href = '/api/descargar/' + id; } }
+async function construir(id, b, crear) { const t = b.textContent; b.disabled = true; b.textContent = crear === 'mundo' ? 'Creando el mundo…' : 'Construyendo…';
+  const d = await (await fetch('/api/construir/' + id + (crear ? '?crear=' + crear : ''), {method: 'POST'})).json();
+  b.disabled = false; b.textContent = t; if (d.error) { alert('Error: ' + d.error); return; }
+  alert(crear === 'mundo' ? `Mundo creado (${d.modulo}). Se descarga su .zip: descomprímelo en la carpeta Data/worlds de Foundry, o usa «⤓ Instalar en Foundry».` : 'Módulo construido: ' + d.modulo);
+  location.href = '/api/descargar/' + id; cargar(); biblio(); }
+async function biblio() {
+  const d = await (await fetch('/api/biblioteca')).json(); document.getElementById('bib-auto').checked = d.automatica;
+  document.getElementById('bib').innerHTML = d.bibliotecas.map(b => `<div style="margin:8px 0"><b>${e(b.titulo)}</b> ${b.version ? `<span class="tag">versión ${e(b.version)}</span> · ${b.aventuras.length} aventuras` : '<small>(vacía)</small>'}
+    ${b.aventuras.length ? `<details class="dif"><summary>Ver aventuras</summary><ul>${b.aventuras.map(a => `<li>${e(a.titulo)} <small>· ${e(a.fecha)}${a.veces > 1 ? ' · actualizada ' + (a.veces - 1) + ' veces' : ''}</small> <a href="#" onclick="quitarBib('${b.juego}','${e(a.id)}');return false" title="Quitar de la biblioteca">✕</a></li>`).join('')}</ul></details>
+    <div><a class="b s" href="/api/biblioteca/zip/${b.juego}">⬇ Descargar .zip</a><button class="s" onclick="instalarBib('${b.juego}', this)">⤓ Instalar en Foundry</button></div>` : ''}</div>`).join('')
+    + `<button class="s" onclick="reconstruirTodo(this)" title="Vuelve a construir todos tus proyectos con la versión actual de la herramienta y los compendios, y los actualiza en la biblioteca">↻ Reconstruir todas las aventuras con la versión actual</button>`;
+}
+document.getElementById('bib-auto').onchange = (ev) => post('/api/biblioteca/ajustes?automatica=' + (ev.target.checked ? 1 : 0));
+async function quitarBib(j, id) { if (!confirm('¿Quitar esta aventura de la biblioteca? (el proyecto no se borra)')) return; await post(`/api/biblioteca/quitar/${j}/${encodeURIComponent(id)}`); biblio(); }
+async function instalarBib(j, b) { const ruta = prompt('Carpeta «Data» de Foundry (déjalo vacío para buscarla sola):', ''); if (ruta === null) return;
+  b.disabled = true; const d = await post(`/api/biblioteca/instalar/${j}?ruta=` + encodeURIComponent(ruta)); b.disabled = false; alert(d.error ? 'Error: ' + d.error : 'Instalada en ' + d.ruta + '. Reinicia Foundry.'); }
+async function reconstruirTodo(b) { if (!confirm('Se volverán a construir todos los proyectos (puede tardar unos minutos). ¿Seguir?')) return;
+  const d = await post('/api/biblioteca/reconstruir'); const card = document.createElement('div'); card.className = 'card';
+  card.innerHTML = '<h3>Reconstruir todas las aventuras</h3><div class="est">Reconstruyendo…</div><div class="log"></div><div class="acc"></div>';
+  document.getElementById('trabajos').prepend(card); window.scrollTo({top: 0, behavior: 'smooth'}); seguir(d.id, card); }
 async function instalar(id, b) { const ruta = prompt('Carpeta «Data» de Foundry (déjalo vacío para buscarla sola):', '') ; if (ruta === null) return;
   b.disabled = true; const d = await (await fetch('/api/instalar/' + id + '?ruta=' + encodeURIComponent(ruta), {method: 'POST'})).json(); b.disabled = false;
   alert(d.error ? 'Error: ' + d.error : 'Instalado en ' + d.ruta + '. Reinicia Foundry o vuelve a cargar el mundo.'); }
@@ -263,7 +286,7 @@ document.getElementById('cx-dir').onclick = () => fetch('/api/codex/carpeta', {m
 if (location.hash === '#codex') document.querySelector('nav.secs [data-s=codex]').click();
 else setTimeout(async () => { try { const d = await (await fetch('/api/codex')).json(); CX = d; const n = d.entradas.filter(x => x.nueva).length; document.getElementById('cx-nuevas').textContent = n || ''; } catch (_) {} }, 1500);
 
-cargar(); diag(); estadoSistema(false); estadoApp(false); setTimeout(() => estadoSistema(true), 300);
+cargar(); biblio(); diag(); estadoSistema(false); estadoApp(false); setTimeout(() => estadoSistema(true), 300);
 </script></html>"""
 
 
@@ -363,6 +386,17 @@ class Manejador(BaseHTTPRequestHandler):
                 with open(ruta, "rb") as f:
                     shutil.copyfileobj(f, self.wfile)
                 return
+            if partes[0] == "api" and partes[1:2] == ["biblioteca"] and len(partes) == 2:
+                return self._json(bib.estado())
+            if partes[0] == "api" and partes[1:3] == ["biblioteca", "zip"] and len(partes) == 4:
+                z = bib.carpeta(partes[3]) + ".zip"
+                if not os.path.exists(z):
+                    return self._json({"error": "La biblioteca todavía no tiene aventuras"}, 404)
+                self.send_response(200); self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(z)}"'); self.send_header("Content-Length", str(os.path.getsize(z))); self.end_headers()
+                with open(z, "rb") as f:
+                    shutil.copyfileobj(f, self.wfile)
+                return
             if partes[0] == "api" and partes[1:2] == ["ping"]:
                 return self._json({"app": "marca2foundry", "version": aplicacion.version_actual()})
             if partes[0] == "api" and partes[1:2] == ["version"]:
@@ -443,17 +477,22 @@ class Manejador(BaseHTTPRequestHandler):
                 c = self._carpeta(partes[2])
                 if not c:
                     return self._json({"error": "proyecto no encontrado"}, 404)
+                crear = q.get("crear", [None])[0]
                 with CANDADO:
-                    destino, z = co.construir(c, progreso=lambda *a, **k: None)
+                    destino, z = co.construir(c, progreso=lambda *a, **k: None, crear=crear if crear in ("modulo", "mundo", "ambos") else None)
                 nombres = [os.path.basename(x) for x in (destino if isinstance(destino, list) else [destino])]
-                return self._json({"ok": True, "modulo": ", ".join(nombres), "zip": os.path.basename(z or "")})
+                return self._json({"ok": True, "modulo": ", ".join(nombres), "zip": os.path.basename(z or ""), "crear": crear})
             if partes[:2] == ["api", "instalar"] and len(partes) == 3:
                 c = self._carpeta(partes[2])
                 destinos = self._modulos(c) if c else []
                 if not destinos:
                     return self._json({"error": "Primero construye el módulo"}, 404)
                 ruta = (q.get("ruta", [""])[0] or "auto").strip()
-                return self._json({"ok": True, "ruta": ", ".join(co.instalar_modulo(d, ruta) for d in destinos)})
+                from . import mundo as mu
+                u = self._ultima(c) or {}
+                hechos = [co.instalar_modulo(d, ruta) for d in destinos] if not u.get("mundos") or u.get("solo_mundo") is not True else []
+                hechos += [mu.instalar(m, ruta) for m in u.get("mundos", [])]
+                return self._json({"ok": True, "ruta": ", ".join(hechos)})
             if partes[:2] == ["api", "actualizar"]:
                 msgs = []
                 with CANDADO:
@@ -531,6 +570,17 @@ class Manejador(BaseHTTPRequestHandler):
                 else:
                     subprocess.Popen(["open" if _s.platform == "darwin" else "xdg-open", d], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self._json({"ok": True})
+            if partes[:2] == ["api", "biblioteca"] and partes[2:3] == ["ajustes"]:
+                bib.guardar_ajustes({"biblioteca_automatica": q.get("automatica", ["1"])[0] == "1"})
+                return self._json(bib.estado())
+            if partes[:2] == ["api", "biblioteca"] and partes[2:3] == ["quitar"] and len(partes) == 5:
+                with CANDADO:
+                    bib.quitar(partes[3], urllib.parse.unquote(partes[4]))
+                return self._json(bib.estado())
+            if partes[:2] == ["api", "biblioteca"] and partes[2:3] == ["instalar"] and len(partes) == 4:
+                return self._json({"ok": True, "ruta": bib.instalar(partes[3], (q.get("ruta", [""])[0] or "auto").strip())})
+            if partes[:2] == ["api", "biblioteca"] and partes[2:3] == ["reconstruir"]:
+                return self._json({"id": _reconstruir_todo(self._proyectos())})
             if partes[:2] == ["api", "cerrar"]:
                 threading.Timer(0.5, lambda: os._exit(0)).start()
                 return self._json({"ok": True})
@@ -545,8 +595,19 @@ class Manejador(BaseHTTPRequestHandler):
         ms = [os.path.join(c, d) for d in os.listdir(c) if d.startswith("marca-") and os.path.isfile(os.path.join(c, d, "module.json"))]
         return max(ms, key=lambda m: os.path.getmtime(os.path.join(m, "module.json"))) if ms else None
 
+    def _ultima(self, c):
+        try:
+            with open(os.path.join(c, "ultima_construccion.json"), encoding="utf-8") as f:
+                u = json.load(f)
+            return u if all(os.path.isdir(m) for m in u.get("modulos", [])) else None
+        except (OSError, ValueError):
+            return None
+
     def _modulos(self, c):
         """Los módulos de la última construcción (dos si se construyó para los dos reglamentos)."""
+        u = self._ultima(c)
+        if u:
+            return u["modulos"]
         ms = [os.path.join(c, d) for d in os.listdir(c) if d.startswith("marca-") and os.path.isfile(os.path.join(c, d, "module.json"))]
         if not ms:
             return []
@@ -554,6 +615,9 @@ class Manejador(BaseHTTPRequestHandler):
         return [m for m in ms if t - os.path.getmtime(os.path.join(m, "module.json")) < 120]
 
     def _zip(self, c):
+        u = self._ultima(c)
+        if u and u.get("zip") and os.path.exists(u["zip"]):
+            return u["zip"]
         ms = self._modulos(c)
         if len(ms) > 1:
             ambos = [os.path.join(c, f) for f in os.listdir(c) if f.endswith("-ambos.zip")]
@@ -629,6 +693,29 @@ def _lanzar(pid, pdf, carpeta, opciones, preparar=None, extra=None):
         estado["terminado"] = True
         estado["duracion"] = round(time.time() - estado["inicio"])
     threading.Thread(target=trabajo, daemon=True).start()
+
+
+def _reconstruir_todo(proyectos):
+    """Vuelve a construir todos los proyectos con la versión actual (mejoras de la herramienta y de los compendios)
+    y los actualiza en la biblioteca."""
+    pid = "biblioteca"
+    estado = {"fase": "Reconstruyendo…", "mensajes": [], "terminado": False, "error": None, "inicio": time.time(), "progreso": 0}
+    TRABAJOS[pid] = estado
+    def trabajo():
+        hechos, fallos = 0, []
+        for k, p in enumerate(proyectos):
+            estado["mensajes"].append(f"[{k + 1}/{len(proyectos)}] {p['titulo']}")
+            try:
+                with CANDADO:
+                    co.construir(p["carpeta"], progreso=lambda *a, **kw: None, biblioteca=True)
+                hechos += 1
+            except Exception as e:  # noqa: BLE001
+                fallos.append(p["titulo"]); estado["mensajes"].append(f"   ✘ {e}")
+            estado["progreso"] = round(100 * (k + 1) / max(1, len(proyectos)))
+        estado["mensajes"].append(f"{hechos} aventuras reconstruidas" + (f"; con errores: {', '.join(fallos)}" if fallos else ""))
+        estado["fase"] = "Listo"; estado["terminado"] = True; estado["duracion"] = round(time.time() - estado["inicio"])
+    threading.Thread(target=trabajo, daemon=True).start()
+    return pid
 
 
 def _lanzar_codex(base, e, opciones):

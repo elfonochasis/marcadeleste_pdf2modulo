@@ -376,14 +376,18 @@ class Modulo:
                     "compatibility": {"minimum": "13", "verified": "14"},
                     "relationships": {"systems": [{"id": SYS, "type": "system", "compatibility": {"minimum": "0.15.0"}}]},
                     "packs": packs, "packFolders": [{"name": self.pr["titulo"], "sorting": "m", "color": "#8a2a22", "packs": usados}],
-                    "flags": {"marca2foundry": {"juego": self.juego}}}
+                    "flags": {"marca2foundry": {"juego": self.juego, "codex": (self.pr.get("codex") or {}).get("slug")}}}
+        if self.pr.get("_descripcion_html"):
+            manifest["description"] = self.pr["_descripcion_html"] + manifest["description"]
+        if self.pr.get("_portada_url") and self.pr["_portada_url"].startswith("modules/"):
+            manifest["media"] = [{"type": "cover", "url": self.pr["_portada_url"]}]
         with open(os.path.join(destino, "module.json"), "w", encoding="utf-8") as f:
             json.dump(manifest, f, ensure_ascii=False, indent=2)
         return manifest
 
 
-def compilar(destino, raiz_herramienta):
-    """Compila src/packs/* a LevelDB con @foundryvtt/foundryvtt-cli (Node)."""
+def compilar(destino, raiz_herramienta, origen=None, salida=None):
+    """Compila src/packs/* a LevelDB con @foundryvtt/foundryvtt-cli (Node). Para un mundo: origen «src/data», salida «data»."""
     from .externos import BASE
     raiz_herramienta = BASE if os.path.exists(os.path.join(BASE, "compilar.mjs")) else raiz_herramienta
     script = os.path.join(raiz_herramienta, "compilar.mjs")
@@ -394,7 +398,7 @@ def compilar(destino, raiz_herramienta):
         if not npm:
             raise RuntimeError("Falta la CLI de Foundry (node_modules) y no encuentro npm para instalarla.")
         subprocess.run([npm, "install", "--silent"], cwd=raiz_herramienta, check=True)
-    r = subprocess.run([binario("node"), script, destino], cwd=raiz_herramienta, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    r = subprocess.run([binario("node"), script, destino] + ([origen, salida] if origen else []), cwd=raiz_herramienta, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise RuntimeError("Error al compilar los compendios:\n" + (r.stdout or "") + (r.stderr or ""))
     return r.stdout or ""

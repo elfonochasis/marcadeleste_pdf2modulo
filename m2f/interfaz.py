@@ -3,7 +3,7 @@ y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; 
 import contextlib, json, os, re, shutil, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, biblioteca as bib
+from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, biblioteca as bib
 from .pagina import PAGINA
 from .foundry import slug
 from .registro import Registro
@@ -94,9 +94,10 @@ def _miniatura(origen, destino, lado=420):
     if os.path.exists(destino) and os.path.getmtime(destino) >= os.path.getmtime(origen):
         return destino
     from PIL import Image
+    tmp = f"{destino}.{threading.get_ident()}"
     with Image.open(origen) as im:
-        im = im.convert("RGB"); im.thumbnail((lado, lado * 2)); im.save(destino + ".tmp", "WEBP", quality=80)
-    os.replace(destino + ".tmp", destino)
+        im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB"); im.thumbnail((lado, lado * 2)); im.save(tmp, "WEBP", quality=80)
+    os.replace(tmp, destino)
     return destino
 
 
@@ -175,7 +176,7 @@ class Manejador(BaseHTTPRequestHandler):
         if self.headers.get("If-None-Match") == etag:
             self.send_response(304); self.send_header("ETag", etag); self.end_headers(); return
         self.send_response(200); self.send_header("ETag", etag); self.send_header("Cache-Control", "no-cache")
-        self.send_header("Content-Type", tipo or {"webp": "image/webp", "png": "image/png", "jpg": "image/jpeg", "zip": "application/zip"}.get(ruta.rsplit(".", 1)[-1], "application/octet-stream"))
+        self.send_header("Content-Type", tipo or {"webp": "image/webp", "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "zip": "application/zip"}.get(ruta.rsplit(".", 1)[-1], "application/octet-stream"))
         self.send_header("Content-Length", str(st.st_size))
         if descarga:
             self.send_header("Content-Disposition", f"attachment; filename=\"{descarga}\"")
@@ -274,6 +275,15 @@ class Manejador(BaseHTTPRequestHandler):
                 if not z:
                     return self._json({"error": "Primero construye el módulo"}, 404)
                 return self._archivo(z, descarga=os.path.basename(z))
+            if partes[:2] == ["api", "pagina"] and len(partes) == 4 and partes[3].isdigit():
+                c = self._carpeta(partes[2])
+                pdf = c and informe.pdf_de(c, _leer(os.path.join(c, "proyecto.json")))
+                if not pdf:
+                    return self.send_error(404)
+                try:
+                    return self._archivo(laminas.pagina(pdf, int(partes[3]), os.path.join(c, ".paginas"), urllib.parse.parse_qs(u.query).get("ancho", ["1100"])[0]))
+                except ValueError:
+                    return self.send_error(404)
             if partes[0] == "editor" and len(partes) >= 2:
                 c = self._carpeta(partes[1])
                 if not c:
@@ -286,6 +296,12 @@ class Manejador(BaseHTTPRequestHandler):
                     ruta = os.path.normpath(os.path.join(c, "assets", *partes[3:]))
                     if not ruta.startswith(os.path.join(c, "assets") + os.sep):
                         return self.send_error(403)
+                    if u.query == "mini" and os.path.isfile(ruta):      # las rejillas del editor no necesitan la imagen entera
+                        d = os.path.join(c, ".minis"); os.makedirs(d, exist_ok=True)
+                        try:
+                            return self._archivo(_miniatura(ruta, os.path.join(d, re.sub(r"[^\w.\-]+", "_", "_".join(partes[3:])) + ".webp"), 480))
+                        except Exception:  # noqa: BLE001
+                            pass
                     return self._archivo(ruta)
             self.send_error(404)
         except (BrokenPipeError, ConnectionResetError):
@@ -351,6 +367,11 @@ class Manejador(BaseHTTPRequestHandler):
                     return self._json({"error": "El proyecto ha cambiado en el disco desde que abriste el editor", "conflicto": True}, 409)
                 _guardar_proyecto(c, datos)
                 return self._json({"ok": True, "base": informe.marca(pj)})
+            if partes[:2] == ["api", "imagen"] and len(partes) == 4:
+                c = self._carpeta(partes[2])
+                if not c:
+                    return self._json({"error": "proyecto no encontrado"}, 404)
+                return self._json(self._imagen(c, partes[3], q, largo))
             if partes == ["api", "ajustes"]:
                 d = json.loads(self.rfile.read(largo).decode("utf-8"))
                 if "foundry_data" in d:
@@ -517,6 +538,33 @@ class Manejador(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             return self._json({"error": str(e)}, 500)
+
+    # ------------------------------------------------------------ imágenes del editor
+    def _imagen(self, c, accion, q, largo):
+        assets = os.path.join(c, "assets"); os.makedirs(assets, exist_ok=True)
+        if accion == "subir":
+            if largo > 80 * 1024 * 1024:
+                return {"error": "La imagen es demasiado grande (máx. 80 MB)"}
+            datos = self.rfile.read(largo)
+        else:
+            datos = json.loads(self.rfile.read(largo).decode("utf-8"))
+        try:
+            if accion == "subir":
+                return laminas.subir(assets, datos, q.get("nombre", ["imagen"])[0])
+            if accion == "editar":
+                return laminas.editar(assets, datos["archivo"], **{k: datos[k] for k in ("giro", "recorte", "brillo", "contraste", "gris", "invertir", "espejo", "nitidez") if k in datos})
+            if accion == "cuadricula":
+                return laminas.cuadricula(assets, datos["archivo"], datos.get("casilla"))
+            if accion == "muros":
+                return laminas.muros(assets, datos["archivo"], **{k: datos[k] for k in ("umbral", "grosor", "detalle", "minimo", "casilla", "ox", "oy") if datos.get(k) is not None})
+            if accion == "pagina":
+                pdf = informe.pdf_de(c, _leer(os.path.join(c, "proyecto.json")))
+                if not pdf:
+                    return {"error": "No se encuentra el PDF del proyecto"}
+                return laminas.recorte_pagina(pdf, int(datos["pag"]), datos.get("recorte"), assets, datos.get("ppp", 220))
+        except (ValueError, KeyError, TypeError) as e:
+            return {"error": str(e) or "Datos no válidos"}
+        return {"error": "Acción desconocida"}
 
     # ------------------------------------------------------------ util
     def _modulo(self, c):

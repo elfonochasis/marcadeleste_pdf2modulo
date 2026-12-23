@@ -181,7 +181,6 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
   y ajustas el círculo del token (arrastrar para moverlo, esquina o rueda del ratón para el tamaño). Al construir se recorta el token de 400×400.
 - **Buscar en toda la aventura** (**Ctrl+K**): fichas, objetos, tablas, tesoros, escenas y el texto del diario; Intro lleva al resultado.
 - **Deshacer** al quitar objetos, tablas, tesoros, páginas o bloques del diario. Si el proyecto ha cambiado fuera del editor, avisa antes de sobrescribirlo.
-- **Pines**: al colocar una clave se pasa a la siguiente que falta; la rueda acerca, arrastrar el fondo desplaza, las flechas mueven el pin elegido y Supr lo quita.
 - **Resumen**: además del recuento, una **revisión rápida** (tablas con huecos, mapas sin cuadrícula o sin pines, fichas sin retrato,
   objetos que no están en el compendio, valor de los tesoros) con un botón que lleva a cada cosa.
 - **Objetos**: buscador y filtros por tipo, una tarjeta por objeto con los campos **comunes** (nombre, tipo, carpeta, cantidad, coste, peso, icono,
@@ -194,21 +193,29 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
   del dado. Se pueden crear, duplicar y quitar tablas.
 - **Tesoros**: dónde, página, **monedas** de cada tipo (número o dados: `2d20`, `3d6x10`), **objetos de valor** (cantidad, qué, valor por unidad y tipo:
   gema, joya, arte, objeto o mágico), **objetos mágicos** del módulo que contiene y notas («30% de posibilidades de…»). El valor total se recalcula solo.
-- **Escenas**: una tarjeta por mapa con el nombre de la escena, si sale en la barra de escenas (y con qué nombre), luz global, oscuridad, visión,
-  niebla, color de fondo, margen y la **página del diario** que abre. Debajo, la **lista de pines**: su texto, la **entrada del diario** a la que llevan
-  (automática por el número de zona o la que elijas), el **icono** (libro, puerta, cofre, calavera, trampa, escaleras…) y si lo ven todos los jugadores.
-  Lo mismo se puede cambiar en la ventana del plano al seleccionar un pin.
-- **Imágenes y mapas**: mapa o ilustración y nombre. Debajo, la **galería del PDF** con las imágenes que no se han detectado:
-  **+ mapa** (crea una escena) o **+ ilustración**. En los mapas, **Pines y cuadrícula…** abre el plano a pantalla completa:
-  - **pines**: arrástralos para recolocarlos; pulsa una clave (en rojo las que faltan) y después el punto del mapa para colocarla; «quitar» borra el seleccionado.
-  - **cuadrícula**: se superpone al plano. Ajusta el tamaño de la casilla (px del plano), el desplazamiento X/Y, la distancia por casilla, las unidades
-    y la opacidad en Foundry, o usa **📏 Medir**: pulsa dos cruces de la cuadrícula a N casillas en la misma fila o columna. Al construir, la escena
-    se escala para que la casilla mida 100 px y el fondo se desplaza para que la cuadrícula del plano coincida con la de Foundry (pines y tokens incluidos).
-- **Diario**: editor de páginas. A la izquierda, la lista de páginas con **buscador** de texto; a la derecha, el contenido de la página
-  bloque a bloque y editable: párrafos (con negrita, cursiva y subrayado), **texto para leer en voz alta**, listas, títulos (1–4), bloques de
-  estadísticas (con su ficha), tablas e imágenes. Cada bloque se puede cambiar de tipo, subir, bajar, quitar, insertar otro debajo
-  (párrafo, texto para leer, título, lista, imagen —también de la galería del PDF— o ficha) o **empezar una página nueva** en él.
-  Las páginas se renombran, se reordenan, se fusionan con la siguiente, se borran o se crean. **Vista previa** muestra la página como quedará en Foundry.
+- **Imágenes**: buscar, filtrar, cambiar el tamaño de la rejilla y elegir varias a la vez. Cada una es *mapa* o *ilustración*, y desde «…» se puede
+  insertar en el diario, usar como retrato o como portada, excluir y **recortar, girar, enderezar o ajustar** (brillo, contraste, blanco y negro…).
+  La original se conserva siempre. Se añaden imágenes propias con el botón, soltándolas o pegándolas, y con **Sacar de una página del PDF** se marca una zona
+  de una página: sirve para mapas que el PDF dibuja por trozos. Debajo, las imágenes del PDF que no se detectaron.
+- **Mapas**: cada mapa es una escena. **Editar el mapa** lo abre a pantalla completa con estas herramientas (y deshacer con **Ctrl+Z**):
+  - **Pines**: clave, texto, icono, a qué página del diario llevan y si los ven todos. Al colocar uno se pasa al siguiente que falta.
+  - **Muros**: punto a punto o por salas, con imán a la cuadrícula y a otros muros (Alt lo suelta). Tipos: muro, puerta, puerta secreta, ventana,
+    vegetación, barrera invisible y cortina. **Proponer muros** los busca en el dibujo, por casillas o por el contorno: se ajusta viendo el resultado y se
+    acepta o no. Es una ayuda: va bien en planos limpios de mazmorra y mal en planos isométricos, a color o muy recargados.
+  - **Puertas**: pulsar un muro abre en él una puerta, una ventana o un hueco de una casilla.
+  - **Luces**: antorcha, linterna, vela, hoguera, mágica… con alcance, color y movimiento.
+  - **Criaturas**: coloca sus tokens donde quieras. Las que no coloques van solas junto a su pin (se puede desactivar).
+  - **Cuadrícula**: la busca y la encaja en las líneas del dibujo, o se mide marcando dos cruces. En Foundry la casilla mide 100 px.
+  - **Escena**: niebla, visión, oscuridad, página del diario, barra de escenas, fondo y margen.
+  - **Imagen**: al recortar o girar, los pines, muros, luces y criaturas se recolocan solos.
+- **Diario**: se escribe como en un documento. Intro parte el párrafo y Retroceso lo une; `# `, `- ` y `> ` crean títulos, listas y texto para leer; **/** inserta
+  imágenes, fichas, tablas, **notas solo para el narrador** (secretos de Foundry) y separadores. Los bloques se arrastran por el asa, también a otra página;
+  con Mayús+clic en el asa se eligen varios. Las páginas se ordenan arrastrándolas y pueden ir unas dentro de otras.
+  - **Enlace** (Ctrl+E): a fichas, objetos, tablas, mapas u otras páginas. No se rompen al mover o renombrar.
+  - **PDF**: la página original al lado, que sigue al texto; «Usar una zona» la convierte en imagen. (En proyectos de versiones anteriores sigue a la página
+    del diario, no a cada párrafo: vuelve a extraer el PDF para tenerlo.)
+  - **Arreglar texto**: palabras y párrafos cortados, espacios de más y restos del OCR, viendo antes cuántos hay.
+  - **Reemplazar** (Ctrl+H) en una página o en todo el diario, **Vista previa**, y deshacer con Ctrl+Z.
 
 Fuera de la interfaz, **Guardar proyecto.json** descarga el archivo corregido; dentro, guarda directamente. Muestra también los avisos de la extracción.
 
@@ -288,12 +295,12 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 ## Limitaciones
 
 - Es una conversión automática: revisa las fichas raras (atributos fuera de lo normal, ataques sin daño claro) y los objetos detectados.
-- Las escenas se crean sin muros ni luces. Si no se detecta la cuadrícula (cuadrículas de puntos o muy tenues), ajústala en el editor con **Pines y cuadrícula…**.
+- Las escenas se crean sin muros ni luces: se ponen en el editor de mapas (los muros se pueden proponer a partir del dibujo). Si no se detecta la cuadrícula, mídela ahí.
 - La detección de mapas es la parte menos fiable: revisa en el editor qué imágenes son mapas. Cuentan los números de zona leídos en la imagen,
   la palabra «mapa/plano» en un pie o rótulo, las líneas rectas, una cuadrícula dibujada y que sea una lámina (página casi sin texto).
 - Los **pines de zona** se colocan leyendo los números dibujados en el plano: funciona bien con números grandes y claros sobre fondo limpio
   (planos de mazmorra), peor con letra a mano muy pequeña, planos isométricos o escaneados. Los pines dudosos llevan «?» y «Para el narrador»
-  lista las zonas sin pin: colócalos o recolócalos en el editor con **Pines y cuadrícula…**.
+  lista las zonas sin pin: colócalos o recolócalos en el editor de mapas.
 - Los **retratos** se asignan por cercanía (misma página o pie de imagen con el nombre): cámbialos en el editor desde la galería del PDF.
   Los proyectos extraídos con versiones anteriores crean la galería al abrir el editor si el PDF sigue en el mismo sitio.
 - Los **tesoros** de otras divisas (dinares…) se muestran tal cual, sin convertir a mo.

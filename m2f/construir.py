@@ -55,6 +55,9 @@ def _miniaturas(assets, imgs):
         src = os.path.join(assets, im["archivo"])
         if not os.path.exists(src):
             continue
+        mini = os.path.join(d, im["archivo"])
+        if os.path.exists(mini) and os.path.getmtime(mini) >= os.path.getmtime(src):
+            continue
         with Image.open(src) as i:
             i.thumbnail((400, 400))
             os.makedirs(os.path.dirname(os.path.join(d, im["archivo"])), exist_ok=True)   # imágenes añadidas desde galeria/
@@ -163,6 +166,14 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
             if "cuadricula" not in im and os.path.exists(os.path.join(assets_src, im["archivo"])):
                 with Image.open(os.path.join(assets_src, im["archivo"])) as i:
                     im["cuadricula"] = datos_cuadricula(i)
+            cu = im.get("cuadricula") or {}
+            if cu.get("detectada") and cu.get("casilla_px") and "offset_x" not in cu and not cu.get("manual"):      # proyectos anteriores: faltaba dónde caen las líneas
+                try:
+                    from .laminas import cuadricula as encajar
+                    n = encajar(assets_src, im["archivo"], cu["casilla_px"])
+                    cu.update({x: n[x] for x in ("casilla_px", "offset_x", "offset_y")}); cu["escala"] = round(100 / n["casilla_px"], 5)
+                except Exception:  # noqa: BLE001
+                    pass
             escenas[k] = M.escena(im, ruta_assets)
     # Tablas: los resultados que nombran una criatura del módulo o del bestiario del sistema se enlazan
     bestiario = {}
@@ -188,12 +199,12 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
         if k in bestiario:
             return bestiario[k], t
         return None, None
-    tablas_por_grupo = {}
+    tablas_por_grupo, tablas_idx = {}, {}
     obj_por_clave = {}
     for o in pr.get("objetos", []):
         if o.get("incluir", True) and o.get("_id"):
             obj_por_clave[o.get("clave") or norm(o["doc"]["name"])] = M.uuid("objetos", "Item", o["_id"])
-    for t in pr.get("tablas", []):
+    for i_t, t in enumerate(pr.get("tablas", [])):
         if not t.get("incluir", True):
             continue
         for f in t.get("filas", []):
@@ -206,7 +217,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                 f["enlace"] = obj_por_clave[v[2:]]
             elif v == "-":
                 f["enlace"] = None
-        doc = M.tabla(t, enlazar)
+        doc = tablas_idx[i_t] = M.tabla(t, enlazar)
         tablas_por_grupo.setdefault(t.get("grupo"), []).append(doc)
 
     # Diario principal (se apunta en qué página empieza cada zona numerada y qué criaturas hay en ella)
@@ -218,12 +229,32 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     zona_actual = None
     # «Rastilones (4)» es el número de criaturas de una ficha, no la zona 4
     nombres_fichas = {norm(re.sub(r"\s*\(.*$", "", a["datos"]["nombre"])) for a in pr.get("actores", [])}
+    # enlaces puestos a mano en el editor: <a data-ref="tipo:id">texto</a>
+    def refs(h):
+        def uno(m):
+            tipo, _, ident = html.unescape(m.group(1)).partition(":")
+            texto = re.sub(r"<[^>]+>", "", m.group(2)).replace("}", ")") or "enlace"
+            u = None
+            if tipo == "p":
+                return f"@@PAG[{ident}]{{{texto}}}@@"      # se resuelve cuando se conocen todas las páginas
+            if tipo == "o":
+                o = next((o for o in pr.get("objetos", []) if str(o.get("clave")) == ident and o.get("incluir", True) and o.get("_id")), None)
+                u = o and M.uuid("objetos", "Item", o["_id"])
+            elif ident.isdigit():
+                k = int(ident)
+                u = actores[k]["uuid"] if tipo == "a" and k in actores else M.uuid("tablas", "RollTable", tablas_idx[k]["_id"]) if tipo == "t" and k in tablas_idx \
+                    else M.uuid("escenas", "Scene", escenas[k]["_id"]) if tipo == "m" and k in escenas else None
+            return f"@UUID[{u}]{{{texto}}}" if u else m.group(2)
+        return re.sub(r'<a data-ref="([^"]*)">(.*?)</a>', uno, h or "", flags=re.S)
+    uid_pagina = {}       # identificador de página del editor → índice de página del diario de Foundry
     idx_diario = {}       # índice en pr["diario"] → índice de página del diario de Foundry
     for i_pg, pg in enumerate(pr.get("diario", [])):
         hechos = set()
         partes = []
         for b in pg["bloques"]:
             t = b["t"]
+            if t in ("p", "leer", "li", "nota"):
+                b = {**b, "html": refs(b.get("html"))}
             if t in ("h", "p"):
                 plano = re.sub(r"<[^>]+>", "", b.get("texto") or b.get("html") or "").strip()
                 m1 = re.match(r"^(\d{1,2}[a-z]?)\s*[.\-–)]+\s*[-–.]?\s*(\S.{0,60})", plano)
@@ -237,7 +268,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                         zonas_pag.setdefault(clave, []).append((len(paginas) + 1, pg.get("pag"), re.split(r"[.:;]", tit)[0][:50]))
                 elif t == "h" and b.get("nivel", 9) <= 2:
                     zona_actual = None
-            if t in ("p", "leer", "li") and not re.sub(r"<[^>]+>|&nbsp;|\s", "", b.get("html") or ""):
+            if t in ("p", "leer", "li", "nota") and not re.sub(r"<[^>]+>|&nbsp;|\s", "", b.get("html") or ""):
                 continue      # párrafo vacío (borrado en el editor)
             if t == "p":
                 partes.append(f"<p>{enl.aplicar(b['html'], hechos)}</p>")
@@ -252,6 +283,15 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                     partes[-1] = partes[-1][:-5] + f"<li>{enl.aplicar(h, hechos)}</li></ul>"
                 else:
                     partes.append(f"<ul><li>{enl.aplicar(h, hechos)}</li></ul>")
+            elif t == "nota":        # solo la ve el director de juego: sección secreta de Foundry
+                partes.append(f"<section class=\"secret\" id=\"secret-{mkid(M.id, 'nota', i_pg, len(partes))}\"><p>{enl.aplicar(b['html'], hechos)}</p></section>")
+            elif t == "hr":
+                partes.append("<hr>")
+            elif t == "cuadro":
+                filas = [[enl.aplicar(refs(c), hechos) for c in f] for f in b.get("filas") or []]
+                if filas:
+                    cab = "<thead><tr>" + "".join(f"<th>{c}</th>" for c in filas[0]) + "</tr></thead>" if b.get("cabecera", True) else ""
+                    partes.append(f"<table>{cab}<tbody>" + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in f) + "</tr>" for f in filas[1 if cab else 0:]) + "</tbody></table>")
             elif t == "h":
                 partes.append(f"<h{b['nivel']}>{esc(b['texto'])}</h{b['nivel']}>")
             elif t == "ficha":
@@ -292,14 +332,22 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                 portada = portada or src
                 if b["imagen"] in escenas:
                     partes.append(f"<p><strong>Mapa:</strong> @UUID[{M.uuid('escenas', 'Scene', escenas[b['imagen']]['_id'])}]{{{esc(im['nombre'])}}}</p>")
-                partes.append(f"<p><img src=\"{src}\" alt=\"{esc(im['nombre'])}\" style=\"max-width:100%\"></p>")
+                pie = f"<figcaption>{esc(b['pie'])}</figcaption>" if b.get("pie") else ""
+                ancho = max(10, min(100, int(b.get("ancho") or 100))); lado = b.get("lado")
+                if ancho == 100 and not pie:
+                    partes.append(f"<p><img src=\"{src}\" alt=\"{esc(im['nombre'])}\" style=\"max-width:100%\"></p>")
+                else:
+                    pos = {"izquierda": "float:left;margin:0 1em .5em 0", "derecha": "float:right;margin:0 0 .5em 1em"}.get(lado, "margin:.5em auto")
+                    partes.append(f"<figure style=\"width:{ancho}%;{pos}\"><img src=\"{src}\" alt=\"{esc(im['nombre'])}\" style=\"width:100%\">{pie}</figure>")
         if pg["nombre"].startswith("Licencia"):
             for c in list(zonas_pag):
                 zonas_pag[c] = [z for z in zonas_pag[c] if z[0] != len(paginas) + 1]
             zona_actual = None
         if partes:
             idx_diario[i_pg] = len(paginas) + 1
-            paginas.append({"nombre": pg["nombre"], "html": "".join(partes)})
+            if pg.get("uid"):
+                uid_pagina[str(pg["uid"])] = len(paginas) + 1
+            paginas.append({"nombre": pg["nombre"], "html": "".join(partes), "nivel": pg.get("nivel"), "sin_titulo": pg.get("sin_titulo")})
         else:
             for c in list(zonas_pag):
                 zonas_pag[c] = [z for z in zonas_pag[c] if z[0] != len(paginas) + 1]
@@ -342,12 +390,19 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
               + lista("Tablas aleatorias", M.docs["tablas"], "tablas", "RollTable") + lista("Mapas", M.docs["escenas"], "escenas", "Scene"))
     paginas.insert(0, {"nombre": "Contenido", "html": indice})
     principal = M.diario(pr["titulo"], paginas, orden=0)
+    idx_diario.update(uid_pagina)      # los pines y las escenas nombran las páginas por su identificador (o por su índice, en proyectos antiguos)
+    def a_pagina(m):
+        k = uid_pagina.get(m.group(1))
+        return f"@UUID[{M.uuid('diarios', 'JournalEntry', principal['_id'])}.JournalEntryPage.{principal['pages'][k]['_id']}]{{{m.group(2)}}}" if k is not None else m.group(2)
+    for x in principal["pages"]:
+        if x["type"] == "text":
+            x["text"]["content"] = re.sub(r"@@PAG\[([^\]]*)\]\{([^}]*)\}@@", a_pagina, x["text"]["content"])
     # Pines de zona y encuentros preparados en las escenas
     colocados, sin_pin = _pines_y_encuentros(M, pr, escenas, principal, zonas_pag, encuentros, actores, idx_diario)
     for k, sc in escenas.items():      # página del diario de la escena (botón de diario en la barra de escenas)
-        i_pg = ((pr["imagenes"][k].get("escena") or {}).get("diario"))
-        if i_pg is not None and i_pg in idx_diario and idx_diario[i_pg] < len(principal["pages"]):
-            sc["journal"] = principal["_id"]; sc["journalEntryPage"] = principal["pages"][idx_diario[i_pg]]["_id"]
+        j = idx_diario.get((pr["imagenes"][k].get("escena") or {}).get("diario"))
+        if j is not None and j < len(principal["pages"]):
+            sc["journal"] = principal["_id"]; sc["journalEntryPage"] = principal["pages"][j]["_id"]
     # Para el narrador: lo que hay que revisar a mano
     pag_narr = _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados, sin_pin, validacion)
     if pr.get("juego_origen", "aventuras") != M.juego:
@@ -355,7 +410,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                             "html": cronicas.pagina_notas([v["a"] for v in actores.values()], pr["juego_origen"], M.juego)})
     M.diario("Para el narrador", pag_narr, orden=500)
     # Diario de ilustraciones y mapas (para enseñar a los jugadores)
-    pi = [{"nombre": im["nombre"] if im["nombre"] else f"Imagen {k + 1}", "tipo": "image", "src": f"{ruta_assets}/{im['archivo']}", "leyenda": f"Pág. {im['pag']}"}
+    pi = [{"nombre": im["nombre"] if im["nombre"] else f"Imagen {k + 1}", "tipo": "image", "src": f"{ruta_assets}/{im['archivo']}", "leyenda": f"Pág. {im['pag']}" if im.get("pag") else ""}
           for k, im in enumerate(pr.get("imagenes", [])) if im.get("incluir", True)]
     if pi:
         M.diario(f"{pr['titulo']}: ilustraciones y mapas", pi, orden=1000)
@@ -459,22 +514,47 @@ ICONOS_PIN = {"libro": "icons/svg/book.svg", "puerta": "icons/svg/door-closed.sv
               "ciudad": "icons/svg/city.svg", "cueva": "icons/svg/cave.svg", "tienda": "icons/svg/coins.svg", "templo": "icons/svg/temple.svg"}
 
 
+def _token(sc, doc, tid, x, y, oculto=True):
+    from .foundry import STATS
+    pt = doc["prototypeToken"]
+    sc["tokens"].append({"_id": tid, "name": doc["name"], "actorId": doc["_id"], "actorLink": pt["actorLink"], "x": x, "y": y, "width": pt.get("width") or 1, "height": pt.get("height") or 1,
+                         "texture": {"src": pt["texture"]["src"]}, "hidden": oculto, "disposition": pt["disposition"], "displayName": 20, "displayBars": 20,
+                         "bar1": {"attribute": "hp"}, "flags": {}, "_stats": STATS, "_key": f"!scenes.tokens!{sc['_id']}.{tid}"})
+
+
+def _fichas_a_mano(sc, im, actores, padx, pady, ocupadas):
+    """Criaturas colocadas en el editor de mapas, centradas donde se pusieron. → índices de actor"""
+    from .foundry import mkid
+    g, puestos = sc["grid"]["size"], set()
+    for k, f in enumerate(im.get("fichas") or []):
+        ac = actores.get(f.get("actor"))
+        if not ac:
+            continue
+        puestos.add(f["actor"])
+        if not ac.get("doc"):
+            continue          # se usa la ficha del compendio del sistema: no hay actor propio al que enlazar el token
+        x, y = padx + f["x"] * sc["width"] - g / 2, pady + f["y"] * sc["height"] - g / 2
+        if (im.get("cuadricula") or {}).get("detectada"):
+            x, y = round(x / g) * g, round(y / g) * g
+        ocupadas.add((int(x // g), int(y // g)))
+        _token(sc, ac["doc"], mkid(sc["_id"], "ficha", k), round(x), round(y), f.get("oculto", True) is not False)
+    return puestos
+
+
 def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, idx_diario=None):
     """Pone en cada escena una nota por zona numerada (enlazada a su página del diario) y, si en esa zona hay criaturas con ficha,
     sus tokens (ocultos) junto al pin."""
-    from .foundry import mkid, STATS, desfase
-    import math
+    from .foundry import mkid, STATS, origen_mapa
     colocados, sin_pin = {}, {}
     pags = diario["pages"]
     for k, sc in escenas.items():
         im = pr["imagenes"][k]
         g = sc["grid"]["size"]
         W, H = sc["width"], sc["height"]
-        padx = math.ceil(sc.get("padding", 0) * W / g) * g
-        pady = math.ceil(sc.get("padding", 0) * H / g) * g
-        dx, dy = desfase(im.get("cuadricula") or {})
-        padx, pady = padx + dx, pady + dy
-        ocupadas, vistas = set(), set()
+        padx, pady = origen_mapa(sc, im.get("cuadricula"))
+        ocupadas = set()
+        a_mano = _fichas_a_mano(sc, im, actores, padx, pady, ocupadas)      # criaturas colocadas en el editor de mapas
+        vistas = set()
         # páginas del diario que se llaman como el plano («Base rastilona»)
         nombre_mapa = set(re.findall(r"[a-z]{5,}", norm(sc["name"]))) - {"mapa", "plano", "nivel", "planta"}
         seccion_mapa = {i for i, pg in enumerate(pags) if nombre_mapa & set(re.findall(r"[a-z]{5,}", norm(pg["name"])))}
@@ -485,16 +565,16 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
             cands = zonas_pag.get(z["clave"])
             # página del diario elegida en el editor
             if z.get("pagina") is not None and idx_diario and z["pagina"] in idx_diario:
-                cands = [(idx_diario[z["pagina"]], im["pag"], pr["diario"][z["pagina"]]["nombre"])]
+                cands = [(idx_diario[z["pagina"]], im.get("pag"), pags[idx_diario[z["pagina"]]]["name"])]
             if not cands and z.get("texto"):
-                cands = [(None, im["pag"], z["texto"])]     # pin sin página: solo el texto
+                cands = [(None, im.get("pag"), z["texto"])]     # pin sin página: solo el texto
             if not cands:
                 continue
             # el plano se llama como una sección («Base rastilona»): las zonas de esa sección; si no, las más cercanas en el PDF
             propias = [c for c in cands if c[0] in seccion_mapa]
             if seccion_mapa and not propias and not z.get("manual"):
                 continue      # el plano es de otra sección: ese número no es una de sus zonas (ruido del OCR)
-            idx, _, tit = min(propias or cands, key=lambda c: abs((c[1] or 0) - im["pag"]))
+            idx, _, tit = min(propias or cands, key=lambda c: abs((c[1] or 0) - (im.get("pag") or 0)))
             if idx is not None and idx >= len(pags):
                 continue
             x, y = padx + z["x"] * W, pady + z["y"] * H
@@ -510,8 +590,10 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
             celdas = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1), (2, 0), (2, 1), (0, 2), (-2, 0)]
             cx, cy = int(x // g), int(y // g)
             n = 0
-            for ai in dict.fromkeys(encuentros.get(z["clave"], [])):
+            for ai in dict.fromkeys(encuentros.get(z["clave"], []) if (im.get("escena") or {}).get("encuentros", True) else []):
                 ac = actores.get(ai)
+                if ai in a_mano:
+                    colocados.setdefault(z["clave"], []).append(ac["name"]); continue
                 if not ac or not ac["_id"]:
                     continue
                 doc = ac["doc"]
@@ -522,12 +604,7 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
                         break
                     dx, dy = celdas[n]; n += 1
                     ocupadas.add((cx + dx, cy + dy))
-                    tid = mkid(sc["_id"], "token", z["clave"], ai, j, len(sc["tokens"]))
-                    pt = doc["prototypeToken"]
-                    sc["tokens"].append({"_id": tid, "name": doc["name"], "actorId": doc["_id"], "actorLink": pt["actorLink"], "x": (cx + dx) * g, "y": (cy + dy) * g,
-                                         "width": 1, "height": 1, "texture": {"src": pt["texture"]["src"]}, "hidden": True, "disposition": pt["disposition"],
-                                         "displayName": 20, "displayBars": 20, "bar1": {"attribute": "hp"}, "flags": {}, "_stats": STATS,
-                                         "_key": f"!scenes.tokens!{sc['_id']}.{tid}"})
+                    _token(sc, doc, mkid(sc["_id"], "token", z["clave"], ai, j, len(sc["tokens"])), (cx + dx) * g, (cy + dy) * g)
                 colocados.setdefault(z["clave"], []).append(doc["name"])
     for clave, lista in encuentros.items():
         if clave not in colocados:

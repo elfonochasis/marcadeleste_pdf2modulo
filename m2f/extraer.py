@@ -440,14 +440,14 @@ def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo):
             continue
         if p.tipo == "titulo":
             if norm(p.texto) == norm(titulo) or (p.nivel == 0 and not licencia):
-                paginas[-1]["bloques"].append({"t": "p", "html": f"<strong>{p.html()}</strong>"}) if norm(p.texto) != norm(titulo) else None
+                paginas[-1]["bloques"].append({"t": "p", "html": f"<strong>{p.html()}</strong>", "pag": p.pag}) if norm(p.texto) != norm(titulo) else None
                 continue
             if LICENCIA.search(p.texto) and not licencia:
                 licencia = True
                 paginas.append({"nombre": "Licencia (OGL)", "bloques": [], "pag": p.pag})
                 continue
             if licencia:
-                paginas[-1]["bloques"].append({"t": "h", "nivel": 3, "texto": _limpia_titulo(p.texto)})
+                paginas[-1]["bloques"].append({"t": "h", "nivel": 3, "texto": _limpia_titulo(p.texto), "pag": p.pag})
                 continue
             if abre_pagina(p):
                 paginas.append({"nombre": _limpia_titulo(p.texto), "bloques": [], "pag": p.pag})
@@ -455,30 +455,30 @@ def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo):
                 rel = max(2, min(4, p.nivel - top + (1 if capitulos and p.nivel == top else 1) + (0 if capitulos else 0)))
                 if capitulos and p.nivel == top:
                     rel = 2
-                paginas[-1]["bloques"].append({"t": "h", "nivel": rel, "texto": _limpia_titulo(p.texto)})
+                paginas[-1]["bloques"].append({"t": "h", "nivel": rel, "texto": _limpia_titulo(p.texto), "pag": p.pag})
             continue
         if not licencia and LICENCIA.search(p.texto[:200]) and len(p.texto) > 150:
             licencia = True
             paginas.append({"nombre": "Licencia (OGL)", "bloques": [], "pag": p.pag})
         if i in lista_idx:
             k, fin = lista_idx[i]
-            paginas[-1]["bloques"].append({"t": "p", "html": p.html()})
-            paginas[-1]["bloques"].append({"t": "tabla", "grupo": k})
+            paginas[-1]["bloques"].append({"t": "p", "html": p.html(), "pag": p.pag})
+            paginas[-1]["bloques"].append({"t": "tabla", "grupo": k, "pag": p.pag})
             saltar_hasta = fin
             continue
         if p.tipo == "tabla":
             k = int(re.search(r"\d+", p.texto).group())
-            paginas[-1]["bloques"].append({"t": "tabla", "grupo": k})
+            paginas[-1]["bloques"].append({"t": "tabla", "grupo": k, "pag": p.pag})
             continue
         if i in par_ficha:
             b = paginas[-1]["bloques"]
             if b and b[-1]["t"] == "ficha" and b[-1]["actor"] == par_ficha[i]:
                 b[-1]["texto"] += " " + p.texto
             else:
-                b.append({"t": "ficha", "actor": par_ficha[i], "texto": p.texto})
+                b.append({"t": "ficha", "actor": par_ficha[i], "texto": p.texto, "pag": p.pag})
             continue
         t = {"leer": "leer", "lista": "li"}.get(p.tipo, "p")
-        paginas[-1]["bloques"].append({"t": t, "html": p.html()})
+        paginas[-1]["bloques"].append({"t": t, "html": p.html(), "pag": p.pag})
     while imgs_pend:
         paginas[-1]["bloques"].append({"t": "img", "imagen": imgs_pend.pop()[1]})
     # la licencia, al final y sin imágenes

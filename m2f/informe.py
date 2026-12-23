@@ -1,7 +1,8 @@
 """revision.html: editor del proyecto. Funciona abierto como archivo (descarga el proyecto.json corregido) y dentro de la
 interfaz gráfica (guarda directamente y construye el módulo)."""
-import html, json, os
+import html, json, os, re
 
+from . import ed_diario, ed_imagenes, ed_mapas
 from .estilo import CSS, JS, JS_TEMA
 
 PLANTILLA = r"""<!doctype html><html lang="es"><link rel="icon" href="/favicon.svg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Editar: __TITULO__</title>
@@ -11,14 +12,14 @@ aside .volver{color:#fff;font:600 21px/1.1 var(--titulo);text-decoration:none;di
 aside .bajo{margin-top:auto;padding:14px 16px}aside .bajo button{background:none;border-color:#ffffff55;color:var(--roca-tx)}aside .bajo button:hover{color:#fff;border-color:#fff}
 .salas button{padding:7px 10px;font-size:14.5px}.salas button small{margin-left:auto;color:inherit;opacity:.85;font-weight:400}
 .pag{min-width:0}header{position:sticky;top:0;background:var(--fondo);border-bottom:1px solid var(--linea);padding:10px 22px;display:flex;gap:8px 12px;align-items:center;z-index:5;flex-wrap:wrap}
-#titulo{font:600 25px/1.2 var(--titulo);border-color:transparent;background:none;flex:1 1 240px;min-width:160px;padding:3px 8px;margin-left:-8px;text-overflow:ellipsis}#titulo:hover,#titulo:focus{border-color:var(--linea);background:var(--papel)}
+#titulo{font:600 25px/1.2 var(--titulo);border-color:transparent;background:none;flex:1 1 150px;min-width:140px;padding:3px 8px;margin-left:-8px;text-overflow:ellipsis}#titulo:hover,#titulo:focus{border-color:var(--linea);background:var(--papel)}
 header label{font-size:13.5px;color:var(--tinta2);white-space:nowrap}#est{font-size:13px;color:var(--tinta2)}#est.sucio{color:var(--ambar)}#est.sucio::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--luz);margin-right:6px}
 main{padding:20px 22px 90px;max-width:1420px}.tab{display:none}.tab.on{display:block}h3{margin:18px 0 8px}h4{margin:10px 0 4px}
 table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid var(--linea);padding:4px 7px;vertical-align:top;text-align:left}th{background:var(--papel2);font-weight:600}
 tr.off>td,.off{opacity:.5}input[type=text],input[type=number],textarea{width:100%}.mini{width:62px!important}input,select{padding:4px 7px}
 button.p,select.addmag{padding:3px 9px;font-size:13.5px}button.p.solo{padding:4px 6px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
-figure{margin:0;border:1px solid var(--linea);padding:8px;border-radius:4px;background:var(--papel)}figure.mapa{border-color:var(--azul);box-shadow:inset 0 4px 0 var(--azul)}
+figure{margin:0;border:1px solid var(--linea);padding:8px;border-radius:4px;background:var(--papel)}
 figure img{width:100%;height:160px;object-fit:contain;background:var(--papel2);cursor:zoom-in;margin-bottom:6px}figcaption{display:grid;gap:5px;justify-items:start}figcaption select{width:100%}
 .ficha{color:var(--tinta2);font-size:13.5px;max-width:95ch}.avisos{color:var(--ambar);background:var(--ambar-f);padding:9px 13px;max-width:95ch}ul.avisos{padding-left:30px}
 .tag.n{background:var(--verde-f);color:var(--verde)}.tag.s{background:var(--violeta-f);color:var(--violeta)}.tag.av{background:var(--rojo-f);color:var(--rojo)}.tag.cr{background:var(--azul-f);color:var(--azul-h)}.tag a{color:inherit;text-decoration:none}
@@ -40,54 +41,29 @@ details.off{opacity:1}details.off>summary{opacity:.5}.flash{animation:flash 1.6s
 .caja>h3 span{flex:1}.caja>h3 button{background:none;border-color:#ffffff66;color:#fff}.caja>h3 button.pri{background:#fff;color:#164b77}
 .cuerpo{display:flex;flex:1;min-height:0}.lienzo{flex:1;overflow:auto;background:#26323b;position:relative}#mm-l{cursor:grab}#mm-l.pon{cursor:crosshair}.lado{width:320px;overflow:auto;padding:8px 14px 20px;border-left:1px solid var(--linea);font-size:14px}
 .lado h4{margin:16px 0 6px;font:600 19px var(--titulo)}.lado label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0}.lado input[type=number]{width:84px}.lado input[type=text]{width:auto}
-.mapa-in{position:relative;margin:0 auto;user-select:none}.mapa-in img{width:100%;display:block;pointer-events:none}.rejilla{position:absolute;inset:0;pointer-events:none}
-.pin{position:absolute;transform:translate(-50%,-50%);min-width:26px;height:26px;border-radius:13px;background:#b02a25;color:#fff;font:bold 13.5px/26px var(--texto);text-align:center;padding:0 5px;box-shadow:0 0 0 2px #fff,0 1px 4px #000;cursor:grab;touch-action:none}.pin.dud{background:#a85b00}.pin.man{background:#1f7a45}.pin.sel{box-shadow:0 0 0 4px var(--luz),0 1px 6px #000}
+
 .claves{display:flex;flex-wrap:wrap;gap:5px}.claves button{padding:2px 9px;font-size:13px}.claves button.ok{background:var(--verde-f);color:var(--verde);border-color:transparent}.claves button.falta{background:var(--rojo-f);color:var(--rojo);border-color:transparent}.claves button.act{outline:3px solid var(--luz)}
-.punto{position:absolute;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#0ff;box-shadow:0 0 0 2px #000;pointer-events:none}
+
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;padding:12px;overflow:auto;flex:1;align-content:start}.gal figure{cursor:pointer;padding:5px}.gal figure img{height:110px;cursor:pointer}.gal figure.sel{border-color:var(--azul);box-shadow:0 0 0 2px var(--azul)}.gal small{display:block;text-align:center}
 .rec{position:absolute;border:2px solid #ff0;box-shadow:0 0 0 9999px #0008;cursor:move;touch-action:none;border-radius:50%}.rec i{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;background:#ff0;border-radius:3px;cursor:nwse-resize}
-.dia{display:grid;grid-template-columns:290px minmax(0,1fr);gap:24px;min-height:70vh}.pags{max-height:calc(100vh - var(--alto,58px) - 40px);overflow:auto;position:sticky;top:calc(var(--alto,58px) + 20px);align-self:start;padding:3px}
-.pags ol{list-style-position:inside;padding:0;margin:8px 0}.pags li{cursor:pointer;padding:5px 9px;border-left:4px solid transparent}.pags li:hover{background:var(--azul-f)}.pags li.on{background:var(--papel);border-left-color:var(--azul);font-weight:600}.pags li small{display:block;font-weight:400}
-.pagina{background:var(--papel);border:1px solid var(--linea);border-radius:4px;padding:0 18px 24px}.dcab{position:sticky;top:var(--alto,58px);background:var(--papel);z-index:3;padding:14px 0 10px;border-bottom:1px solid var(--linea);margin-bottom:8px}
-.dnom{font:600 23px/1.2 var(--titulo)!important;margin-bottom:8px}.dbot{display:flex;flex-wrap:wrap;gap:5px}.bq{display:grid;grid-template-columns:128px minmax(0,1fr) auto;gap:8px;padding:4px 0;border-bottom:1px dashed var(--linea2)}.bq:hover{background:var(--papel2)}
-.bqiz select{width:100%;font-size:13px}.bqde{opacity:.2;white-space:nowrap}.bq:hover .bqde,.bqde:focus-within{opacity:1}.bqde button{padding:3px 5px!important}
-.ed{outline:none;padding:4px 7px;border-radius:3px;min-height:1.4em;max-width:85ch;line-height:1.6}.ed:focus{background:var(--papel);box-shadow:0 0 0 2px var(--azul)}.t-leer .ed{background:var(--azul-f);border-left:5px solid var(--azul)}
-.t-li .ed::before{content:"• ";color:var(--tinta2)}.ed.h{font-family:var(--titulo);font-weight:600;line-height:1.25}.ed.h1{font-size:27px}.ed.h2{font-size:23px}.ed.h3{font-size:20px}.ed.h4{font-size:17px}
-.t-ficha .bqc{background:var(--violeta-f);padding:7px;border-radius:3px}.t-ficha textarea{font-size:13px;margin-top:4px}.bqimg{max-width:100%;max-height:280px;display:block;margin-top:5px}.menu{grid-column:1/-1;background:var(--papel2);padding:7px;display:flex;gap:5px;flex-wrap:wrap;align-items:center;font-size:13.5px}
 .vista{max-width:76ch;font-size:16px;line-height:1.65}.vista img{max-width:100%}.vista blockquote{background:var(--azul-f);border-left:5px solid var(--azul);margin:10px 0;padding:8px 14px}.vficha{background:var(--violeta-f);padding:8px 12px;margin:8px 0;font-size:14.5px}.vista table{width:auto;margin:8px 0}
 .campos.tipo{background:var(--papel2);border:1px solid var(--linea2);padding:8px 12px}table.filas{margin:6px 0}table.filas td{padding:3px}table.filas th{border-width:0 0 1px;background:none;font-size:13px;color:var(--tinta2)}table.filas td{border:0}table.filas select{width:100%}table.filas textarea{min-height:30px;resize:vertical}table.filas td:last-child{white-space:nowrap;width:1%}
 table.filas tr.sel td{background:var(--ambar-f)}.tirada{align-self:center;margin-left:8px}.modf{display:inline-flex;gap:3px;margin:3px 8px 3px 0}details.tbl table.filas td:nth-child(-n+2){width:76px}details.tbl table.filas td:nth-child(4){width:210px}
-details.tes table.filas td:nth-child(1){width:76px}details.tes table.filas td:nth-child(3){width:120px}details.tes table.filas td:nth-child(4){width:140px}.esc-cuerpo{display:grid;grid-template-columns:280px minmax(0,1fr);gap:16px}.esc-img{width:100%;max-height:320px;object-fit:contain;background:#26323b}
+details.tes table.filas td:nth-child(1){width:76px}details.tes table.filas td:nth-child(3){width:120px}details.tes table.filas td:nth-child(4){width:140px}
 .res2{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);gap:30px 44px;align-items:start}.res2 h3:first-child{margin-top:0}.prs{display:grid;grid-template-columns:172px minmax(0,1fr);gap:18px}.prs label{display:grid;gap:3px;font-size:13.5px;color:var(--tinta2);margin-bottom:12px}#pp{width:172px;height:228px;background:var(--papel2) center/cover no-repeat;border:1px solid var(--linea);margin-bottom:7px}
 ul.revision{list-style:none;padding:0;margin:0}ul.revision li{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--linea2)}ul.revision li>span{flex:1}ul.revision li>.i{color:var(--ambar)}ul.revision li.ok{color:var(--tinta2)}ul.revision li.ok>.i{color:var(--verde)}
 kbd{font:12.5px ui-monospace,Consolas,monospace;border:1px solid var(--linea);border-bottom-width:2px;border-radius:3px;padding:0 5px;background:var(--papel)}
 dialog.pal{width:min(660px,calc(100vw - 32px));margin-top:10vh}dialog.pal input{width:100%;border:0;border-bottom:1px solid var(--linea);border-radius:0;padding:15px 18px;font-size:17px;outline:0}dialog.pal ul{list-style:none;margin:0;padding:6px;max-height:56vh;overflow:auto}dialog.pal li{padding:7px 12px;cursor:pointer;display:flex;gap:10px;align-items:baseline;border-radius:3px}dialog.pal li.on{background:var(--azul-f)}dialog.pal li span{min-width:0;overflow-wrap:anywhere}dialog.pal li small{display:block}dialog.pal li>small{margin-left:auto;white-space:nowrap}dialog.pal mark{background:var(--ambar-f);color:var(--ambar)}
 @media (max-width:1000px){body{display:block}aside{height:auto;position:static}.salas{flex-direction:row;overflow:auto;gap:4px;padding:0 10px}.salas::before{display:none}.salas button,.salas button.on{margin:0;flex:none}aside .volver{padding:10px 14px}aside .bajo{position:absolute;right:0;top:0;padding:8px 12px}.dos,.dia,.esc-cuerpo,.res2{grid-template-columns:minmax(0,1fr)}#fr{overflow-x:auto}.pags{position:static;max-height:240px}.cuerpo{flex-direction:column}.lado{width:auto;max-height:40vh;border-left:0}}@media (max-width:560px){.prs{grid-template-columns:minmax(0,1fr)}.tab{overflow-x:clip}}
-</style>
+__ED_CSS__</style>
 <aside><a class="volver" href="/" id="volver"><i class="i i-arrow-left" aria-hidden="true"></i> Proyectos</a><nav id="nav" class="salas" aria-label="Partes de la aventura"></nav>
 <div class="bajo"><button id="b-tema" title="Cambiar entre claro y oscuro" aria-label="Cambiar entre claro y oscuro"><i class="i i-moon" aria-hidden="true"></i></button></div></aside><div class="pag">
 <header><input id="titulo" aria-label="Título de la aventura" title="Título de la aventura"><span id="est" role="status"></span><button id="b-pal" title="Buscar en toda la aventura (Ctrl+K)"><i class="i i-search" aria-hidden="true"></i> Buscar</button>
 <label>Crear <select id="crear"><option value="modulo">módulo</option><option value="mundo">mundo</option><option value="ambos">módulo y mundo</option></select></label>
 <label>para <select id="para"><option value="aventuras">Aventuras</option><option value="cronicas">Crónicas</option><option value="ambos">los dos reglamentos</option></select></label>
 <button onclick="guardar()" id="bguardar" title="Ctrl+S"><i class="i i-save" aria-hidden="true"></i> <span>Guardar proyecto.json</span></button><button class="pri" id="bconstruir" style="display:none" onclick="construir()"></button></header>
-<main id="cont"></main></div><label id="l-id" hidden>Identificador en Foundry<input type="text" id="idmod"></label><div id="zoom" onclick="this.style.display='none'"><img alt=""></div>
-<div class="modal" id="mmapa" role="dialog" aria-label="Pines y cuadrícula"><div class="caja"><h3><span id="mm-t"></span><button id="mm-zm" title="Alejar (rueda del ratón)" aria-label="Alejar">−</button><button id="mm-zp" title="Acercar (rueda del ratón)" aria-label="Acercar">+</button><button class="pri" id="mm-ok">Hecho</button></h3>
-<div class="cuerpo"><div class="lienzo" id="mm-l"><div class="mapa-in" id="mm-in"><img id="mm-img"><div class="rejilla" id="mm-rej"></div></div></div>
-<div class="lado"><h4>Pines de zona</h4><p class="ficha" id="mm-ayuda"></p>
-<div class="claves" id="mm-claves"></div><label>Otra clave <input type="text" id="mm-nueva" style="width:80px"><button class="p" id="mm-add">Colocar</button></label>
-<label><span>Pin seleccionado: <b id="mm-sel">—</b></span><button class="p" id="mm-del"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button></label>
-<div id="mm-pin" style="display:none"><label>Texto<input type="text" id="mm-ptx" placeholder="(clave + título)" style="width:170px"></label>
-<label>Entrada del diario<select id="mm-ppg" style="width:170px"></select></label><label>Icono<select id="mm-pic"></select></label>
-<label><span><input type="checkbox" id="mm-pgl"> visible para todos</span></label></div>
-<h4>Cuadrícula</h4><label><span><input type="checkbox" id="mm-ver" checked> ver cuadrícula</span></label>
-<label><span><input type="checkbox" id="mm-tiene"> el mapa tiene cuadrícula</span></label>
-<label>Casilla (px del mapa)<input type="number" id="mm-c" step="0.1" min="4"></label>
-<label>Desplazamiento X<input type="number" id="mm-ox" step="0.5"></label><label>Desplazamiento Y<input type="number" id="mm-oy" step="0.5"></label>
-<label>Cada casilla mide<input type="number" id="mm-d" step="0.5" min="0"></label><label>Unidades<input type="text" id="mm-u" style="width:80px"></label>
-<label>Opacidad en Foundry<input type="number" id="mm-op" step="0.1" min="0" max="1"></label>
-<p class="ficha"><b>Medir</b>: pulsa dos cruces de la cuadrícula del mapa que estén en la misma fila (o columna) y di cuántas casillas hay entre ellas.</p>
-<label>Casillas entre los puntos<input type="number" id="mm-n" value="5" min="1"></label><button class="p" id="mm-medir">Medir</button>
-<p class="ficha">En Foundry la casilla medirá 100 px: el mapa se escala y se desplaza para que su cuadrícula coincida con la de la escena.</p></div></div></div></div>
+<main id="cont"></main></div><label id="l-id" hidden>Identificador en Foundry<input type="text" id="idmod"></label>
+__ED_HTML__
 <div class="modal" id="mret"><div class="caja"><h3><span id="mr-t"></span><button id="mr-sin">Sin retrato</button><button id="mr-no">Cancelar</button><button class="pri" id="mr-ok">Usar</button></h3>
 <div class="cuerpo"><div class="gal" id="mr-gal"></div><div class="lienzo" id="mr-l" style="flex:1.2;display:flex;align-items:center;justify-content:center">
 <div style="position:relative;overflow:hidden" id="mr-in"><img id="mr-img" style="display:block;max-width:100%;max-height:80vh"><div class="rec" id="mr-rec"><i></i></div></div></div></div></div></div>
@@ -112,7 +88,7 @@ if (SERV) { document.querySelector('#bguardar span').textContent = 'Guardar'; do
 const cont = document.getElementById('cont'), nav = document.getElementById('nav'); const tabs = {};
 const ICO_TAB = {res: 'layout-dashboard', act: 'users', obj: 'sword', tab: 'dices', tes: 'coins', img: 'images', esc: 'map', dia: 'scroll-text'};
 // cada pestaña se pinta la primera vez que se abre: así el editor arranca igual de rápido con aventuras grandes
-const PEND = {}; const alAbrir = (id, f) => { PEND[id] = f; }; const pintada = (id) => !PEND[id];
+const PEND = {}; const g$ = (id) => document.getElementById(id); const alAbrir = (id, f) => { PEND[id] = f; }; const pintada = (id) => !PEND[id];
 function pestana(id, titulo, n) {
   const b = $(`<button>${ico(ICO_TAB[id])} ${titulo}${n !== undefined ? ` <small>${n}</small>` : ''}</button>`); const t = $(`<div class="tab"></div>`);
   b.onclick = () => { Object.values(tabs).forEach(([bb, tt]) => { bb.classList.remove('on'); bb.removeAttribute('aria-current'); tt.classList.remove('on'); }); b.classList.add('on'); b.setAttribute('aria-current', 'page'); t.classList.add('on');
@@ -447,215 +423,7 @@ const listaTes = $('<div></div>'); ts.appendChild(listaTes);
 function pintarTesoros() { listaTes.innerHTML = ''; P.tesoros.forEach((t, i) => listaTes.appendChild(tarjetaTesoro(t, i))); tabs.tes[0].querySelector('small').textContent = `${P.tesoros.length}`; barraTes._filtrar(); }
 alAbrir('tes', pintarTesoros);
 
-// ---------- imágenes: las detectadas y la galería con todas las imágenes del PDF
-const ti2 = pestana('img', 'Imágenes y mapas', P.imagenes.length);
-function anadirDeGaleria(it, tipo) {
-  let k = P.imagenes.findIndex(i => i.archivo === it.archivo);
-  if (k < 0) { P.imagenes.push({archivo: it.archivo, pag: it.pag, ancho: it.ancho, alto: it.alto, tipo, incluir: true, zonas: [],
-      nombre: tipo === 'mapa' ? `Mapa (pág. ${it.pag})` : `Ilustración (pág. ${it.pag})`, manual: true}); k = P.imagenes.length - 1; }
-  else { P.imagenes[k].tipo = tipo; P.imagenes[k].incluir = true; }
-  tabs.img[0].querySelector('small').textContent = `${P.imagenes.length}`; return k;
-}
-// imágenes de la galería que ya están entre las detectadas (otro archivo, misma página y proporción)
-const yaDetectada = (g) => P.imagenes.some(i => i.archivo === g.archivo || (i.pag === g.pag && i.ancho && Math.abs(g.ancho / g.alto - i.ancho / i.alto) < 0.05 * (i.ancho / i.alto)));
-function pintarImagenes() {
-  ti2.innerHTML = ''; const g = $('<div class="grid"></div>');
-  if (!P.imagenes.length) ti2.appendChild($(`<p class="avisos"><b>No se ha detectado ninguna ilustración ni mapa.</b> Añádelos desde la galería del PDF de abajo.</p>`));
-  P.imagenes.forEach(x => {
-  const fz = $(`<figure><img src="assets/${e(x.archivo)}" loading="lazy"><figcaption><label><input type="checkbox" class="inc"> incluir</label>
-    <select data-k="tipo"><option value="mapa">mapa (escena)</option><option value="ilustracion">ilustración</option></select>
-    <input type="text" data-k="nombre"><small class="inf"></small><button class="p bmapa" type="button" style="margin-top:4px"><i class="i i-map-pin" aria-hidden="true"></i> Pines y cuadrícula</button></figcaption></figure>`);
-  const info = () => { const c = x.cuadricula && x.cuadricula.detectada ? ` · cuadrícula ${x.cuadricula.casilla_px}px${x.cuadricula.manual ? ' (a mano)' : ''}` : '';
-    fz.querySelector('.inf').innerHTML = `pág. ${x.pag}${c}${(x.zonas || []).length ? ' · ' + x.zonas.length + ' pines' : ''}${x.retrato_de ? ' · retrato de ' + e(x.retrato_de) : ''}`;
-    fz.querySelector('.bmapa').style.display = x.tipo === 'mapa' ? '' : 'none'; };
-  info(); fz.querySelector('.bmapa').onclick = () => editarMapa(x, info); fz.querySelector('select').addEventListener('change', info);
-  enlazar(fz, x); const upd = () => { fz.classList.toggle('mapa', x.tipo === 'mapa'); fz.classList.toggle('off', x.incluir === false); };
-  const cb = fz.querySelector('.inc'); cb.checked = x.incluir !== false; cb.onchange = () => { x.incluir = cb.checked; upd(); }; fz.querySelector('select').addEventListener('change', upd); upd();
-  fz.querySelector('img').onclick = () => { const z = document.getElementById('zoom'); z.querySelector('img').src = fz.querySelector('img').src; z.style.display = 'flex'; };
-  g.appendChild(fz);
-  }); ti2.appendChild(g);
-  const gal = (P.galeria || []).filter(i => !yaDetectada(i));
-  ti2.appendChild($(`<h3>Galería del PDF <small>${gal.length === 1 ? 'una imagen más' : gal.length + ' imágenes más'}</small></h3>`));
-  ti2.appendChild($(`<p class="ficha">Todas las imágenes del PDF. Añade como <b>mapa</b> (crea una escena) o como <b>ilustración</b> (va al diario de ilustraciones) las que falten.${P.galeria ? '' : ' Este proyecto no tiene galería: se crea al abrir el editor si el PDF sigue en su sitio.'}</p>`));
-  const gg = $('<div class="grid"></div>');
-  gal.forEach(it => { const f = $(`<figure><img src="assets/${e(it.min)}" loading="lazy"><figcaption><small>pág. ${it.pag} · ${it.ancho}×${it.alto}</small><br>
-      <button class="p" data-t="mapa">+ Mapa</button> <button class="p" data-t="ilustracion">+ Ilustración</button></figcaption></figure>`);
-    f.querySelector('img').onclick = () => { const z = g$('zoom'); z.querySelector('img').src = `assets/${it.archivo}`; z.style.display = 'flex'; };
-    f.querySelectorAll('button').forEach(b => b.onclick = () => { anadirDeGaleria(it, b.dataset.t); sucio(); pintarImagenes(); aviso(b.dataset.t === 'mapa' ? 'Añadido como mapa' : 'Añadida como ilustración'); });
-    gg.appendChild(f); });
-  ti2.appendChild(gg);
-}
-
-// ---------- escenas (los mapas que se convierten en escenas de Foundry)
-const tsc = pestana('esc', 'Escenas', P.imagenes.filter(i => i.tipo === 'mapa' && i.incluir !== false).length);
-const ICONOS_PIN = {libro: '📖', puerta: '🚪', cofre: '🧰', calavera: '💀', combate: '⚔', trampa: '🪤', escaleras: '🪜', estrella: '⭐', casa: '🏠', ojo: '👁', fuego: '🔥', agua: '💧', ciudad: '🏙', cueva: '🕳', tienda: '🪙', templo: '⛩'};
-function opcPaginas(sel) { return `<option value="">(automática)</option>${P.diario.map((p, j) => `<option value="${j}" ${String(sel) === String(j) ? 'selected' : ''}>${e(p.nombre)}</option>`).join('')}`; }
-function pintarEscenas() {
-  tsc.innerHTML = '';
-  const mapas = P.imagenes.map((x, k) => [x, k]).filter(([x]) => x.tipo === 'mapa');
-  tabs.esc[0].querySelector('small').textContent = `${mapas.filter(([x]) => x.incluir !== false).length}`;
-  tsc.appendChild($(`<p class="ficha">Cada mapa incluido es una escena de Foundry. Aquí eliges su nombre, iluminación, niebla, la página del diario que abre y los <b>pines</b>: su texto, icono y la entrada del diario a la que llevan. Para añadir mapas, ve a «Imágenes y mapas».</p>`));
-  if (!mapas.length) { tsc.appendChild($('<p class="avisos">No hay mapas. Marca alguna imagen como «mapa (escena)» en «Imágenes y mapas» (o añádela desde la galería del PDF).</p>')); return; }
-  mapas.forEach(([x, k]) => {
-    x.escena ??= {}; x.zonas ??= [];
-    const es = x.escena;
-    const f = $(`<details class="card esc"><summary><input type="checkbox" class="inc" onclick="event.stopPropagation()"> <i class="i i-map" aria-hidden="true"></i> <b class="en"></b> <small class="ei"></small></summary>
-      <div class="esc-cuerpo"><img src="assets/${e(x.archivo)}" loading="lazy" class="esc-img">
-      <div><div class="campos"><label style="grid-column:span 2">Nombre de la escena<input type="text" data-k="nombre"></label><label>Nombre en la barra<input type="text" data-k="escena.nombre_nav"></label>
-        <label class="chk"><span><input type="checkbox" data-k="escena.navegacion"> en la barra de escenas</span></label>
-        <label class="chk"><span><input type="checkbox" data-k="escena.luz_global"> luz global</span></label><label>Oscuridad (0–1)<input type="number" step="0.1" min="0" max="1" data-k="escena.oscuridad"></label>
-        <label class="chk"><span><input type="checkbox" data-k="escena.vision"> visión de los tokens</span></label><label class="chk"><span><input type="checkbox" data-k="escena.niebla"> niebla de guerra</span></label>
-        <label>Color de fondo<input type="color" data-k="escena.fondo"></label><label>Margen<input type="number" step="0.05" min="0" max="0.5" data-k="escena.padding"></label>
-        <label style="grid-column:span 2">Página del diario de la escena<select class="epag">${opcPaginas(es.diario)}</select></label></div>
-        <div class="dbot"><button class="p" data-a="mapa"><i class="i i-map-pin" aria-hidden="true"></i> Pines y cuadrícula</button></div>
-        <table class="filas pines"><thead><tr><th>Clave</th><th>Texto del pin</th><th>Entrada del diario</th><th>Icono</th><th>Todos</th><th></th></tr></thead><tbody></tbody></table></div></div></details>`);
-    // valores por defecto de los ajustes de escena
-    if (es.luz_global === undefined) es.luz_global = true; if (es.vision === undefined) es.vision = true; if (es.niebla === undefined) es.niebla = true;
-    if (es.fondo === undefined) es.fondo = '#1e1e1e'; if (es.padding === undefined) es.padding = 0.1; if (es.oscuridad === undefined) es.oscuridad = 0;
-    enlazar(f, x); incluir(x, f);
-    f.querySelector('.epag').onchange = (ev) => { if (ev.target.value === '') delete es.diario; else es.diario = +ev.target.value; };
-    const info = () => { f.querySelector('.en').textContent = x.nombre; const c = x.cuadricula && x.cuadricula.detectada;
-      f.querySelector('.ei').textContent = `pág. ${x.pag} · ${x.zonas.length} pines · ${c ? 'cuadrícula de ' + x.cuadricula.casilla_px + ' px' : 'sin cuadrícula'}${es.navegacion ? ' · en la barra' : ''}`; };
-    const pines = () => { const tb = f.querySelector('tbody'); tb.innerHTML = '';
-      if (!x.zonas.length) tb.innerHTML = '<tr><td colspan="6" class="ficha">Sin pines: colócalos con «Pines y cuadrícula…».</td></tr>';
-      x.zonas.forEach((z, j) => { const tr = $(`<tr><td><b>${e(z.clave)}</b>${z.dudosa && !z.manual ? ' <span title="Posición dudosa">?</span>' : ''}</td><td><input type="text" placeholder="(clave + título de la zona)" value="${e(z.texto || '')}"></td>
-        <td><select>${opcPaginas(z.pagina)}</select></td><td><select>${Object.entries(ICONOS_PIN).map(([v, n]) => `<option value="${v}" ${(z.icono || 'libro') === v ? 'selected' : ''}>${n} ${v}</option>`).join('')}</select></td>
-        <td><input type="checkbox" ${z.global ? 'checked' : ''} title="Visible para todos los jugadores"></td><td><button class="p" aria-label="Quitar"><i class="i i-x" aria-hidden="true"></i></button></td></tr>`);
-        const [tx, gl] = tr.querySelectorAll('input'), [pg, ic] = tr.querySelectorAll('select');
-        tx.oninput = () => { if (tx.value) z.texto = tx.value; else delete z.texto; }; gl.onchange = () => z.global = gl.checked;
-        pg.onchange = () => { if (pg.value === '') delete z.pagina; else z.pagina = +pg.value; }; ic.onchange = () => z.icono = ic.value;
-        tr.querySelector('button').onclick = () => { x.zonas.splice(j, 1); pines(); info(); sucio(); };
-        tb.appendChild(tr); }); };
-    f.querySelector('[data-a=mapa]').onclick = () => editarMapa(x, () => { pines(); info(); });
-    f.addEventListener('input', info); info(); pines();
-    tsc.appendChild(f);
-  });
-}
-tabs.esc[0].addEventListener('click', pintarEscenas);   // al volver a la pestaña, con los cambios hechos en «Imágenes y mapas»
-
-// ---------- diario: editor de páginas y bloques
-const td = pestana('dia', 'Diario', P.diario.length);
-const D_ = {pag: 0, vista: false, filtro: ''};
-const TIPOS = [['p', 'Párrafo'], ['leer', 'Leer en voz alta'], ['li', 'Lista'], ['h1', 'Título 1'], ['h2', 'Título 2'], ['h3', 'Título 3'], ['h4', 'Título 4']];
-const tipoDe = (b) => b.t === 'h' ? 'h' + Math.min(4, b.nivel || 2) : b.t;
-const plano = (h) => String(h ?? '').replace(/<[^>]+>/g, '');
-function limpiar(h) {   // solo negrita, cursiva, subrayado y saltos de línea
-  const d = document.createElement('div'); d.innerHTML = h;
-  const sal = (n) => [...n.childNodes].map(c => { if (c.nodeType === 3) return e(c.textContent);
-    if (c.nodeType !== 1) return ''; const t = c.tagName.toLowerCase(), m = {b: 'strong', strong: 'strong', i: 'em', em: 'em', u: 'u', sup: 'sup', sub: 'sub'}[t];
-    if (t === 'br') return '<br>'; const dentro = sal(c); if (m) return `<${m}>${dentro}</${m}>`; return (t === 'div' || t === 'p') && dentro ? '<br>' + dentro : dentro; }).join('');
-  return sal(d).replace(/^(<br>)+|(<br>)+$/g, '');
-}
-const textoPagina = (p) => p.bloques.map(b => b.t === 'h' || b.t === 'ficha' ? b.texto : b.t === 'img' ? (P.imagenes[b.imagen] || {}).nombre : plano(b.html)).join(' ').toLowerCase();
-function pintarDiario() {
-  D_.pag = Math.max(0, Math.min(D_.pag, P.diario.length - 1));
-  td.innerHTML = `<div class="dia"><div class="pags"><input type="text" id="d-busca" placeholder="Buscar en el diario…">
-    <ol id="d-lista"></ol><button class="p" id="d-nueva">+ Página nueva</button></div><div class="pagina" id="d-pag"></div></div>`;
-  const bus = g$('d-busca'); bus.value = D_.filtro; bus.oninput = () => { D_.filtro = bus.value; pintarLista(); };
-  g$('d-nueva').onclick = () => { P.diario.splice(D_.pag + 1, 0, {nombre: 'Página nueva', pag: (P.diario[D_.pag] || {}).pag, bloques: [{t: 'p', html: ''}]}); D_.pag++; sucio(); pintarDiario(); };
-  pintarLista(); pintarPagina();
-  tabs.dia[0].querySelector('small').textContent = `${P.diario.length}`;
-}
-function pintarLista() {
-  const ol = g$('d-lista'); ol.innerHTML = ''; const f = D_.filtro.trim().toLowerCase();
-  P.diario.forEach((p, i) => {
-    if (f && !(p.nombre.toLowerCase().includes(f) || textoPagina(p).includes(f))) return;
-    const li = $(`<li class="${i === D_.pag ? 'on' : ''}" value="${i + 1}"><span>${e(p.nombre)}</span><small>pág. ${p.pag ?? '—'} · ${p.bloques.length}</small></li>`);
-    li.onclick = () => { D_.pag = i; pintarDiario(); }; ol.appendChild(li);
-  });
-  if (!ol.children.length) ol.appendChild($('<p class="ficha">Ninguna página contiene ese texto.</p>'));
-}
-function pintarPagina() {
-  const cont = g$('d-pag'), p = P.diario[D_.pag]; cont.innerHTML = '';
-  if (!p) { cont.innerHTML = '<p>No hay páginas.</p>'; return; }
-  const i = D_.pag;
-  const cab = $(`<div class="dcab"><input type="text" class="dnom"><div class="dbot">
-    <button class="p" data-a="vista">${D_.vista ? ico('pencil') + ' Editar' : ico('eye') + ' Vista previa'}</button>
-    <span class="fmt"><button class="p" data-f="bold" title="Negrita"><b>N</b></button><button class="p" data-f="italic" title="Cursiva"><i>C</i></button><button class="p" data-f="underline" title="Subrayado"><u>S</u></button></span>
-    <button class="p" data-a="sube" ${i ? '' : 'disabled'}><i class="i i-arrow-up" aria-hidden="true"></i> Subir</button><button class="p" data-a="baja" ${i < P.diario.length - 1 ? '' : 'disabled'}><i class="i i-arrow-down" aria-hidden="true"></i> Bajar</button>
-    <button class="p" data-a="fus" ${i < P.diario.length - 1 ? '' : 'disabled'}><i class="i i-combine" aria-hidden="true"></i> Fusionar con la siguiente</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Borrar página</button></div></div>`);
-  const nom = cab.querySelector('.dnom'); nom.value = p.nombre; nom.oninput = () => { p.nombre = nom.value; pintarLista(); };
-  cab.querySelectorAll('[data-f]').forEach(b => b.onmousedown = (ev) => { ev.preventDefault(); document.execCommand(b.dataset.f); });
-  cab.querySelector('.fmt').style.display = D_.vista ? 'none' : '';
-  const acc = {vista: () => { D_.vista = !D_.vista; },
-    sube: () => { [P.diario[i - 1], P.diario[i]] = [P.diario[i], P.diario[i - 1]]; D_.pag--; },
-    baja: () => { [P.diario[i + 1], P.diario[i]] = [P.diario[i], P.diario[i + 1]]; D_.pag++; },
-    fus: () => { const s = P.diario[i + 1]; p.bloques.push({t: 'h', nivel: 2, texto: s.nombre}, ...s.bloques); P.diario.splice(i + 1, 1); aviso('Páginas fusionadas'); },
-    borra: () => { quitarDe(P.diario, i, p.nombre, pintarDiario); return false; }};
-  cab.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { if (acc[b.dataset.a]() !== false) { if (b.dataset.a !== 'vista') sucio(); pintarDiario(); } });
-  cont.appendChild(cab);
-  if (D_.vista) { cont.appendChild($(`<div class="vista">${vistaPagina(p)}</div>`)); return; }
-  if (!p.bloques.length) p.bloques.push({t: 'p', html: ''});
-  p.bloques.forEach((b, j) => cont.appendChild(bloque(p, b, j)));
-}
-function vistaPagina(p) {
-  let h = '', lista = false;
-  p.bloques.forEach(b => {
-    if (b.t !== 'li' && lista) { h += '</ul>'; lista = false; }
-    if (b.t === 'p') h += `<p>${b.html}</p>`;
-    else if (b.t === 'leer') h += `<blockquote>${b.html}</blockquote>`;
-    else if (b.t === 'li') { if (!lista) { h += '<ul>'; lista = true; } h += `<li>${b.html}</li>`; }
-    else if (b.t === 'h') h += `<h${b.nivel}>${e(b.texto)}</h${b.nivel}>`;
-    else if (b.t === 'ficha') { const a = P.actores[b.actor]; h += `<div class="vficha"><b>${e(a ? a.datos.nombre : '¿?')}</b><br><em>${e(b.texto)}</em></div>`; }
-    else if (b.t === 'tabla') h += tablaHtml(b.grupo);
-    else if (b.t === 'img') { const im = P.imagenes[b.imagen]; if (im && im.incluir !== false) h += `${im.tipo === 'mapa' ? `<p><b>Mapa:</b> ${e(im.nombre)}</p>` : ''}<img src="assets/${e(im.archivo)}">`; }
-  });
-  return h + (lista ? '</ul>' : '');
-}
-function tablaHtml(grupo) {
-  const t = (P.tablas_html || {})[String(grupo)]; const docs = P.tablas.filter(x => x.grupo === grupo);
-  let h = t ? `<table><tr><th>${e(t.dado)}</th>${t.columnas.map(c => `<th>${e(c)}</th>`).join('')}</tr>${t.filas.map(f => `<tr><td>${f.rango[0]}${f.rango[1] !== f.rango[0] ? '–' + f.rango[1] : ''}</td>${f.celdas.map(c => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</table>` : '';
-  return h + (docs.length ? `<p class="ficha">Tablas aleatorias: ${docs.map(d => e(d.nombre)).join(', ')}</p>` : '');
-}
-function opcImagenes(sel) {
-  return P.imagenes.map((im, k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${im.tipo === 'mapa' ? '🗺' : '🖼'} pág. ${im.pag} · ${e(im.nombre)}${im.incluir === false ? ' (excluida)' : ''}</option>`).join('')
-    + ((P.galeria || []).some(g => !yaDetectada(g)) ? `<optgroup label="Galería del PDF">${(P.galeria || []).filter(g => !yaDetectada(g)).map(g => `<option value="g:${e(g.archivo)}">pág. ${g.pag} · ${e(g.archivo.split('/').pop())}</option>`).join('')}</optgroup>` : '');
-}
-function bloque(p, b, j) {
-  const tipo = tipoDe(b), fijo = ['ficha', 'tabla', 'img'].includes(b.t);
-  const row = $(`<div class="bq t-${b.t}"><div class="bqiz">${fijo ? `<span class="tag">${{ficha: 'ficha', tabla: 'tabla', img: 'imagen'}[b.t]}</span>` : `<select>${TIPOS.map(([v, n]) => `<option value="${v}" ${v === tipo ? 'selected' : ''}>${n}</option>`).join('')}</select>`}</div>
-    <div class="bqc"></div><div class="bqde"><button class="p" data-a="sube" title="Subir" ${j ? '' : 'disabled'} aria-label="Subir"><i class="i i-arrow-up" aria-hidden="true"></i></button><button class="p" data-a="baja" title="Bajar" ${j < p.bloques.length - 1 ? '' : 'disabled'} aria-label="Bajar"><i class="i i-arrow-down" aria-hidden="true"></i></button>
-    <button class="p" data-a="mas" title="Añadir debajo"><i class="i i-plus" aria-hidden="true"></i></button><button class="p" data-a="corta" title="Empezar una página nueva aquí" ${j ? '' : 'disabled'}><i class="i i-scissors" aria-hidden="true"></i></button><button class="p" data-a="borra" title="Quitar" aria-label="Quitar"><i class="i i-x" aria-hidden="true"></i></button></div></div>`);
-  const c = row.querySelector('.bqc');
-  if (b.t === 'p' || b.t === 'leer' || b.t === 'li') {
-    const ed = $(`<div class="ed" contenteditable="true"></div>`); ed.innerHTML = b.html || ''; ed.oninput = () => { b.html = limpiar(ed.innerHTML); }; c.appendChild(ed);
-  } else if (b.t === 'h') {
-    const ed = $(`<div class="ed h h${Math.min(4, b.nivel || 2)}" contenteditable="plaintext-only"></div>`); ed.textContent = b.texto || ''; ed.oninput = () => { b.texto = ed.textContent; }; c.appendChild(ed);
-  } else if (b.t === 'ficha') {
-    const sel = $(`<select>${P.actores.map((a, k) => `<option value="${k}" ${k === b.actor ? 'selected' : ''}>${e(a.datos.nombre)}</option>`).join('')}</select>`);
-    sel.onchange = () => { b.actor = +sel.value; }; const ta = $(`<textarea rows="2"></textarea>`); ta.value = b.texto || ''; ta.oninput = () => { b.texto = ta.value; };
-    c.append($('<span class="ficha">Bloque de estadísticas enlazado a la ficha: </span>'), sel, ta);
-  } else if (b.t === 'tabla') {
-    c.innerHTML = tablaHtml(b.grupo) || '<p class="ficha">Tabla sin contenido.</p>';
-  } else if (b.t === 'img') {
-    const sel = $(`<select style="max-width:100%">${opcImagenes(b.imagen)}</select>`); const im = P.imagenes[b.imagen];
-    sel.onchange = () => { let v = sel.value; if (v.startsWith('g:')) { const it = P.galeria.find(g => g.archivo === v.slice(2)); v = anadirDeGaleria(it, 'ilustracion'); if (pintada('img')) pintarImagenes(); } b.imagen = +v; pintarPagina(); };
-    c.append(sel); if (im) c.appendChild($(`<img class="bqimg ${im.incluir === false ? 'off' : ''}" src="assets/${e(im.archivo)}" loading="lazy">`));
-  }
-  const s = row.querySelector('.bqiz select');
-  if (s) s.onchange = () => { const v = s.value; const txt = b.t === 'h' ? e(b.texto || '') : b.html || '';
-    if (v.startsWith('h')) { b.t = 'h'; b.nivel = +v[1]; b.texto = plano(txt).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'); delete b.html; }
-    else { b.t = v; b.html = txt; delete b.texto; delete b.nivel; } pintarPagina(); };
-  const acc = {sube: () => { [p.bloques[j - 1], p.bloques[j]] = [p.bloques[j], p.bloques[j - 1]]; },
-    baja: () => { [p.bloques[j + 1], p.bloques[j]] = [p.bloques[j], p.bloques[j + 1]]; },
-    borra: () => { quitarDe(p.bloques, j, (b.t === 'h' ? b.texto : plano(b.html || b.texto || '')).slice(0, 50) || 'bloque', pintarPagina); return false; },
-    corta: () => { const resto = p.bloques.splice(j); const nombre = resto[0].t === 'h' ? resto.shift().texto : 'Página nueva';
-      P.diario.splice(D_.pag + 1, 0, {nombre, bloques: resto, pag: p.pag}); D_.pag++; aviso('Página dividida'); sucio(); pintarDiario(); return false; },
-    mas: () => { menuAnadir(row, p, j); return false; }};
-  row.querySelectorAll('.bqde [data-a]').forEach(x => x.onclick = () => { if (acc[x.dataset.a]() !== false) { sucio(); pintarPagina(); } });
-  return row;
-}
-function menuAnadir(row, p, j) {
-  row.querySelector('.menu')?.remove();
-  const m = $(`<div class="menu">Añadir debajo: <button class="p" data-t="p">Párrafo</button><button class="p" data-t="leer">Leer en voz alta</button><button class="p" data-t="h">Título</button>
-    <button class="p" data-t="li">Lista</button>${P.imagenes.length || (P.galeria || []).length ? '<button class="p" data-t="img">Imagen</button>' : ''}${P.actores.length ? '<button class="p" data-t="ficha">Ficha</button>' : ''}<button class="p" data-t="x" aria-label="Quitar"><i class="i i-x" aria-hidden="true"></i></button></div>`);
-  m.querySelectorAll('button').forEach(x => x.onclick = () => { const t = x.dataset.t; if (t === 'x') { m.remove(); return; }
-    const nb = t === 'h' ? {t: 'h', nivel: 3, texto: 'Título'} : t === 'img' ? {t: 'img', imagen: 0} : t === 'ficha' ? {t: 'ficha', actor: 0, texto: ''} : {t, html: ''};
-    if (t === 'img' && !P.imagenes.length) nb.imagen = anadirDeGaleria(P.galeria[0], 'ilustracion');
-    p.bloques.splice(j + 1, 0, nb); sucio(); pintarPagina(); const nuevo = g$('d-pag').querySelectorAll('.bq')[j + 1]; nuevo?.querySelector('.ed')?.focus(); });
-  row.appendChild(m);
-}
-
+__ED_JS__
 // ---------- construir para Aventuras o Crónicas
 const sp = document.getElementById('para'); sp.value = P.construir_para || P.juego || 'aventuras';
 const etiqConstruir = () => { const c = P.crear || 'modulo', dos = sp.value === 'ambos';
@@ -676,106 +444,6 @@ window.addEventListener('keydown', (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); paleta(); }
   if (ev.altKey && /^[1-9]$/.test(ev.key)) { const bs = document.querySelectorAll('nav button'); const b = bs[+ev.key - 1]; if (b) { ev.preventDefault(); b.click(); } }
 });
-
-// ---------- editor de pines y cuadrícula de un mapa
-const AYUDA_MAPA = 'Arrastra un pin para moverlo, o elígelo y usa las flechas (Supr lo quita). Pulsa una clave y luego el mapa para colocarla. Rueda: acercar. Arrastrar el fondo: desplazarse. Pin verde: puesto a mano; naranja: dudoso; rojo: automático.';
-const M_ = {x: null, info: null, esc: 1, modo: null, sel: null, medida: []};
-const g$ = (id) => document.getElementById(id);
-function editarMapa(x, info) {
-  M_.x = x; M_.info = info; M_.modo = null; g$('mm-ayuda').textContent = AYUDA_MAPA; M_.sel = null; M_.medida = [];
-  x.zonas ??= []; x.cuadricula ??= {tam: 100, escala: 1, opacidad: 0, distancia: 1.5, unidades: 'm', detectada: false};
-  g$('mm-t').textContent = `${x.nombre} · pág. ${x.pag}`;
-  const img = g$('mm-img'); img.src = `assets/${x.archivo}`;
-  const ajustar = () => { const l = g$('mm-l'); M_.esc = Math.min(1, (l.clientWidth - 20) / x.ancho, (l.clientHeight - 20) / x.alto * 1.6); pintarMapa(); };
-  g$('mmapa').classList.add('on'); if (img.complete) ajustar(); else img.onload = ajustar;
-  const c = x.cuadricula; g$('mm-tiene').checked = !!c.detectada; g$('mm-c').value = c.casilla_px || ''; g$('mm-ox').value = c.offset_x || 0; g$('mm-oy').value = c.offset_y || 0;
-  g$('mm-d').value = c.distancia ?? 1.5; g$('mm-u').value = c.unidades || 'm'; g$('mm-op').value = c.opacidad ?? 0;
-  pintarMapa();
-}
-function leerCuadricula() {
-  const c = M_.x.cuadricula, cas = parseFloat(g$('mm-c').value);
-  c.detectada = g$('mm-tiene').checked && cas >= 4; c.manual = true; c.tam = 100;
-  c.distancia = parseFloat(g$('mm-d').value) || 1.5; c.unidades = g$('mm-u').value || 'm'; c.opacidad = Math.max(0, Math.min(1, parseFloat(g$('mm-op').value) || 0));
-  if (c.detectada) { c.casilla_px = Math.round(cas * 100) / 100; c.escala = Math.round(100 / cas * 10000) / 10000;
-    c.offset_x = ((parseFloat(g$('mm-ox').value) || 0) % cas + cas) % cas; c.offset_y = ((parseFloat(g$('mm-oy').value) || 0) % cas + cas) % cas; }
-  else { c.escala = 1; delete c.casilla_px; c.offset_x = 0; c.offset_y = 0; }
-  pintarMapa(); M_.info && M_.info();
-}
-['mm-tiene', 'mm-c', 'mm-ox', 'mm-oy', 'mm-d', 'mm-u', 'mm-op'].forEach(id => g$(id).addEventListener('input', leerCuadricula));
-g$('mm-ver').onchange = () => pintarMapa();
-function pintarMapa() {
-  const x = M_.x; if (!x) return; const s = M_.esc, inn = g$('mm-in'); inn.style.width = (x.ancho * s) + 'px';
-  const c = x.cuadricula, rej = g$('mm-rej');
-  if (c.detectada && c.casilla_px && g$('mm-ver').checked) { const t = c.casilla_px * s;
-    rej.style.backgroundImage = 'linear-gradient(to right,#0ff9 1px,transparent 1px),linear-gradient(to bottom,#0ff9 1px,transparent 1px)';
-    rej.style.backgroundSize = `${t}px ${t}px`; rej.style.backgroundPosition = `${(c.offset_x || 0) * s}px ${(c.offset_y || 0) * s}px`; }
-  else rej.style.backgroundImage = 'none';
-  inn.querySelectorAll('.pin,.punto').forEach(p => p.remove());
-  g$('mm-l').classList.toggle('pon', !!M_.modo); const vistos = new Set();
-  x.zonas.forEach((z, i) => {
-    if (vistos.has(z.clave)) return; vistos.add(z.clave);
-    const p = $(`<div class="pin ${z.manual ? 'man' : z.dudosa ? 'dud' : ''} ${M_.sel === i ? 'sel' : ''}" style="left:${z.x * 100}%;top:${z.y * 100}%" title="${e(z.texto || 'Zona ' + z.clave)}">${e(z.clave)}</div>`);
-    p.onpointerdown = (ev) => { ev.stopPropagation(); ev.preventDefault(); M_.sel = i; try { p.setPointerCapture(ev.pointerId); } catch (_) {} g$('mm-sel').textContent = z.clave; datosPin();
-      inn.querySelectorAll('.pin.sel').forEach(q => q.classList.remove('sel')); p.classList.add('sel');
-      p.onpointermove = (m) => { const r = inn.getBoundingClientRect(); z.x = Math.max(0, Math.min(1, (m.clientX - r.left) / r.width)); z.y = Math.max(0, Math.min(1, (m.clientY - r.top) / r.height));
-        z.manual = true; z.dudosa = false; z.confianza = 100; p.style.left = z.x * 100 + '%'; p.style.top = z.y * 100 + '%'; p.classList.add('man'); p.classList.remove('dud'); };
-      p.onpointerup = () => { p.onpointermove = null; sucio(); pintarClaves(); M_.info && M_.info(); }; };
-    inn.appendChild(p);
-  });
-  M_.medida.forEach(([px, py]) => inn.appendChild($(`<div class="punto" style="left:${px / x.ancho * 100}%;top:${py / x.alto * 100}%"></div>`)));
-  g$('mm-sel').textContent = M_.sel !== null && x.zonas[M_.sel] ? x.zonas[M_.sel].clave : '—';
-  datosPin();
-  pintarClaves();
-}
-// texto, entrada del diario e icono del pin seleccionado
-function datosPin() {
-  const z = M_.x && M_.sel !== null ? M_.x.zonas[M_.sel] : null; g$('mm-pin').style.display = z ? '' : 'none'; if (!z) return;
-  const tx = g$('mm-ptx'), pg = g$('mm-ppg'), ic = g$('mm-pic'), gl = g$('mm-pgl');
-  tx.value = z.texto || ''; pg.innerHTML = opcPaginas(z.pagina); ic.innerHTML = Object.entries(ICONOS_PIN).map(([v, n]) => `<option value="${v}" ${(z.icono || 'libro') === v ? 'selected' : ''}>${n} ${v}</option>`).join(''); gl.checked = !!z.global;
-  tx.oninput = () => { if (tx.value) z.texto = tx.value; else delete z.texto; sucio(); }; gl.onchange = () => { z.global = gl.checked; sucio(); };
-  pg.onchange = () => { if (pg.value === '') delete z.pagina; else z.pagina = +pg.value; sucio(); }; ic.onchange = () => { z.icono = ic.value; sucio(); };
-}
-function pintarClaves() {
-  const x = M_.x, puestas = new Set(x.zonas.map(z => z.clave)), cl = g$('mm-claves'); cl.innerHTML = '';
-  const todas = [...new Set([...(P.claves_zona || []), ...puestas])].sort((a, b) => parseInt(a) - parseInt(b) || String(a).localeCompare(String(b)));
-  todas.forEach(k => { const b = $(`<button class="${puestas.has(k) ? 'ok' : 'falta'} ${M_.modo === k ? 'act' : ''}" title="${puestas.has(k) ? 'Recolocar' : 'Colocar'} la zona ${e(k)}">${e(k)}</button>`);
-    b.onclick = () => { M_.modo = M_.modo === k ? null : k; M_.medida = []; g$('mm-ayuda').textContent = M_.modo ? `Pulsa en el mapa dónde va la zona ${k}.` : AYUDA_MAPA; pintarMapa(); };
-    cl.appendChild(b); });
-}
-g$('mm-add').onclick = () => { const k = g$('mm-nueva').value.trim(); if (k) { M_.modo = k; g$('mm-nueva').value = ''; g$('mm-ayuda').textContent = `Pulsa en el mapa dónde va la zona ${k}.`; pintarMapa(); } };
-g$('mm-del').onclick = () => { if (M_.sel !== null) { const k = M_.x.zonas[M_.sel].clave; M_.x.zonas = M_.x.zonas.filter(z => z.clave !== k); M_.sel = null; sucio(); pintarMapa(); M_.info && M_.info(); } };
-g$('mm-medir').onclick = () => { M_.modo = 'medir'; M_.medida = []; g$('mm-ayuda').textContent = 'Pulsa el primer cruce de la cuadrícula…'; pintarClaves(); };
-g$('mm-in').addEventListener('click', (ev) => {
-  if (ev.target.closest('.pin') && !M_.modo) return;
-  const x = M_.x, r = g$('mm-in').getBoundingClientRect(), nx = (ev.clientX - r.left) / r.width, ny = (ev.clientY - r.top) / r.height;
-  if (M_.modo === 'medir') {
-    M_.medida.push([nx * x.ancho, ny * x.alto]);
-    if (M_.medida.length === 2) {
-      const [[x1, y1], [x2, y2]] = M_.medida, n = Math.max(1, parseInt(g$('mm-n').value) || 1), cas = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / n;
-      if (cas >= 4) { g$('mm-tiene').checked = true; g$('mm-c').value = cas.toFixed(2); g$('mm-ox').value = (x1 % cas).toFixed(1); g$('mm-oy').value = (y1 % cas).toFixed(1); leerCuadricula(); aviso(`Casilla de ${cas.toFixed(1)} px`); }
-      M_.modo = null; M_.medida = []; g$('mm-ayuda').textContent = 'Cuadrícula medida. Afina con los campos si hace falta.';
-    } else g$('mm-ayuda').textContent = `Ahora pulsa otro cruce a ${g$('mm-n').value} casillas en la misma fila o columna.`;
-    pintarMapa(); return;
-  }
-  if (M_.modo) {
-    const k = M_.modo; x.zonas = x.zonas.filter(z => z.clave !== k);
-    x.zonas.push({clave: k, x: Math.round(nx * 10000) / 10000, y: Math.round(ny * 10000) / 10000, confianza: 100, dudosa: false, manual: true});
-    M_.sel = x.zonas.length - 1; sucio();
-    // si quedan claves por colocar, se sigue con la siguiente
-    const p = new Set(x.zonas.map(z => String(z.clave))), t = (P.claves_zona || []).map(String), n = [...t.slice(t.indexOf(String(k)) + 1), ...t].find(c => !p.has(c)); M_.modo = n ?? null;
-    g$('mm-ayuda').textContent = n !== undefined ? `Zona ${k} colocada. Ahora pulsa dónde va la ${n} (Esc para parar).` : `Zona ${k} colocada. No falta ninguna.`; pintarMapa(); M_.info && M_.info();
-  }
-});
-g$('mm-zp').onclick = () => { M_.esc *= 1.25; pintarMapa(); }; g$('mm-zm').onclick = () => { M_.esc /= 1.25; pintarMapa(); };
-const cerrarMapa = () => { g$('mmapa').classList.remove('on'); M_.x = null; }; g$('mm-ok').onclick = cerrarMapa;
-g$('mm-l').addEventListener('wheel', (ev) => { if (!M_.x) return; ev.preventDefault(); const l = g$('mm-l'), i = g$('mm-in'), r = i.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
-  M_.esc = Math.max(0.05, Math.min(6, M_.esc * (ev.deltaY < 0 ? 1.15 : 1 / 1.15))); pintarMapa(); const n = i.getBoundingClientRect(); l.scrollLeft += n.left + fx * n.width - ev.clientX; l.scrollTop += n.top + fy * n.height - ev.clientY; }, {passive: false});
-g$('mm-l').addEventListener('pointerdown', (ev) => { if (M_.modo || ev.button || ev.target.closest('.pin')) return; const l = g$('mm-l'), x0 = ev.clientX + l.scrollLeft, y0 = ev.clientY + l.scrollTop;
-  const mv = (m) => { l.scrollLeft = x0 - m.clientX; l.scrollTop = y0 - m.clientY; }, fin = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', fin); }; addEventListener('pointermove', mv); addEventListener('pointerup', fin); });
-window.addEventListener('keydown', (ev) => { const z = M_.x && M_.sel !== null ? M_.x.zonas[M_.sel] : null; if (!z || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
-  const d = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[ev.key];
-  if (d) { ev.preventDefault(); const k = ev.shiftKey ? 10 : 1; z.x = Math.max(0, Math.min(1, z.x + d[0] * k / M_.x.ancho / M_.esc)); z.y = Math.max(0, Math.min(1, z.y + d[1] * k / M_.x.alto / M_.esc)); z.manual = true; z.dudosa = false; sucio(); pintarMapa(); }
-  else if (ev.key === 'Delete') g$('mm-del').click(); });
 
 // ---------- retrato y token: cualquier imagen del PDF, con recorte
 const R_ = {a: null, cb: null, archivo: null, rec: null, w: 0, h: 0};
@@ -819,11 +487,12 @@ g$('mr-no').onclick = cerrarRet;
 g$('mr-sin').onclick = () => { const a = R_.a; a.retrato = null; a.token = null; a.recorte = null; a.retrato_cambiado = true; cerrarRet(); R_.cb && R_.cb(); };
 g$('mr-ok').onclick = () => { const a = R_.a; if (!R_.archivo) { cerrarRet(); return; } a.retrato = R_.archivo; a.recorte = R_.rec; a.token = null; a.retrato_cambiado = true;
   cerrarRet(); R_.cb && R_.cb(); aviso(R_.sinRecorte ? 'Imagen elegida' : 'Retrato elegido: el token se recortará al construir'); };
-window.addEventListener('keydown', (ev) => { if (ev.key !== 'Escape' || document.querySelector('dialog[open]')) return; if (g$('zoom').style.display === 'flex') g$('zoom').style.display = 'none'; else if (M_.x && M_.modo) { M_.modo = null; g$('mm-ayuda').textContent = AYUDA_MAPA; pintarMapa(); } else { cerrarMapa(); cerrarRet(); } });
+window.addEventListener('keydown', (ev) => { if (ev.key !== 'Escape' || M_.x || document.querySelector('dialog[open]')) return; if (g$('mimg').classList.contains('on')) g$('mimg').classList.remove('on'); else cerrarRet(); });
 
-alAbrir('img', pintarImagenes); alAbrir('dia', pintarDiario);
+alAbrir('img', pintarImagenes);
 // qué se crea: módulo, mundo o los dos
 (() => { const c = g$('crear'); c.value = P.crear || 'modulo'; c.onchange = () => { P.crear = c.value; sucio(); etiqConstruir(); aviso({modulo: 'Se creará el módulo', mundo: 'Se creará un mundo de Foundry con la aventura cargada', ambos: 'Se crearán el módulo y un mundo'}[c.value]); }; })();
+let pintarPortada = () => {};
 // resumen: presentación, lo que conviene revisar y fichas en cada reglamento
 (() => {
   r.innerHTML = `${P.codex ? `<p class="ficha">Del <a href="${e(P.codex.url)}" target="_blank" rel="noopener">Códex de la Marca</a>: <b>${e(P.codex.titulo)}</b>. Se ha convertido «${e(P.codex.pdf || '')}», descargado el ${e(P.codex.fecha || '')}.${(P.codex.otros || []).length ? ` Los otros PDF del paquete están en la carpeta «extras» del proyecto: ${P.codex.otros.map(e).join(', ')}.` : ''}</p>` : ''}
@@ -838,7 +507,7 @@ alAbrir('img', pintarImagenes); alAbrir('dia', pintarDiario);
   const d = g$('pp-desc'); d.value = P.descripcion || ''; d.oninput = () => { P.descripcion = d.value; };
   g$('pp-elegir').onclick = () => { const f = {datos: {nombre: 'la portada'}, retrato: P.portada}; elegirRetrato(f, () => { P.portada = f.retrato || null; pinta(); sucio(); }, true); };
   g$('pp-auto').onclick = async () => { if (!P.portada) return; P.portada = null; sucio(); if (SERV) { await guardar(true); } pinta(); };
-  pinta();
+  pintarPortada = pinta; pinta();
 })();
 const ir = (tab, filtro = '') => { tabs[tab][0].click(); const t = tabs[tab][1], sel = t.querySelector('.ffil'), b = t.querySelector('.fbus'); if (b) b.value = ''; if (sel) { sel.value = filtro; sel.dispatchEvent(new Event('change', {bubbles: false})); } window.scrollTo(0, 0); };
 function repasar() {
@@ -865,8 +534,8 @@ function indice() {
   P.objetos.forEach((o, i) => l.push({i: 'sword', t: o.doc.name, c: 'objeto', f: () => mostrar('obj', `[data-i="${i}"]`)}));
   P.tablas.forEach((t, i) => l.push({i: 'dices', t: t.nombre, x: t.filas.map(q => q.texto).join('. '), c: 'tabla', f: () => mostrar('tab', `[data-i="${i}"]`)}));
   P.tesoros.forEach((t, i) => l.push({i: 'coins', t: t.seccion || 'Tesoro', x: t.frase, c: 'tesoro', f: () => mostrar('tes', `[data-i="${i}"]`)}));
-  P.imagenes.filter(x => x.tipo === 'mapa').forEach((x, i) => l.push({i: 'map', t: x.nombre, c: 'escena', f: () => mostrar('esc', `details:nth-of-type(${i + 1})`)}));
-  P.diario.forEach((p, i) => l.push({i: 'scroll-text', t: p.nombre, x: p.bloques.map(b => b.texto || plano(b.html)).join(' '), c: 'diario', f: () => { D_.pag = i; D_.filtro = ''; if (pintada('dia')) pintarDiario(); tabs.dia[0].click(); }}));
+  P.imagenes.filter(x => x.tipo === 'mapa').forEach((x, i) => l.push({i: 'map', t: x.nombre, c: 'escena', f: () => editarMapa(x)}));
+  P.diario.forEach((p, i) => l.push({i: 'scroll-text', t: p.nombre, x: p.bloques.map(b => b.texto || plano(b.html)).join(' '), c: 'diario', f: (q) => irAPagina(i, q ? (j => j < 0 ? undefined : j)(p.bloques.findIndex(b => llano(b.texto || plano(b.html)).includes(q))) : undefined)}));
   l.forEach(o => { o.lt = llano(o.t); o.lx = llano(o.x || ''); }); return l;
 }
 function paleta() {
@@ -876,7 +545,7 @@ function paleta() {
   const marca = (t, q) => { const p = llano(t).indexOf(q); return p < 0 || !q || llano(t).length !== t.length ? e(t) : e(t.slice(0, p)) + '<mark>' + e(t.slice(p, p + q.length)) + '</mark>' + e(t.slice(p + q.length)); };
   const pinta = () => { const q = llano(inp.value.trim()); res = !q ? l.slice(0, 10) : l.map(o => [o, o.lt.startsWith(q) ? 0 : o.lt.includes(q) ? 1 : o.lx.includes(q) ? 2 : 9]).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 40).map(x => x[0]); k = 0;
     ul.innerHTML = res.map((o, i) => { let trozo = ''; if (q && !o.lt.includes(q)) { const t = o.x.normalize('NFC'), p = o.lx.indexOf(q); trozo = `<small>…${marca(t.slice(Math.max(0, p - 45), p + 75), q)}…</small>`; } return `<li data-k="${i}" class="${i ? '' : 'on'}">${ico(o.i)}<span>${marca(o.t, q)}${trozo}</span><small>${e(o.c)}</small></li>`; }).join('') || '<li>No hay nada con ese texto.</li>'; };
-  const el = (n) => { if (!res[n]) return; d.close(); res[n].f(); };
+  const el = (n) => { if (!res[n]) return; const q = llano(inp.value.trim()); d.close(); res[n].f(q); };
   inp.oninput = pinta; ul.onclick = (ev) => { const x = ev.target.closest('[data-k]'); if (x) el(+x.dataset.k); };
   d.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); el(k); } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); if (!res.length) return; ul.children[k].classList.remove('on'); k = (k + (ev.key === 'ArrowDown' ? 1 : -1) + res.length) % res.length; ul.children[k].classList.add('on'); ul.children[k].scrollIntoView({block: 'nearest'}); } };
   d.onclick = (ev) => { if (ev.target === d) d.close(); }; d.onclose = () => d.remove(); pinta(); d.showModal(); inp.focus();
@@ -902,6 +571,10 @@ async function construir() {
   aviso(P.crear === 'mundo' ? 'Mundo creado.' : P.crear === 'ambos' ? 'Módulo y mundo listos.' : P.construir_para === 'ambos' ? 'Los dos módulos están listos.' : 'Módulo listo.', 15000, {tipo: 'bien', acciones: [['Instalar en Foundry', () => instalarEn('/api/instalar/' + id)], ['Descargar .zip', () => location.href = '/api/descargar/' + id]]});
 }
 </script></html>"""
+
+
+def _ico(t):
+    return re.sub(r"__I:([a-z0-9-]+)__", r'<i class="i i-\1" aria-hidden="true"></i>', t)
 
 
 def marca(ruta):
@@ -946,9 +619,9 @@ def generar(carpeta, servidor_id=None):
     except Exception:  # noqa: BLE001  (sin referencia el editor funciona igual)
         pass
     datos = json.dumps(pr, ensure_ascii=False).replace("</", "<\\/")
-    pagina = PLANTILLA.replace("__TITULO__", html.escape(pr["titulo"])).replace("__TEMA__", JS_TEMA).replace("__BASE__", CSS).replace("__JS__", JS).replace("__DATOS__", datos)
+    pagina = PLANTILLA.replace("__TITULO__", html.escape(pr["titulo"])).replace("__ED_CSS__", ed_imagenes.CSS + ed_mapas.CSS + ed_diario.CSS).replace("__ED_HTML__", _ico(ed_mapas.HTML + ed_imagenes.HTML)).replace("__ED_JS__", ed_imagenes.JS + ed_mapas.JS + ed_diario.JS).replace("__TEMA__", JS_TEMA).replace("__BASE__", CSS).replace("__JS__", JS).replace("__DATOS__", datos)
     if servidor_id:
-        pagina = pagina.replace("<script id=\"datos\"", f"<script>window.M2F_PROYECTO = {json.dumps(servidor_id)}; window.M2F_BASE = '{marca(os.path.join(carpeta, 'proyecto.json'))}';</script><script id=\"datos\"", 1)
+        pagina = pagina.replace("<script id=\"datos\"", f"<script>window.M2F_PROYECTO = {json.dumps(servidor_id)}; window.M2F_PDF = {json.dumps(bool(pdf_de(carpeta, pr)))}; window.M2F_BASE = '{marca(os.path.join(carpeta, 'proyecto.json'))}';</script><script id=\"datos\"", 1)
         return pagina
     ruta = os.path.join(carpeta, "revision.html")
     with open(ruta, "w", encoding="utf-8") as f:

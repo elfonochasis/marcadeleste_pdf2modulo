@@ -453,3 +453,80 @@ class Interfaz(unittest.TestCase):
         self.assertTrue(self.pide(f"/api/proyecto/conflicto?base={r['base']}", d)[1]["ok"])
         self.assertEqual(self.pide("/api/proyecto/conflicto", b"[]")[0], 400)
         self.assertEqual([p["titulo"] for p in self.pide("/api/proyectos")[1]["proyectos"] if p["id"] == "conflicto"], ["Nuevo"])
+
+
+class Laminas(unittest.TestCase):
+    """Cuadrícula, muros y edición de imágenes sobre un mapa dibujado aquí mismo."""
+    def setUp(self):
+        from PIL import Image, ImageDraw
+        self.t = tempfile.TemporaryDirectory(); self.a = self.t.name
+        im = Image.new("RGB", (640, 480), "white"); d = ImageDraw.Draw(im)
+        for x in range(13, 640, 40):
+            d.line((x, 0, x, 480), fill=(120, 120, 120))
+        for y in range(7, 480, 40):
+            d.line((0, y, 640, y), fill=(120, 120, 120))
+        for r in ((93, 87, 293, 91), (93, 87, 97, 287), (93, 285, 173, 289), (213, 285, 293, 289), (291, 87, 295, 287)):   # sala con un hueco abajo
+            d.rectangle(r, fill="black")
+        im.save(os.path.join(self.a, "m.webp"), "WEBP", lossless=True)
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def test_cuadricula(self):
+        from m2f import laminas
+        c = laminas.cuadricula(self.a, "m.webp")
+        self.assertTrue(c["detectada"])
+        self.assertAlmostEqual(c["casilla_px"], 40, delta=.1)
+        self.assertAlmostEqual(c["offset_x"], 13.5, delta=1); self.assertAlmostEqual(c["offset_y"], 7.5, delta=1)
+
+    def test_muros(self):
+        from m2f import laminas
+        m = laminas.muros(self.a, "m.webp", casilla=40, ox=13.5, oy=7.5)["muros"]
+        self.assertEqual(len(m), 5)                                                      # cuatro lados, el de abajo partido por el hueco
+        self.assertAlmostEqual(sum(abs(x2 - x1) * 640 + abs(y2 - y1) * 480 for x1, y1, x2, y2 in m), 760, delta=8)
+        self.assertGreater(len(laminas.muros(self.a, "m.webp")["muros"]), 7)             # por el contorno: las dos caras
+
+    def test_editar(self):
+        from m2f import laminas
+        r = laminas.editar(self.a, "m.webp", giro=90, recorte=[0, 0, .5, .25])
+        self.assertEqual((r["ancho"], r["alto"]), (240, 160))
+        self.assertTrue(os.path.exists(os.path.join(self.a, r["min"])))
+        with self.assertRaises(ValueError):
+            laminas.editar(self.a, "../../etc/passwd")
+        with self.assertRaises(ValueError):
+            laminas.subir(self.a, b"no soy una imagen", "x.png")
+
+
+class EscenasYDiario(unittest.TestCase):
+    def test_construir_con_muros_luces_y_enlaces(self):
+        from PIL import Image
+        from m2f import construir
+        with tempfile.TemporaryDirectory() as t:
+            os.makedirs(os.path.join(t, "assets"))
+            Image.new("RGB", (400, 200), "white").save(os.path.join(t, "assets", "m.webp"))
+            pr = {"titulo": "Prueba", "id_modulo": "marca-prueba", "juego": "aventuras", "actores": [], "objetos": [], "tablas_html": {}, "claves_zona": [], "tesoros": [],
+                  "tablas": [{"nombre": "Rumores", "dado": "1d2", "filas": [{"rango": [1, 1], "texto": "a", "vinculo": "-"}, {"rango": [2, 2], "texto": "b"}]}],
+                  "imagenes": [{"archivo": "m.webp", "ancho": 400, "alto": 200, "tipo": "mapa", "nombre": "Cripta", "pag": None, "escena": {"diario": "pb", "padding": 0},
+                                "cuadricula": {"tam": 100, "escala": 5, "detectada": True, "casilla_px": 20, "offset_x": 0, "offset_y": 0},
+                                "muros": [{"x1": 0, "y1": .5, "x2": .5, "y2": .5}, {"x1": .5, "y1": .5, "x2": .55, "y2": .5, "tipo": "puerta", "estado": "cerrojo"}, {"x1": .1, "y1": .1, "x2": .1, "y2": .1}],
+                                "luces": [{"x": .5, "y": .5, "radio": 9, "brillante": 4.5, "color": "#ff9329", "animacion": "torch"}],
+                                "zonas": [{"clave": "1", "x": .1, "y": .1, "pagina": "pb", "manual": True}]}],
+                  "diario": [{"nombre": "A", "uid": "pa", "bloques": [{"t": "p", "html": 'Ve a <a data-ref="p:pb">la B</a>, <a data-ref="m:0">el mapa</a> y <a data-ref="a:7">nadie</a>.'},
+                                                                      {"t": "cuadro", "filas": [["x", "y"], ["1", "2"]]}, {"t": "nota", "html": "secreto"}]},
+                             {"nombre": "B", "uid": "pb", "nivel": 2, "bloques": [{"t": "p", "html": "fin"}]}]}
+            json.dump(pr, open(os.path.join(t, "proyecto.json"), "w"))
+            d, _ = construir.construir(t, compilar_packs=False, zip_final=False, progreso=lambda *a, **k: None, biblioteca=False)
+            lee = lambda p: [json.load(open(os.path.join(d, "src", "packs", p, f))) for f in os.listdir(os.path.join(d, "src", "packs", p)) if ".carpeta" not in f]  # noqa: E731
+            esc = lee("escenas")[0]; dia = next(x for x in lee("diarios") if x["name"] == "Prueba"); pag = {p["name"]: p for p in dia["pages"]}
+            self.assertEqual([w["c"] for w in esc["walls"]], [[0, 500, 1000, 500], [1000, 500, 1100, 500]])
+            self.assertEqual((esc["walls"][1]["door"], esc["walls"][1]["ds"]), (1, 2))
+            self.assertEqual((esc["lights"][0]["x"], esc["lights"][0]["config"]["dim"]), (1000, 9))
+            self.assertEqual(esc["journalEntryPage"], pag["B"]["_id"]); self.assertEqual(esc["notes"][0]["pageId"], pag["B"]["_id"])
+            h = pag["A"]["text"]["content"]
+            self.assertIn(f"JournalEntryPage.{pag['B']['_id']}]{{la B}}", h); self.assertIn(f"Scene.{esc['_id']}]{{el mapa}}", h); self.assertIn("y nadie.", h)
+            self.assertIn("<th>x</th>", h); self.assertIn('class="secret"', h); self.assertEqual(pag["B"]["title"]["level"], 2)
+
+    def test_validar_conserva_el_enlace_de_las_tablas(self):
+        pr = {"titulo": "x", "id_modulo": "x", "actores": [], "objetos": [], "imagenes": [], "diario": [], "tablas": [{"nombre": "T", "dado": "1d1", "filas": [{"rango": [1, 1], "texto": "a", "vinculo": "a:3"}]}]}
+        validar.validar(pr, ".")
+        self.assertEqual(pr["tablas"][0]["filas"][0]["vinculo"], "a:3")

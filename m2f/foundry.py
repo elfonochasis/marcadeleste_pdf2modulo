@@ -1,5 +1,5 @@
 """Generación de los documentos de Foundry (v13/v14, sistema «marca-del-este») y del módulo con sus compendios."""
-import copy, hashlib, html, json, os, re, shutil, subprocess, zipfile
+import math, copy, hashlib, html, json, os, re, shutil, subprocess, zipfile
 from .externos import binario
 from .fichas import gsave, SK, norm
 
@@ -43,6 +43,18 @@ def desfase(cuad):
             d += tam
         out.append(round(d))
     return tuple(out)
+
+
+# tipo de muro del editor → (luz, movimiento, visión, sonido, puerta) de Foundry: 0 deja pasar, 10 lo limita, 20 lo impide
+TIPOS_MURO = {"muro": (20, 20, 20, 20, 0), "puerta": (20, 20, 20, 20, 1), "secreta": (20, 20, 20, 20, 2), "ventana": (0, 20, 0, 20, 0),
+              "terreno": (10, 20, 10, 0, 0), "invisible": (0, 20, 0, 0, 0), "etereo": (20, 0, 20, 0, 0)}
+
+
+def origen_mapa(sc, cuad):
+    """Posición (px de la escena) de la esquina superior izquierda del mapa: margen de la escena más el ajuste de la cuadrícula."""
+    g, pad = sc["grid"]["size"], sc.get("padding", 0)
+    dx, dy = desfase(cuad or {})
+    return math.ceil(pad * sc["width"] / g) * g + dx, math.ceil(pad * sc["height"] / g) * g + dy
 
 
 class Modulo:
@@ -296,8 +308,37 @@ class Modulo:
                "drawings": [], "tokens": [], "lights": [], "notes": [], "sounds": [], "regions": [], "templates": [], "tiles": [], "walls": [],
                "journal": None, "journalEntryPage": None, "playlist": None, "playlistSound": None, "weather": "", "folder": None, "sort": 0,
                "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": im.get("pag")}}, "_stats": STATS, "_key": f"!scenes!{_id}"}
+        self._muros_y_luces(doc, im, cuad)
         self.docs["escenas"].append(doc)
         return doc
+
+    def _muros_y_luces(self, doc, im, cuad):
+        """Muros, puertas y luces dibujados en el editor de mapas (coordenadas de 0 a 1 sobre la imagen)."""
+        px, py = origen_mapa(doc, cuad); W, H, sid = doc["width"], doc["height"], doc["_id"]
+        for k, m in enumerate(im.get("muros") or []):
+            try:
+                c = [round(px + float(m["x1"]) * W), round(py + float(m["y1"]) * H), round(px + float(m["x2"]) * W), round(py + float(m["y2"]) * H)]
+            except (KeyError, TypeError, ValueError):
+                continue
+            if c[:2] == c[2:]:
+                continue
+            luz, mover, vista, sonido, puerta = TIPOS_MURO.get(m.get("tipo") or "muro", TIPOS_MURO["muro"])
+            mid = mkid(sid, "muro", k)
+            doc["walls"].append({"_id": mid, "c": c, "light": luz, "move": mover, "sight": vista, "sound": sonido, "dir": 0, "door": puerta,
+                                 "ds": {"abierta": 1, "cerrojo": 2}.get(m.get("estado"), 0) if puerta else 0,
+                                 "threshold": {"light": None, "sight": None, "sound": None, "attenuation": False}, "flags": {}, "_key": f"!scenes.walls!{sid}.{mid}"})
+        for k, l in enumerate(im.get("luces") or []):
+            try:
+                x, y, radio = float(l["x"]), float(l["y"]), max(0.0, float(l.get("radio") or 0))
+            except (KeyError, TypeError, ValueError):
+                continue
+            lid = mkid(sid, "luz", k)
+            anim = l.get("animacion") or None
+            doc["lights"].append({"_id": lid, "x": round(px + x * W), "y": round(py + y * H), "elevation": 0, "rotation": 0, "walls": True, "vision": False, "hidden": bool(l.get("apagada")),
+                                  "config": {"negative": False, "priority": 0, "alpha": 0.4, "angle": 360, "bright": round(min(radio, float(l.get("brillante") or 0)), 2), "dim": round(radio, 2),
+                                             "color": l.get("color") or None, "coloration": 1, "attenuation": 0.5, "luminosity": 0.5, "saturation": 0, "contrast": 0, "shadows": 0,
+                                             "animation": {"type": anim, "speed": 3, "intensity": 3, "reverse": False}, "darkness": {"min": 0, "max": 1}},
+                                  "flags": {}, "_key": f"!scenes.lights!{sid}.{lid}"})
 
     # ---------- diarios ----------
     def diario(self, nombre, paginas, carpeta=None, orden=0):
@@ -305,7 +346,7 @@ class Modulo:
         pags = []
         for k, pg in enumerate(paginas):
             pid = mkid(_id, k, pg["nombre"])
-            base = {"_id": pid, "name": pg["nombre"][:250], "title": {"show": True, "level": 1}, "sort": (k + 1) * 100000, "ownership": {"default": -1},
+            base = {"_id": pid, "name": pg["nombre"][:250], "title": {"show": not pg.get("sin_titulo"), "level": max(1, min(3, int(pg.get("nivel") or 1)))}, "sort": (k + 1) * 100000, "ownership": {"default": -1},
                     "flags": {}, "system": {}, "_stats": STATS, "_key": f"!journal.pages!{_id}.{pid}", "video": {"controls": True, "volume": 0.5}, "src": None, "image": {}}
             if pg.get("tipo") == "image":
                 base.update({"type": "image", "src": pg["src"], "image": {"caption": pg.get("leyenda", "")}, "text": {"format": 1, "content": ""}})
@@ -325,7 +366,7 @@ class Modulo:
         _id = mkid(self.id, "aventura")
         def limpiar(d):
             d = copy.deepcopy(d); d.pop("_key", None)
-            for k in ("items", "pages", "results", "notes", "tokens"):
+            for k in ("items", "pages", "results", "notes", "tokens", "walls", "lights"):
                 for e in d.get(k, []) or []:
                     e.pop("_key", None)
             return d
@@ -362,11 +403,11 @@ class Modulo:
                           "ownership": {"PLAYER": "NONE" if k in ("aventura", "diarios", "actores", "escenas", "tablas") else "OBSERVER", "ASSISTANT": "OWNER"}})
             usados.append(k)
         if assets_origen and os.path.isdir(assets_origen):
-            # la galería (todas las imágenes del PDF) solo se copia en lo que usa el módulo (retratos elegidos en el editor)
+            # la galería (todas las imágenes del PDF) y las imágenes propias solo se copian en lo que usa el módulo
             shutil.copytree(assets_origen, os.path.join(destino, "assets"),
-                            ignore=lambda d, n: ["galeria"] if os.path.samefile(d, assets_origen) and "galeria" in n else [])
+                            ignore=lambda d, n: ["galeria", "propias"] if os.path.samefile(d, assets_origen) or os.path.basename(d) == "thumbs" else [])
             texto = json.dumps(self.docs, ensure_ascii=False)
-            for rel in set(re.findall(r"/assets/(galeria/[^\s\"']+?\.webp)", texto)):
+            for rel in set(re.findall(r"/assets/((?:thumbs/)?(?:galeria|propias)/[^\s\"']+?\.webp)", texto)):
                 o = os.path.join(assets_origen, rel)
                 if os.path.exists(o):
                     os.makedirs(os.path.dirname(os.path.join(destino, "assets", rel)), exist_ok=True)

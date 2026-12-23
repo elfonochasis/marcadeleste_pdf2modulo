@@ -84,7 +84,7 @@ def validar(pr, carpeta):
                 a_, b_ = int(r[0]), int(r[1] if len(r) > 1 else r[0])
             except (TypeError, ValueError, IndexError):
                 continue
-            filas.append({"rango": [min(a_, b_), max(a_, b_)], "texto": str(f.get("texto", ""))})
+            filas.append({**f, "rango": [min(a_, b_), max(a_, b_)], "texto": str(f.get("texto", ""))})     # conserva el enlace elegido en el editor
         if not filas:
             av(f"tabla «{t['nombre']}» sin filas: se omite"); t["incluir"] = False
         t["filas"] = filas
@@ -111,6 +111,12 @@ def validar(pr, carpeta):
                 b = {"t": "p", "html": b.get("texto", "")}
             if b.get("t") == "img" and not (0 <= b.get("imagen", -1) < len(pr["imagenes"])):
                 continue
+            if b.get("t") in ("p", "leer", "li", "nota"):
+                b["html"] = str(b.get("html") or "")
+            elif b.get("t") == "h":
+                b["texto"] = str(b.get("texto") or ""); b["nivel"] = max(1, min(6, int(b.get("nivel") or 2)))
+            elif b.get("t") == "cuadro":
+                b["filas"] = [[str(c or "") for c in f] for f in b.get("filas") or [] if isinstance(f, list)]
             buenos.append(b)
         pg["bloques"] = buenos
     return avisos

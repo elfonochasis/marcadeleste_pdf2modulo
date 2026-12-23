@@ -689,7 +689,7 @@ def _lanzar(pid, pdf, carpeta, opciones, preparar=None, extra=None, titulo=None)
                     pj = json.load(open(rp, encoding="utf-8"))
                     if opciones.get("para"):
                         pj["construir_para"] = opciones["para"]
-                    pj.update(datos_extra)
+                    pj.update(datos_extra); codex.arreglar_titulo(pj, (datos_extra.get("codex") or {}).get("titulo"))
                     with open(rp, "w", encoding="utf-8") as f:
                         json.dump(pj, f, ensure_ascii=False, indent=1)
                 informe.generar(carpeta)

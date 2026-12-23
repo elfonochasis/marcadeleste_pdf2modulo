@@ -225,6 +225,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     portada = None
     claves = set(pr.get("claves_zona") or [])
     zonas_pag = {}        # clave → [(índice de página, pág. del PDF, título)]
+    M.numeros = {}        # (clave, actor) → cuántos hay en esa zona, si el texto lo dice allí
     encuentros = {}       # clave → [índices de actor]
     zona_actual = None
     # «Rastilones (4)» es el número de criaturas de una ficha, no la zona 4
@@ -300,6 +301,8 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                     hechos.add(a["uuid"])
                     if zona_actual:
                         encuentros.setdefault(zona_actual, []).append(b["actor"])
+                        if b.get("numero"):
+                            M.numeros[(zona_actual, b["actor"])] = b["numero"]
                     texto = b["texto"]
                     ori = a.get("a") or {}
                     if pr.get("juego_origen", "aventuras") != M.juego:
@@ -314,7 +317,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                             texto = cronicas.texto_ficha_aventuras(texto, cronicas.efectivos(ori, "aventuras"))
                             if ori.get("_conversion") == "bestiario":
                                 texto += " [valores del bestiario de Aventuras en la ficha]"
-                    partes.append(f"<section class=\"marca-ficha\"><p><strong>@UUID[{a['uuid']}]{{{esc(a['name'])}}}</strong></p><p><em>{esc(texto)}</em></p></section>")
+                    partes.append(f"<section class=\"marca-ficha\"><p><strong>@UUID[{a['uuid']}]{{{esc(a['name'])}}}{' × ' + esc(str(b['numero'])) if b.get('numero') and str(b['numero']) != '1' else ''}</strong></p><p><em>{esc(texto)}</em></p></section>")
                 else:
                     partes.append(f"<p><em>{esc(b['texto'])}</em></p>")
             elif t == "tabla":
@@ -597,7 +600,7 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
                 if not ac or not ac["_id"]:
                     continue
                 doc = ac["doc"]
-                for j in range(_num_criaturas(ac["a"]["datos"].get("numero"))):
+                for j in range(_num_criaturas(getattr(M, "numeros", {}).get((z["clave"], ai)) or ac["a"]["datos"].get("numero"))):
                     while n < len(celdas) and (cx + celdas[n][0], cy + celdas[n][1]) in ocupadas:
                         n += 1
                     if n >= len(celdas):

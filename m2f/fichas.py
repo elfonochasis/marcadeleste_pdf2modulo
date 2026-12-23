@@ -228,11 +228,20 @@ def _fmt_dado(d):
 
 
 def _nombre_y_numero(t):
-    t = re.sub(r"\s+", " ", t).strip(" :.-–")
+    t = re.sub(r"\s+", " ", t).strip(" :.-–?¿*•»<>|")
     num = ""
+    m = re.match(r"(?i)las (?:caracter[ií]sticas|estad[ií]sticas) (?:de|del|de la|de los|de las|de el)\s+(?:(?:la|los|las|el)\s+)?(.{3,40}?)\s+son\b", t)
+    if m:
+        t = m.group(1)[:1].upper() + m.group(1)[1:]
+    t = re.sub(r"\s*\((?:seg[uú]n|(?:1|uno|una)\s*(?:x|por)|tantos)[^)]*(?:jugador|personaje|h[eé]roe|aventurer|\baj)[^)]*\)", "", t, flags=re.I)      # «Orco (según número de jugadores)»
+    t = re.sub(r"^([^:,(]{3,40}):\s+(?=\w)", r"\1, ", t)      # «Jonás: humano»
     m = re.search(r"\s*\((\d+(?:\s*[-–]\s*\d+)?|\d*d\d+)\)\s*$", t)
     if m:
         num = m.group(1); t = t[:m.start()].strip()
+    m = re.match(r"\((\d{1,2}|\d*d\d+(?:\+\d+)?)\)\s*(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])|(\d{1,2})\s*[x×]\s+(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])", t)      # «(15) Zombies», «3 x Orcos»
+    if m and not num:
+        num = m.group(1) or m.group(2); t = t[m.end():].strip()
+    t = t.rstrip("*").strip() or t
     if t.isupper() and len(t) > 3:
         t = t[:1] + t[1:].lower()
     elif re.search(r"\b[A-ZÁÉÍÓÚÑ]{3,}\b", t):
@@ -278,7 +287,7 @@ def analizar(texto, nombre="", previo=""):
         "ba": ba, "ts_clase": clase, "ts_nivel": nivel, "ts_cat": cat, "ts_texto": ts_txt,
         "moral": max(2, min(12, _int(c.get("ml"), 12 if re.search(r"n/?a|—|-|fanát", c.get("ml", "") or "", re.I) else 8) or 8)),
         "tesoro": (c.get("vt") or "").strip(" .;"), "alineamiento": _al(c.get("al")),
-        "px": _int(c.get("px"), 0) or 0, "px_estimado": "px" not in c,
+        "px": abs(_int(c.get("px"), 0) or 0), "px_estimado": "px" not in c,
         "inteligencia": c.get("int", ""), "tamano": c.get("tam", ""),
         "conjuros": c.get("conj", ""), "especial": c.get("esp", ""), "equipo": c.get("equipo", ""),
         "caracteristicas": car, "ficha": re.sub(r"\s+", " ", texto).strip(),
@@ -296,6 +305,8 @@ def es_pnj(d):
     if d["caracteristicas"] or d["equipo"]:
         return True
     if d["numero"] and d["numero"] != "1":
+        return False
+    if re.match(r"(?i)(?:manada|horda|enjambre|plaga|grupo|banda|patrulla)\b", nom):
         return False
     primera = nom.split(",")[0].split(" de ")[0].split()[0] if nom.split() else ""
     if re.search(r"(?:s|es)$", primera.lower()) and not d["numero"] == "1":
@@ -426,9 +437,13 @@ def extraer(parrafos, secciones_de, conocidos=None):
             if mm:
                 nombre = mm.group(1)
                 bloque_prev = [parrafos[i - 1].texto[mm.end(1):].strip()]
-        variante = False
+        variante = False; cantidad = ""
         while k >= 0 and not nombre:
             q = parrafos[k]
+            mc = re.match(r"(?i)\s*(?:cantidad|n[uú]mero(?: de apariciones)?|n[.º°]+ (?:de )?apariciones)\s*:\s*(.{1,40})$", q.texto)
+            if mc:                                     # «Cantidad: 2-20 (2d10)»: el nombre está más arriba
+                n_ = re.search(r"\d*d\d+(?:\s*[+x]\s*\d+)?|\d+", mc.group(1)[mc.group(1).find("(") + 1:] if re.search(r"\(\s*\d*d\d", mc.group(1)) else mc.group(1))
+                cantidad = cantidad or (n_.group().replace(" ", "") if n_ else ""); bloque_prev.insert(0, ""); k -= 1; continue
             if NO_NOMBRE.match(q.texto) and len(q.texto) < 300:
                 # «Explorador nivel 4», «Características», «Fuerza 16 +2», «Iniciativa +2;», «Nota para el narrador»…
                 variante = variante or bool(re.match(r"(?i)\s*nota para el narrador", q.texto))
@@ -454,16 +469,18 @@ def extraer(parrafos, secciones_de, conocidos=None):
             nombre = out[-1][0]["nombre"] + " (variante)"
         if not nombre:
             nombre = secciones_de(i) or "Criatura"
-        if re.match(r"⟦", nombre or ""):
+        if not re.search(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]{3}", nombre) or re.match(r"⟦", nombre or ""):
             nombre = secciones_de(i) or "Criatura"
         nombre = NIVEL_FINAL.sub("", nombre).strip() or nombre
         previo = " ".join(bloque_prev) + " " + antes
         es_ocr = any(l.ocr for l in p.lineas)
         nombre = _corregir_nombre(nombre, " ".join(q.texto for q in parrafos[max(0, i - 3):i]), conocidos or {}, es_ocr)
         d = analizar(texto, nombre, previo)
-        if not d:
-            continue
+        if not d or (re.match(r"(?i)\s*(?:cap[ií]tulo|acto|escena|parte|[ií]ndice)\b", nombre) and "dg" not in trocear(texto)):
+            continue                                   # «…el posadero (CA 9; PG 4)…» en mitad del relato: no es una ficha
         d["pag"] = p.pag
+        if cantidad and not d["numero"]:
+            d["numero"] = cantidad if cantidad != "1" else ""
         sv = salvaciones_pj(previo) or salvaciones_pj(texto)
         if sv:
             d["salvaciones"] = sv

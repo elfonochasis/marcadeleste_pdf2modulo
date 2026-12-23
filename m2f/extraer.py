@@ -177,7 +177,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
                 n = re.sub(r"\s*\(.*?\)", "", e["name"]).split(",")[0].strip()
                 if 3 < len(n) < 30:
                     conocidos.setdefault(norm(n), n)
-        vistos = {}
+        vistos = {}; cuantos = {}      # párrafo → cuántos hay en ese sitio
         for d, idx in fichas.extraer(pars, lambda i: _limpia_titulo(seccion_de[i]), conocidos):
             if juego == "cronicas":
                 _ca_cronicas(d)
@@ -192,7 +192,11 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             for aviso in _revisar_ficha(d):
                 reg.aviso("fichas", aviso)
             a = {"incluir": True, "carpeta": "PNJ" if d["pnj"] else "Criaturas", "datos": d, "notas_html": notas, "equipo": equipo}
+            if d.get("numero"):
+                cuantos.update({i: d["numero"] for i in idx})
             k = norm(d["nombre"])
+            if k not in vistos and k.endswith("s") and k[:-1] in vistos and _misma_ficha(d, actores[vistos[k[:-1]]]["datos"]):
+                k = k[:-1]                             # «Zombie» y «(6) Zombies»: la misma criatura
             if k in vistos:   # misma criatura repetida: se queda la ficha más completa
                 prev = vistos[k]
                 if _misma_ficha(d, actores[prev]["datos"]):
@@ -302,7 +306,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             lista_idx = {remap[i]: (k, remap.get(fin, fin - sum(1 for q in quitar if q < fin))) for i, (k, fin) in lista_idx.items() if i in remap}
 
     # 7) diario: páginas con bloques (texto, fichas, tablas, imágenes)
-    paginas = _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo)
+    paginas = _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos)
     proyecto = {"version_formato": 1, "version": "1.0.0", "titulo": titulo, "codigo": codigo, "id_modulo": "marca-" + slug((codigo + " " if codigo else "") + titulo, 40),
                 "juego": juego, "fuente": os.path.abspath(ruta_pdf), "paginas_pdf": doc.paginas, "paginas_ocr": doc.paginas_ocr,
                 "diario": paginas, "tablas_html": {str(k): {"dado": v["dado"], "columnas": v["columnas"], "titulo": v.get("titulo"), "pag": v.get("pag"),
@@ -369,6 +373,7 @@ def _dir_cache(salida):
 
 def _limpia_titulo(t):
     t = re.sub(r"\s+", " ", t or "").strip(" :.")
+    t = re.sub(r"^[-–—]\s*(.+?)\s*[-–—]$", r"\1", t)
     letras = [c for c in t if c.isalpha()]
     if letras and sum(c.isupper() for c in letras) / len(letras) > 0.6 and len(letras) > 3:
         t = t.lower(); t = t[:1].upper() + t[1:]
@@ -415,9 +420,13 @@ def _notas_actor(d, pars, fuente, ref, juego):
     return "".join(out)
 
 
-def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo):
+def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos=None):
     """Agrupa los párrafos en páginas de diario. Si hay muchos títulos del nivel superior y algunos son capítulos numerados,
     solo los capítulos abren página; el resto pasa a subtítulo."""
+    grandes = [p for p in pars if p.tipo == "titulo" and p.nivel == 0 and p.pag > 1 and norm(p.texto) != norm(titulo) and not LICENCIA.search(p.texto)]
+    if len({p.pag for p in grandes}) >= 3:             # los capítulos van en letra tan grande como el título de la portada
+        for p in grandes:
+            p.nivel = 1
     tits = [p for p in pars if p.tipo == "titulo" and p.nivel > 0 and not LICENCIA.search(p.texto)]
     niveles = collections.Counter(p.nivel for p in tits)
     top = min(niveles) if niveles else 1
@@ -475,7 +484,7 @@ def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo):
             if b and b[-1]["t"] == "ficha" and b[-1]["actor"] == par_ficha[i]:
                 b[-1]["texto"] += " " + p.texto
             else:
-                b.append({"t": "ficha", "actor": par_ficha[i], "texto": p.texto, "pag": p.pag})
+                b.append({"t": "ficha", "actor": par_ficha[i], "texto": p.texto, "pag": p.pag, **({"numero": cuantos[i]} if (cuantos or {}).get(i) else {})})
             continue
         t = {"leer": "leer", "lista": "li"}.get(p.tipo, "p")
         paginas[-1]["bloques"].append({"t": t, "html": p.html(), "pag": p.pag})
@@ -485,4 +494,24 @@ def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo):
     for pg in paginas:
         if pg["nombre"].startswith("Licencia"):
             pg["bloques"] = [b for b in pg["bloques"] if b["t"] != "img"]
-    return [pg for pg in paginas if pg["bloques"]]
+    return _repartir_paginas([pg for pg in paginas if pg["bloques"]])
+
+
+def _repartir_paginas(paginas):
+    """Si el único título grande es «Índice» o los créditos, toda la aventura cae en esa página: sus apartados pasan a ser páginas."""
+    out = []
+    for pg in paginas:
+        tit = [b for b in pg["bloques"] if b["t"] == "h"]; cab = re.match(r"(?i)(?:[ií]ndice|contenidos?|cr[eé]ditos)\b", pg["nombre"])
+        niv = min((b["nivel"] for b in tit), default=0); n = sum(1 for b in tit if b["nivel"] == niv)
+        if n == 2 and cab and len(tit) > 6:              # dos títulos sueltos de portada: manda el nivel siguiente
+            sig = min((b["nivel"] for b in tit if b["nivel"] > niv), default=niv); niv, n = sig, sum(1 for b in tit if b["nivel"] <= sig)
+        claves = sum(1 for b in tit if b["nivel"] == niv and re.match(r"\d", b["texto"]))
+        if not tit or pg["nombre"].startswith("Licencia") or not (cab and n >= 3 and len(pg["bloques"]) > 40 or len(pg["bloques"]) > 300 and 3 <= n <= 25 and claves < n / 3):
+            out.append(pg); continue
+        act = {**pg, "bloques": []}; out.append(act)
+        for b in pg["bloques"]:
+            if b["t"] == "h" and b["nivel"] <= niv:
+                act = {"nombre": b["texto"], "bloques": [], "pag": b.get("pag")}; out.append(act)
+            else:
+                act["bloques"].append({**b, "nivel": max(2, b["nivel"] - niv + 1)} if b["t"] == "h" else b)
+    return [pg for pg in out if pg["bloques"]]

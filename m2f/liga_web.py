@@ -118,6 +118,9 @@ def lanzar(base, fid, titulo, opciones, pdf=None, preparar=None, codex=None):
                 with open(rp, encoding="utf-8") as g:
                     pr = json.load(g)
                 pr.update(mas or {})
+                if mas and mas.get("codex"):
+                    from .codex import arreglar_titulo
+                    arreglar_titulo(pr, mas["codex"].get("titulo"))
                 with open(rp, "w", encoding="utf-8") as g:
                     json.dump(pr, g, ensure_ascii=False)
                 f = crear_ficha(d, pr, opciones.get("rama"), opciones.get("rango"), codex)
@@ -171,10 +174,15 @@ def get(man, partes, q):
             man._archivo(laminas.pagina(pdf, int(partes[4]), os.path.join(c, ".paginas"), q.get("ancho", ["1100"])[0])); return True
         except ValueError:
             return False
+    if partes[3] == "alcance":
+        man._json(liga.alcance(liga.leer(c), proyecto(c))); return True
     para = q.get("para", ["master"])[0]; para = para if para in dict(liga_doc.DOCS) else "master"
     m = re.fullmatch(r"documento\.(pdf|docx|json|zip)", partes[3])
     if m:
-        datos, tipo, nombre = liga_doc.generar(liga.leer(c), m.group(1), para, c)
+        f = leer_version(c, q["v"][0]) if q.get("v") else liga.leer(c)
+        if not f:
+            return False
+        datos, tipo, nombre = liga_doc.generar(f, m.group(1), para, c)
         _descarga(man, datos, tipo, nombre, m.group(1) == "pdf" and bool(q.get("ver"))); return True
     if partes[3] == "vista":
         ruta = vista(c, para)
@@ -211,8 +219,68 @@ def vista(c, para):
     return ruta
 
 
+def proyecto(c):
+    with open(os.path.join(c, "proyecto.json"), encoding="utf-8") as g:
+        return json.load(g)
+
+
+def leer_version(c, v):
+    """La ficha tal como se publicó en la versión `v`, o None."""
+    if not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){0,2}", v or ""):
+        return None
+    ruta = os.path.join(c, "versiones", v + ".json")
+    if not os.path.isfile(ruta):
+        return None
+    with open(ruta, encoding="utf-8") as g:
+        return json.load(g)
+
+
+def sin_publicar(c, f):
+    """Lo que ha cambiado desde la última versión publicada (None si no hay ninguna)."""
+    u = leer_version(c, f["versiones"][-1]["version"]) if f.get("versiones") else None
+    return liga.novedades(u, f) if u else None
+
+
+def publicar(c, f, version, nota, fecha=None):
+    """Guarda una copia fija de la ficha con su número de versión y sus cambios."""
+    if not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){1,2}", version or ""):
+        raise ValueError("La versión se escribe con números y puntos, por ejemplo 1.0")
+    if any(x["version"] == version for x in f.get("versiones") or []):
+        raise ValueError(f"La versión {version} ya está publicada: usa un número nuevo")
+    cambios = sin_publicar(c, f); f["version"] = version
+    f.setdefault("versiones", []).append({"version": version, "fecha": fecha or time.strftime("%Y-%m-%d"), "nota": (nota or "").strip()[:600], "cambios": (cambios or [])[:40]})
+    d = os.path.join(c, "versiones"); os.makedirs(d, exist_ok=True); ruta = os.path.join(d, version + ".json")
+    with open(ruta + ".tmp", "w", encoding="utf-8") as g:
+        json.dump(f, g, ensure_ascii=False, indent=1)
+    os.replace(ruta + ".tmp", ruta); liga.guardar(c, f)
+    return f
+
+
+REPARTE = ["ambiguedades", "encuentros", "lotes", "hitos"]      # lo que depende de qué parte de la aventura se juega
+
+
+def dividir(base, c, tandas):
+    """Convierte la ficha en el primer capítulo y crea una ficha más por cada una de las demás tandas de apartados. → [ids]"""
+    f = liga.leer(c); pr = proyecto(c); todas = liga.secciones(pr); ref = sistema.cargar_referencia(); r = liga.carpeta_base(base)
+    validas = {s["id"] for s in todas}; tandas = [[x for x in t if x in validas] for t in tandas]; tandas = [t for t in tandas if t]
+    if not 2 <= len(tandas) <= 26:
+        raise ValueError("Hacen falta entre 2 y 26 capítulos con algún apartado. Si salen más, quita antes lo que no se vaya a jugar.")
+    ids = [os.path.basename(c)]; hechas = []
+    for k, t in enumerate(tandas):
+        g = json.loads(json.dumps(f)); g["alcance"] = {"fuera": liga.fuera_de(todas, t)}; g["capitulo"] = "abcdefghijklmnopqrstuvwxyz"[k]; g["prueba"] = {"hecha": False, "master": "", "notas": ""}
+        hechas.append(liga.rehacer(g, pr, ref, REPARTE))
+    for g in hechas[1:]:
+        g["versiones"] = []; g["version"] = "0.1"; fid = libre(base, f["titulo"] + " " + g["capitulo"]); d = os.path.join(r, fid)
+        shutil.copytree(c, d, ignore=NO_COPIAR); liga.guardar(d, g); ids.append(fid)
+    liga.guardar(c, hechas[0])
+    return ids
+
+
+NO_COPIAR = shutil.ignore_patterns(".paginas", ".vista", "*.bak", "versiones")
+
+
 def respuesta(c, f):
-    return {"ok": True, "base": informe.marca(os.path.join(c, "ficha.json")), "calculo": liga.calcular(f)}
+    return {"ok": True, "base": informe.marca(os.path.join(c, "ficha.json")), "calculo": {**liga.calcular(f), "sin_publicar": sin_publicar(c, f)}}
 
 
 def post(man, partes, q, largo):
@@ -276,8 +344,7 @@ def post(man, partes, q, largo):
         if que == "accion":
             a = uno("que")
             if a == "cambiar":
-                with open(os.path.join(c, "proyecto.json"), encoding="utf-8") as g:
-                    pr = json.load(g)
+                pr = proyecto(c)
                 f = liga.cambiar(f, pr, sistema.cargar_referencia(), uno("rama") if uno("rama") in liga.RAMAS else None, _numero(uno("rango"), liga.RANGOS))
             elif a == "ajustar_lotes":
                 P = lp.de(f); pre = liga.presupuesto(f["rama"], int(f["rango"]), P)
@@ -288,8 +355,7 @@ def post(man, partes, q, largo):
                 for x, v in zip(f["encuentros"], liga.repartir([cal["encuentros"][x["id"]]["px"] ** (1 / 3) for x in f["encuentros"]], lp.de(f)["pg_encuentros"], lp.de(f)["peso_min"])):
                     x["pg"] = v
             elif a == "rehacer":
-                with open(os.path.join(c, "proyecto.json"), encoding="utf-8") as g:
-                    pr = json.load(g)
+                pr = proyecto(c)
                 f = liga.rehacer(f, pr, sistema.cargar_referencia(), [x for x in uno("partes").split(",") if x in liga.PARTES])
             elif a == "pregenerados":
                 f["pregenerados"] = liga.pregenerados(f["rama"], liga.presupuesto(f["rama"], int(f["rango"]), lp.de(f))["nivel_diseno"], lp.de(f))
@@ -297,6 +363,26 @@ def post(man, partes, q, largo):
                 man._json({"error": "Acción desconocida"}, 400); return True
         liga.guardar(c, f)
         man._json({**respuesta(c, f), **({"ficha": f} if que == "accion" else {})}); return True
+    if que == "publicar":
+        d = json.loads(man.rfile.read(largo).decode("utf-8") or "{}"); f = liga.leer(c)
+        if liga.calcular(f)["errores"]:
+            man._json({"error": "La ficha todavía incumple alguna regla: corrígela antes de publicar"}, 409); return True
+        try:
+            f = publicar(c, f, str(d.get("version") or ""), str(d.get("nota") or ""))
+        except ValueError as e:
+            man._json({"error": str(e)}, 400); return True
+        man._json({**respuesta(c, f), "ficha": f}); return True
+    if que == "recuperar":                             # vuelve a una versión publicada; el historial se conserva
+        f = leer_version(c, uno("v"))
+        if not f:
+            man._json({"error": "Esa versión no está guardada"}, 404); return True
+        f = {**f, "versiones": liga.leer(c)["versiones"]}; liga.guardar(c, f); man._json({**respuesta(c, f), "ficha": f}); return True
+    if que == "dividir":
+        try:
+            man._json({"ids": dividir(base, c, json.loads(man.rfile.read(largo).decode("utf-8")))})
+        except (ValueError, TypeError) as e:
+            man._json({"error": str(e)}, 400)
+        return True
     if que == "portada":
         r_ = os.path.join(c, "portada.jpg")
         if not largo:
@@ -314,11 +400,11 @@ def post(man, partes, q, largo):
         man._json({"ok": True, "hay": True}); return True
     if que == "duplicar":
         f = liga.leer(c); fid = libre(base, f["titulo"]); d = os.path.join(r, fid)
-        shutil.copytree(c, d, ignore=shutil.ignore_patterns(".paginas", ".vista", "*.bak"))
+        shutil.copytree(c, d, ignore=NO_COPIAR)
         usados = {x["codigo"][-1] for x in lista(base) if x["codigo"].startswith(liga.codigo({**f, "capitulo": ""})) and x["codigo"][-1].isalpha()}
         if not f.get("capitulo"):
             f["capitulo"] = "a"; liga.guardar(c, f); usados.add("a")
-        g = {**f, "capitulo": next((x for x in "abcdefghijklmnopqrstuvwxyz" if x not in usados), "z"), "prueba": {"hecha": False, "master": "", "notas": ""}}
+        g = {**f, "capitulo": next((x for x in "abcdefghijklmnopqrstuvwxyz" if x not in usados), "z"), "prueba": {"hecha": False, "master": "", "notas": ""}, "versiones": [], "version": "0.1"}
         liga.guardar(d, g); man._json({"id": fid, "capitulo": g["capitulo"]}); return True
     if que == "borrar":
         n = f"{os.path.basename(c)}-{time.strftime('%Y%m%d-%H%M%S')}"; os.makedirs(os.path.join(r, ".papelera"), exist_ok=True)

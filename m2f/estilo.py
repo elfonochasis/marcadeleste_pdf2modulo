@@ -93,7 +93,7 @@ function menu(b, ops) {
   const fuera = (ev) => { if (!m.contains(ev.target) && !b.contains(ev.target)) cerrar(); }, tecla = (ev) => { const l = [...m.querySelectorAll('button,a')], k = l.indexOf(document.activeElement);
     if (ev.key === 'Escape') { ev.stopPropagation(); cerrar(); b.focus(); } else if (ev.key === 'ArrowDown') { ev.preventDefault(); l[(k + 1) % l.length].focus(); } else if (ev.key === 'ArrowUp') { ev.preventDefault(); l[(k - 1 + l.length) % l.length].focus(); } };
   function cerrar() { m.remove(); b._menu = false; b.removeAttribute('aria-expanded'); removeEventListener('pointerdown', fuera, true); removeEventListener('keydown', tecla, true); removeEventListener('scroll', cerrar); }
-  addEventListener('pointerdown', fuera, true); addEventListener('keydown', tecla, true); addEventListener('scroll', cerrar);
+  addEventListener('pointerdown', fuera, true); addEventListener('keydown', tecla, true); setTimeout(() => { if (b._menu) addEventListener('scroll', cerrar); }, 120);
 }
 // llamadas al programa: siempre devuelven un objeto; con {error} si algo falla
 let _caido = false;

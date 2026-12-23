@@ -64,11 +64,23 @@ que conserva lo corregido en el editor. Se elige la rama (Clásica o Crónicas) 
 La herramienta prepara un borrador: inventario de criaturas y tesoros, encuentros clave con sus 20 PG y las cuatro dificultades, 10 lotes ajustados al
 presupuesto, hitos de partida, criterios fijados con las tiradas de reacción ya hechas, cinco pregenerados y la lista de **ambigüedades** del texto
 (probabilidades, libertad del Narrador, enemigos demasiado fuertes, pagos, recursos sin límite…). Todo lo propuesto queda **marcado hasta que alguien lo
-revisa**, y los hitos secundarios se dejan en blanco porque dependen de la historia.
+revisa**.
 
-El editor tiene una pantalla por paso: Resumen, Datos, Criaturas, Ambigüedades, Hitos, Encuentros, Tesoro, Criterios, Pregenerados, En la mesa, Parámetros y Documento.
+Para proponer, primero **lee la aventura por apartados**: separa lo que se juega del trasfondo, las reglas, los listados de PNJ y los personajes de ejemplo;
+distingue enemigos de aliados; estima la dificultad de cada grupo frente a los héroes de diseño (número y dados de golpe), y busca en el texto lo que se
+pide a los héroes (rescatar, recuperar, impedir…). Con eso elige los encuentros que más pesan, repartidos por la aventura, el antagonista y los hitos. Si la
+aventura no dice su nivel, propone el rango en el que mejor encajan sus enemigos. Son estimaciones: no puntúan y se pueden cambiar todas.
+
+El editor tiene una pantalla por paso: Resumen, Revisión guiada, Datos, Alcance, Criaturas, Ambigüedades, Hitos, Encuentros, Tesoro, Criterios, Pregenerados, En la mesa, Parámetros y Documento.
 Guarda solo, deshace (Ctrl+Z), abre al lado la página del PDF que se cita y comprueba las reglas a cada cambio: sumas de PG, presupuesto de oro y PX,
 número de encuentros y lotes, letalidad declarada, hitos escritos como métodos…
+
+- **Revisión guiada**: todo lo propuesto de uno en uno, con la página del PDF al lado. Corriges, **Ctrl+Intro** y al siguiente.
+- **Alcance**: qué apartados se juegan y cuánto se tarda. Puedes quitar los que no quieras y volver a proponer solo con el resto, o **dividir una aventura
+  larga en capítulos** de la duración elegida: se crea una ficha por capítulo, cada una con sus encuentros, lotes y hitos.
+- **Hitos**: debajo salen los objetivos que plantea el texto, con su frase y su página, para usarlos en cualquier hito.
+- **Versiones** (en Documento): **Publicar** guarda una copia fija con su número, la fecha y lo que ha cambiado, que también sale en la guía. Se pueden
+  descargar los documentos de cualquier versión o volver a ella.
 
 **Documentos.** Siguen la maqueta de las aventuras de la Marca (portada con banda, titulares unciales, Garamond a dos columnas y fichas de criatura compactas):
 
@@ -82,7 +94,7 @@ número de encuentros y lotes, letalidad declarada, hitos escritos como métodos
 Los PDF se **rellenan en el ordenador** con Chrome, Edge, Firefox o Acrobat. Los cálculos usan JavaScript del propio PDF: en un lector que no lo admita, los
 totales se escriben a mano. La portada lleva un mapa dibujado a partir del título, o la imagen que elijas. El JSON para la web sigue el apartado 14.2, más
 `rutaPrincipal` en cada lote. Se citan páginas y no se copia el texto de la aventura. Mientras quede algo sin revisar o se incumpla una regla, la guía sale
-como borrador. Una aventura larga se divide con **Duplicar como otro capítulo**.
+como borrador.
 
 **Parámetros.** El botón **Parámetros** de la sección fija los valores generales con los que nace cada ficha: oro y PX, Puntos de Gloria, número de hitos,
 encuentros y lotes, dificultad, reglas de la liga, qué ambigüedades se buscan, textos que se proponen y aspecto de los documentos. Se guardan solos y se
@@ -185,7 +197,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.4.1 && git push origin v2.4.1
+git tag v2.5.0 && git push origin v2.5.0
 ```
 
 ### Ejecutar sin compilar
@@ -281,7 +293,8 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
 - **Módulo para** (en la cabecera): *Aventuras*, *Crónicas* o **los dos reglamentos** (un módulo para cada uno, ver más abajo).
   **Ctrl+S** guarda, **/** busca en la pestaña y **Alt+1…9** cambia de pestaña. El botón Guardar avisa de los cambios sin guardar; el navegador guarda
   un borrador cada 15 s y, si se cierra con cambios pendientes, los ofrece al volver a abrir el editor.
-- **PNJ y criaturas**: buscador y filtros (nuevas, en el sistema, en el bestiario de Crónicas, PNJ, criaturas, excluidas, sin retrato), abrir/cerrar todas.
+- **Comprobar con el PDF** (en PNJ y criaturas): pasa las fichas de una en una con la página al lado; las comprobadas quedan marcadas.
+- **PNJ y criaturas**: buscador y filtros (nuevas, en el sistema, en el bestiario de Crónicas, PNJ, criaturas, excluidas, sin retrato, sin comprobar), abrir/cerrar todas.
   Cada ficha tiene los datos **comunes** (nombre, DG, PG, movimiento, moral, PX, tesoro, ataques, conjuros, especial) y **un panel por reglamento**
   con lo que cambia entre ellos:
   - *Aventuras*: CA descendente y ascendente, BA, «salva como» clase y nivel, las cinco salvaciones, movimiento y alineamiento (Legal/Neutral/Caótico).
@@ -388,6 +401,9 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
   y las de PNJ con características (`FUE 15 (+1) DES …`), `Conjuros:` y `Equipo:`. Si el módulo no da los PX, se estiman por los DG (y se avisa en la ficha).
 - **Hojas de personaje** (pregenerados, PNJ de nivel alto): nombre, clase y nivel («Explorador nivel 4»), salvaciones de la hoja
   (`Veneno o muerte 13; Varitas 15; …`) y ataques cuerpo a cuerpo / a distancia.
+- **Cuántos hay en cada sitio**: `(15) Zombies`, `Goblins (10)`, `3 x Orcos` o una línea `Cantidad: 2-20 (2d10)`. Si la misma criatura sale en varias zonas,
+  cada zona conserva su número en el diario y en los tokens de la escena.
+- **Letras unidas** de fuentes decorativas que el PDF guarda en códigos propios («e▯e» por «este»): se deducen comparando con un vocabulario.
 - Las fichas de **otras ediciones** que algunos módulos traen en un apéndice (5.ª edición, 3.5/OGL) se ignoran.
 - **Tablas** con cabecera de dado (`1d8 Rumor`, `d20`, `Tirada 2d6`) o con título (`Tabla de encuentros en el río…`, también en dos líneas),
   de una o varias columnas (las de dos columnas «resultado | efecto» se juntan en una tabla), rangos `1`, `2-5`, `01 - 02`, `00` (= 100) y `20+`,

@@ -73,7 +73,45 @@ def _cajas_sombreadas(page):
     return out
 
 
-def _lineas_texto(page, pn):
+_PRIVADO = re.compile("[\ue000-\uf8ff]")
+_SIMBOLOS = {"\uf0b7": "•", "\uf0a7": "•", "\uf0d8": "•", "\uf0e0": "→", "\uf0fc": "✓", "\uf04a": "", "\uf020": " "}      # Symbol y Wingdings
+_LIGADURAS = ("st", "ct", "sp", "et", "as", "at", "is", "us", "es", "os", "fi", "fl", "ff", "ffi", "ti", "tt", "th", "ch", "ck", "ll", "rr", "qu", "de", "en", "er", "an", "on", "ar", "or", "in", "un", "al", "el", "le", "la", "tr", "ta", "te", "sh", "ss", "ce", "ci", "it", "ra", "re") + tuple("vgbcdfjlmnpqrstzaeiou")
+
+
+def _ligaduras(pdf):
+    """Letras unidas de fuentes decorativas que el PDF guarda en códigos privados («e\ue25f a» por «esta»): se deduce qué letras son probando cuáles
+    forman palabras conocidas. → {carácter: letras}"""
+    txt = " ".join(p.get_text() for p in pdf)
+    raros = collections.Counter(_PRIVADO.findall(txt))
+    if not raros:
+        return {}
+    from . import sistema
+    voc = set(re.findall(r"[a-záéíóúñü]{2,}", str(sistema.cargar_referencia().get("objetos", "")).lower())) | set(re.findall(r"[a-záéíóúñü]{2,}", str(sistema.cargar_referencia().get("actores", "")).lower()))
+    with open(os.path.join(sistema.RAIZ, "data", "palabras.txt"), encoding="utf-8") as f:
+        voc |= set(f.read().split())
+    voc |= set(re.findall(r"(?<![\ue000-\uf8ff ] )\b[a-záéíóúñü]{3,}\b(?![\ue000-\uf8ff])", txt.lower()))
+    mapa = {k: v for k, v in _SIMBOLOS.items() if k in raros}
+    for _ in range(3):                                 # las palabras con dos ligaduras se resuelven cuando ya se conoce una
+        t = _con_ligaduras(txt, mapa)
+        for c, _n in raros.most_common(80):
+            if c in mapa:
+                continue
+            pal = collections.Counter((a.lower(), b.lower()) for a, b in re.findall(rf"([A-Za-zÁÉÍÓÚÑáéíóúñü]*){c} ?([a-záéíóúñü]*)", t) if len(a + b) > 1)
+            if not pal:
+                continue
+            nota = {l: sum(min(n, 3) for (a, b), n in pal.items() if len(a + l + b) > 3 and (a + l + b in voc or (l == "is" and not b and a[-1:] in "áé" and len(a) > 2))) for l in _LIGADURAS}
+            l = max(nota, key=nota.get)
+            if nota[l] >= max(1, 0.34 * sum(min(n, 3) for n in pal.values())):
+                mapa[c] = l
+    return mapa
+
+
+def _con_ligaduras(t, mapa):
+    """Sustituye cada ligadura por sus letras y quita el espacio que deja detrás."""
+    return _PRIVADO.sub(lambda m: mapa.get(m.group()[0], m.group()), re.sub("([\ue000-\uf8ff]) ", lambda m: m.group(1) if m.group(1) in mapa else m.group(), t)) if mapa else t
+
+
+def _lineas_texto(page, pn, lig=None):
     cajas = _cajas_sombreadas(page)
     out = []
     for b in page.get_text("dict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP)["blocks"]:
@@ -85,6 +123,10 @@ def _lineas_texto(page, pn):
             spans = [s for s in l["spans"] if s["text"].strip()]
             if not spans:
                 continue
+            if lig or any("ﬀ" <= c <= "ﬄ" for s in l["spans"] for c in s["text"]):
+                for s in l["spans"]:
+                    s["text"] = re.sub("([\ufb00-\ufb04]) (?=[a-záéíóúñü])", r"\1", _con_ligaduras(s["text"], lig or {}))
+                spans = [s for s in l["spans"] if s["text"].strip()]
             txt = "".join(s["text"] for s in l["spans"]).replace("\xad", "­")
             txt = re.sub(r"\s+", " ", txt).strip()
             if not txt:
@@ -213,9 +255,11 @@ def cargar(ruta, ocr="auto", progreso=lambda *a, **k: None, cache=None):
         progreso("  (Tesseract no está instalado: las páginas sin texto no se podrán leer)")
         ocr = "nunca"
     ancho, alto = pdf[0].rect.width, pdf[0].rect.height
-    lineas, ocr_pags = [], []
+    lineas, ocr_pags = [], []; lig = _ligaduras(pdf)
+    if lig:
+        progreso(f"  letras unidas reconstruidas: {len(lig)}")
     for pn, page in enumerate(pdf):
-        ls = _lineas_texto(page, pn)
+        ls = _lineas_texto(page, pn, lig)
         letras = sum(len(l.texto) for l in ls)
         area = page.rect.width * page.rect.height
         cob = sum((pymupdf.Rect(i["bbox"]) & page.rect).get_area() for i in page.get_image_info()) / area if page.get_images() else 0

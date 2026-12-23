@@ -94,6 +94,36 @@ class Competicion(unittest.TestCase):
                 "tesoros": [{"seccion": "3. Despensa", "pag": 7, "frase": "Un cofre oculto con 500 dinares", "monedas": {"dinar": 500}, "objetos": [], "valor_mo": 0, "origen": "texto"},
                             {"seccion": "1. Entrada", "pag": 5, "frase": "El alcalde ofrece una recompensa de 900 mo", "monedas": {"oro": 900}, "objetos": [], "valor_mo": 900, "origen": "texto"}]}
 
+    def test_lectura(self):
+        """Títulos, usos de los apartados, dificultad y objetivos del texto (m2f/liga_lee.py)."""
+        from m2f import liga_lee as ll
+        for t, x in (("- Encuentro con el gremio", "Encuentro con el gremio"), ("e Jinetes de lobo (+1)", "Jinetes de lobo"), ("7.a Tambores de guerra (+1)", "Tambores de guerra"), ("2 Estancia de los elfos", "Estancia de los elfos"), ("Aventuras en Sharishi:", "Aventuras en Sharishi"), ("(6) Zombie", "Zombie"), ("Y al fin, la calma", "Y al fin, la calma")):
+            self.assertEqual(ll.limpio(t), x)
+        self.assertEqual([ll.clave(t) for t in ("5. La cocina", "7.a Tambores", "La cocina")], ["5", "7.a", None])
+        for t, u in (("Introducción", "fondo"), ("Tabla de serpientes", "reglas"), ("4. ajs pregenerados", "pregen"), ("Otros aldeanos (ANJ)", "fichas"), ("La cocina", "juego"), ("Nota para el narrador", "fondo")):
+            self.assertEqual(ll.uso(t, "La torre", 1, False), u, t)
+        self.assertEqual([ll.fuerza(l, 2)["clave"] for l in ([(1, 1, False)], [(8, 1, False)], [(20, 1, False)], [(1, 10, False)])], ["facil", "normal", "dura", "desmedida"])
+        self.assertEqual([ll.sujeto({"nombre": n, "pnj": p}, c)[0] for n, p, c in (("Ugruk Grat, caudillo orco", True, 1), ("Centauro guerrero", False, 1), ("Araña gigante", False, 3), ("Mercenarios", False, 1))], ["Ugruk Grat", "El centauro guerrero", "Las arañas gigantes", "Los mercenarios"])
+        s = [{"titulo": "Gancho", "capitulo": "Gancho", "uso": "fondo", "apendice": False, "textos": [(3, "El alcalde ruega a los héroes que logren rescatar a la hija del molinero. También hay que recuperar el cáliz de plata que robaron los trasgos. Una trama busca destruir la aldea. No se puede encontrar una trampa.")]}]
+        e = [m["enunciado"] for m in ll.metas(s)]
+        self.assertIn("La hija del molinero está a salvo", e); self.assertIn("El grupo tiene el cáliz de plata en su poder", e); self.assertIn("La aldea sigue a salvo", e); self.assertFalse(any("trampa" in x for x in e))
+        j = [{"id": str(k), "min": 20, "cap": k // 5} for k in range(20)]; c = ll.capitulos(j, 100); self.assertEqual([len(x) for x in c], [5, 5, 5, 5]); self.assertEqual([y for x in c for y in x], [x["id"] for x in j])
+
+    def test_alcance_y_versiones(self):
+        from m2f import liga, liga_web
+        pr = self.proyecto(); f = liga.crear(pr); a = liga.alcance(f, pr); self.assertEqual([s["clave"] for s in a["secciones"] if s["clave"]], ["1", "2", "3", "4", "5", "6"]); self.assertTrue(all(s["min"] > 0 for s in a["secciones"]))
+        dos = next(x for x in f["ambiguedades"]); dos.update(hecha=True, decision="Se hace así")
+        f["alcance"] = {"fuera": [s["id"] for s in a["secciones"] if s["clave"] in ("3", "4")]}; f["criaturas"][0]["pg"] = 7
+        g = liga.rehacer(f, pr, None, liga_web.REPARTE); self.assertEqual({c["nombre"] for c in g["criaturas"]}, {"Goblins", "Espectro"}); self.assertEqual(g["criaturas"][0]["pg"], 7)
+        self.assertTrue(any(x.get("decision") == "Se hace así" and x["hecha"] for x in g["ambiguedades"])); self.assertNotIn("Morgana", json.dumps(g["hitos"] + g["encuentros"], ensure_ascii=False)); self.assertEqual(g["original"]["paginas"], "2, 5-6, 9-10")
+        g["alcance"] = {"fuera": []}; g = liga.rehacer(g, pr, None, liga_web.REPARTE); self.assertEqual(len(g["criaturas"]), 4)
+        with tempfile.TemporaryDirectory() as d:
+            liga.guardar(d, g); liga_web.publicar(d, g, "1.0", "Primera"); g["lotes"][0]["mo"] += 10; g["hitos"][0]["enunciado"] = "Otro"
+            self.assertEqual(len(liga_web.sin_publicar(d, g)), 2); self.assertRaises(ValueError, liga_web.publicar, d, g, "1.0", ""); self.assertRaises(ValueError, liga_web.publicar, d, g, "../x", "")
+            g = liga_web.publicar(d, g, "1.1", ""); self.assertEqual((len(g["versiones"]), len(g["versiones"][1]["cambios"])), (2, 2)); self.assertNotEqual(liga_web.leer_version(d, "1.0")["hitos"][0]["enunciado"], "Otro"); self.assertIsNone(liga_web.leer_version(d, "../ficha"))
+            from m2f import liga_doc
+            self.assertIn("Historial de versiones", str(liga_doc.generar(g, "docx", "master", d)[2]) + str([b for b in liga_doc.guia(g, liga.calcular(g)) if b[0] == "h"]))
+
     def test_presupuesto(self):
         from m2f import liga
         for rama, rango, px, te in (("aventuras", 1, 3333, 2500), ("cronicas", 1, 3333, 2500), ("aventuras", 2, 27500, 20600), ("cronicas", 2, 28300, 21200), ("aventuras", 3, 200000, 150000), ("cronicas", 3, 226700, 170000), ("cronicas", 4, 416700, 312500)):
@@ -603,9 +633,38 @@ class Interfaz(unittest.TestCase):
         self.assertGreater(self.pide(f"/api/liga/{fid}/vista?para=master")[1]["paginas"], 3)
         x = self.pide(f"/api/liga/{fid}/accion?que=rehacer&partes=hitos,nada", cuerpo)[1]; self.assertTrue(x["ok"])
         self.assertEqual(self.pide(f"/api/liga/{fid}/portada", b"no es una imagen")[0], 400)
+        x = self.pide(f"/api/liga/{fid}/alcance")[1]; ids = [s["id"] for s in x["secciones"] if s["uso"] == "juego"]; self.assertEqual(self.pide(f"/api/liga/{fid}/dividir", json.dumps([ids]).encode())[0], 400)
+        self.assertEqual(self.pide(f"/api/liga/{fid}/publicar", b'{"version": "1.0"}')[0], 409); self.assertEqual(self.pide(f"/api/liga/{fid}/recuperar?v=9.9", b"")[0], 404)
         self.assertEqual(self.pide(f"/api/liga/{fid}/duplicar", b"")[1]["capitulo"], "b"); self.assertEqual(len(self.pide("/api/liga")[1]), 2)
         n = self.pide(f"/api/liga/{fid}/borrar", b"")[1]["papelera"]; self.assertEqual(self.pide(f"/api/liga/restaurar/{n}", b"")[0], 200)
         self.assertEqual(self.pide("/api/liga/crear?nombre=x.pdf", b"nada")[0], 400); self.assertEqual(self.pide("/api/liga/..%2Fx/borrar", b"")[0], 404)
+
+
+class Lectura(unittest.TestCase):
+    """Defectos de PDF reales vistos al probar aventuras del Códex."""
+    def test_nombres_y_cantidades(self):
+        from m2f.fichas import _nombre_y_numero as n
+        self.assertEqual([n(x) for x in ("(15) Zombies", "(3)Mastodonte necrótico", "3 x Orcos", "Goblins (10)", "Orco (según número de jugadores)", "Las características de la serpiente son las siguientes", "? ojáncano", "Kobolds berserkers*")],
+                         [("Zombies", "15"), ("Mastodonte necrótico", "3"), ("Orcos", "3"), ("Goblins", "10"), ("Orco", ""), ("Serpiente", ""), ("ojáncano", ""), ("Kobolds berserkers", "")])
+
+    def test_ligaduras(self):
+        from m2f import pdfdoc
+        class P:
+            def __init__(s, t): s.t = t
+            def get_text(s): return s.t
+        m = pdfdoc._ligaduras([P("e\ue25f e castillo de nue\ue25f ra tierra, e\ue25f a noche \uf0b7 fin")]); self.assertEqual(m.get("\ue25f"), "st")
+        self.assertEqual(pdfdoc._con_ligaduras("nue\ue25f ra tierra", m), "nuestra tierra"); self.assertEqual(pdfdoc._ligaduras([P("sin rarezas")]), {})
+
+    def test_paginas_bajo_el_indice(self):
+        from m2f.extraer import _repartir_paginas
+        h = lambda t, n=2: {"t": "h", "nivel": n, "texto": t, "pag": 1}; p = {"t": "p", "html": "x"}  # noqa: E731
+        r = _repartir_paginas([{"nombre": "Índice", "pag": 2, "bloques": [p] + [x for k in range(4) for x in [h(f"Capítulo {k}"), h("Sala", 3)] + [p] * 12]}, {"nombre": "Licencia (OGL)", "pag": 9, "bloques": [p]}])
+        self.assertEqual([x["nombre"] for x in r], ["Índice", "Capítulo 0", "Capítulo 1", "Capítulo 2", "Capítulo 3", "Licencia (OGL)"]); self.assertEqual(r[1]["bloques"][0]["nivel"], 2)
+
+    def test_titulo_del_codex(self):
+        from m2f.codex import arreglar_titulo as a
+        self.assertEqual(a({"titulo": "La Luz Oe€ Valon", "paginas_ocr": [1], "id_modulo": "marca-la-luz-oe-valon"}, "La Luz de Valion")["titulo"], "La Luz de Valion")
+        self.assertEqual(a({"titulo": "La cripta", "paginas_ocr": []}, "Compilación de aventuras")["titulo"], "La cripta")
 
 
 class Laminas(unittest.TestCase):

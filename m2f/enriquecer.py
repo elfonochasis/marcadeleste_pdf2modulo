@@ -326,6 +326,11 @@ def tesoros(pars, seccion_de, actores, excluir=(), fuente=""):
         d = a["datos"]
         t = d.get("tesoro") or ""
         if t and not re.fullmatch(r"(?i)\s*(ninguno|nada|no|—|-|n/?a|especial|ver (?:texto|abajo).*)\s*", t):
+            num = re.fullmatch(r"\s*[-–:]?\s*(\d{1,3}(?:\.\d{3})+|\d+)\**\s*", t)
+            if num:                                    # «VT 125»: son monedas de oro (del 1 al 20 puede ser un índice de tabla)
+                if int(num.group(1).replace(".", "")) <= 20:
+                    continue
+                t = f"{num.group(1)} mo"
             mon, objs, notas = tesoro_de_frase(t)
             if not mon and not objs and not re.search(r"\d", t):
                 continue

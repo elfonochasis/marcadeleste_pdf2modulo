@@ -168,6 +168,9 @@ def guia(f, c):
         A(("tabla", ["Héroe", "FUE", "DES", "CON", "INT", "SAB", "CAR", "PG", "CA", "BA", "Salvaciones", "Equipo y conjuros"], [[f"**{T(x['nombre'])}**\n{x['clase']} de nivel {x['nivel']}"] + [str(x["car"].get(k, "")) for k in liga.CARAC] + [str(x["pg"]), str(x.get("ca", "")), f"{int(x['ba'] or 0):+d}", T(x.get("ts") or ""), T(x.get("equipo") or "")[:1].upper() + T(x.get("equipo") or "")[1:] + (f"\n*Conjuros:* {T(x['conjuros'])}" if x.get("conjuros") else "")]
             for x in f["pregenerados"]], [18, 5.6, 5.6, 5.8, 5.6, 5.6, 5.6, 5, 5, 5, 13, 20], True))
         A(("p", ("Salvaciones por este orden: veneno, varitas, parálisis, aliento y conjuros. " if f["rama"] == "aventuras" else "") + "Las características usan el arreglo fijo de la liga y los PG, la regla del apartado 4 del reglamento."))
+    vs = [v for v in f.get("versiones") or [] if v.get("nota") or v.get("cambios")]
+    if vs:
+        A(("h", 1, "Historial de versiones")); A(("tabla", ["Versión", "Fecha", "Qué cambia"], [[f"**{v['version']}**", "/".join(reversed(v["fecha"].split("-"))), T("; ".join(x for x in [v.get("nota")] + (v.get("cambios") or [])[:12] if x))] for v in reversed(vs[-8:])], [14, 18, 68], True))
     if P["d_notas"]:
         A(("notas", "Notas del máster", "notas"))
     return B

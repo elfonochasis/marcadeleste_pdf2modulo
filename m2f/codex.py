@@ -411,3 +411,19 @@ def proyectos_de(e, proyectos):
                 (mismo_codigo and nt and set(nt.split()) & set(tp.split())):
             out.append(p)
     return out
+
+
+def arreglar_titulo(pr, titulo):
+    """En un PDF escaneado el título leído por OCR sale con erratas («La Luz Oe€ Valon»): se usa el del Códex si es claramente el mismo o si el leído no se entiende."""
+    import difflib
+    from .foundry import slug
+    a, b = norm(pr.get("titulo") or ""), norm(titulo or "")
+    if not b or a == b:
+        return pr
+    r = difflib.SequenceMatcher(None, a, b).ratio(); escaneada = 1 in (pr.get("paginas_ocr") or []) or 2 in (pr.get("paginas_ocr") or [])
+    if re.match(r"(?:ganchos?|introduccion|indice|creditos|capitulo|trasfondo|contenido)\b", a) or len(a) > 70 or 0.72 <= r < 1 or (escaneada and (r > 0.5 or not a)) or not a:
+        cod = pr.get("codigo") or ""; auto = "marca-" + slug((cod + " " if cod else "") + (pr.get("titulo") or ""), 40)
+        if pr.get("id_modulo") == auto:
+            pr["id_modulo"] = "marca-" + slug((cod + " " if cod else "") + titulo, 40)
+        pr["titulo"] = titulo
+    return pr

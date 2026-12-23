@@ -1,5 +1,7 @@
 # marca2foundry
 
+[![Versión](https://img.shields.io/github/v/release/elfonochasis/marcadeleste_pdf2modulo?label=versi%C3%B3n&color=2b6cb0)](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases/latest) [![Descargas](https://img.shields.io/github/downloads/elfonochasis/marcadeleste_pdf2modulo/total?label=descargas&color=4c9a2a)](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases) [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/B0B83H7BQ)
+
 Convierte una aventura en PDF de **Aventuras en la Marca del Este** o **Crónicas de la Marca** (las del [Codex de la Marca](https://codexdelamarca.com/))
 en un **módulo de Foundry VTT** (v13/v14) para el sistema [La Marca del Este](https://github.com/elfonochasis/foundryvtt_marcadeleste).
 
@@ -296,3 +298,9 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 git clone https://github.com/elfonochasis/foundryvtt_marcadeleste
 python3 herramientas/generar_referencia.py foundryvtt_marcadeleste
 ```
+
+## Soporte y otros proyectos
+
+- **Errores y sugerencias:** abre una [incidencia en GitHub](https://github.com/elfonochasis/marcadeleste_pdf2modulo/issues) o escribe a [elfonochasis@gmail.com](mailto:elfonochasis@gmail.com).
+- **Sistemas y módulos para Foundry VTT** del mismo autor: [recopilatorio](https://github.com/elfonochasis/recopilatorio_foundryvtt).
+- **Apoya el proyecto** en [Ko-fi](https://ko-fi.com/elfonochasis) si te resulta útil.

@@ -77,6 +77,83 @@ class Validacion(unittest.TestCase):
         self.assertTrue(av)
 
 
+class Competicion(unittest.TestCase):
+    """Fichas de Liga: cuentas del reglamento, propuesta, comprobaciones, documentos y servidor."""
+    @staticmethod
+    def proyecto():
+        def cr(nombre, dg, px, tesoro="", numero=None, pag=5, especial="", carpeta="Criaturas"):
+            return {"incluir": True, "carpeta": carpeta, "datos": {"nombre": nombre, "numero": numero, "ca": 6, "ca_asc": 13, "dg": dg, "dg_bonus": 0, "caras": 8, "pg": dg * 4, "mov": 9, "ataques": [["Arma", "1d6"]], "ba": dg - 1,
+                    "ts_clase": "G", "ts_nivel": dg, "moral": 8, "tesoro": tesoro, "px": px, "especial": especial, "pag": pag}}
+        def sala(n, t, act=(), txt=""):
+            return [{"t": "h", "texto": f"{n}. {t}", "nivel": 3, "pag": 4 + n}, {"t": "p", "html": txt or "Una sala vacía.", "pag": 4 + n}] + [{"t": "ficha", "texto": "x", "actor": a} for a in act]
+        acts = [cr("Goblins", 1, 5, "10 mo", "6"), cr("Espectro", 6, 725, especial="Drena dos niveles por golpe"), cr("Ratas", 1, 5, numero="4"), cr("Morgana", 3, 65, "300 mo", carpeta="PNJ")]
+        blo = [{"t": "p", "html": "Una aventura para personajes de nivel 1 a 3.", "pag": 2}] + sala(1, "Entrada", [0], "Hay cuatro goblins de guardia. El narrador puede añadir más si lo desea.") + sala(2, "Cripta", [1], "Hay un 25% de probabilidad de que duerma.") \
+            + sala(3, "Despensa", [2]) + sala(4, "Trono", [3]) + sala(5, "Pozo", (), "Una trampa de dardos guarda el paso.") + sala(6, "Pasillo", (), "Una trampa de foso.")
+        return {"titulo": "La prueba", "juego": "aventuras", "paginas_pdf": 12, "actores": acts, "objetos": [{"incluir": True, "pag": 7, "doc": {"name": "Espada +1", "system": {}}}],
+                "diario": [{"nombre": "La torre", "pag": 2, "bloques": blo}],
+                "tesoros": [{"seccion": "3. Despensa", "pag": 7, "frase": "Un cofre oculto con 500 dinares", "monedas": {"dinar": 500}, "objetos": [], "valor_mo": 0, "origen": "texto"},
+                            {"seccion": "1. Entrada", "pag": 5, "frase": "El alcalde ofrece una recompensa de 900 mo", "monedas": {"oro": 900}, "objetos": [], "valor_mo": 900, "origen": "texto"}]}
+
+    def test_presupuesto(self):
+        from m2f import liga
+        for rama, rango, px, te in (("aventuras", 1, 3333, 2500), ("cronicas", 1, 3333, 2500), ("aventuras", 2, 27500, 20600), ("cronicas", 2, 28300, 21200), ("aventuras", 3, 200000, 150000), ("cronicas", 3, 226700, 170000), ("cronicas", 4, 416700, 312500)):
+            p = liga.presupuesto(rama, rango); self.assertEqual((p["px"], p["tesoro"]), (px, te), (rama, rango))
+
+    def test_reparto_y_lotes(self):
+        from m2f import liga
+        self.assertEqual(sum(liga.repartir([0, 5, 900, 3], 20, 2)), 20); self.assertGreaterEqual(min(liga.repartir([0, 5, 900, 3], 20, 2)), 2)
+        self.assertEqual(liga.ajustar_lotes([100, 300], 400), [100, 300]); self.assertEqual(liga.ajustar_lotes([100, 300], 4000), [1000, 3000])
+
+    def test_propuesta(self):
+        from m2f import liga
+        f = liga.crear(self.proyecto()); c = liga.calcular(f)
+        self.assertEqual((f["rango"], f["niveles_original"], c["codigo"]), (1, [1, 3], "AME-R1-00"))
+        self.assertEqual(sum(e["pg"] for e in f["encuentros"]), 20); self.assertTrue(4 <= len(f["encuentros"]) <= 8)
+        self.assertNotIn("Espectro", " ".join(e["nombre"] for e in f["encuentros"])); self.assertIn("Espectro", f["opcionales"][0]["nombre"])
+        self.assertEqual(len(f["lotes"]), 10); self.assertTrue(c["presupuesto"]["min"] <= c["tesoro"] <= c["presupuesto"]["max"])
+        self.assertEqual(sum(t["mo"] for t in f["inventario"]), 60 + 300 + 500)            # dinares sí; la recompensa, no
+        self.assertIn("Morgana", f["hitos"][0]["enunciado"])
+        self.assertTrue({"azar", "narrador", "numero", "peligro", "poderoso", "moneda"} <= {a["tipo"] for a in f["ambiguedades"]})
+        self.assertEqual([x["pg"] for x in f["pregenerados"]][0], 15)                       # 9 + 5 + 1: máximo, medio dado más 1 y CON por nivel… de un d8
+        self.assertEqual({e["sec"] for e in c["errores"]}, {"hitos", "lotes"})              # falta escribir los hitos secundarios y colocar dos lotes inventados
+        self.assertEqual(sum(x["ubicacion"] == "…" for x in f["lotes"]), 2)
+        self.assertEqual(c["encuentros"]["E1"]["escalado"], {"debil": "5 × Goblins", "estandar": "6 × Goblins", "fuerte": "8 × Goblins", "muy_fuerte": "9 × Goblins"})
+        self.assertAlmostEqual(c["px_total"], c["presupuesto"]["px"], delta=c["presupuesto"]["tesoro"] * .1)
+
+    def test_comprobaciones(self):
+        from m2f import liga
+        f = liga.crear(self.proyecto()); f["hitos"][0]["enunciado"] = "Matar a Morgana"; f["encuentros"][0]["pg"] += 1; f["lotes"][0]["mo"] = 9000; f["criterios"] = f["criterios"][:3]
+        f["encuentros"][0]["criaturas"] = [{"id": "c1", "n": 1}]; f["encuentros"][0]["obligatorio"] = True; f["encuentros"][0]["bloquea"] = True
+        t = " ".join(e["t"] for e in liga.calcular(f)["errores"])
+        for x in ("como un método", "suman 21 PG", "Los lotes suman", "al menos 10 criterios", "letalidad declarada", "No puede ser obligatorio", "al menos dos formas"):
+            self.assertIn(x, t)
+
+    def test_cronicas(self):
+        from m2f import liga
+        m = {"px": 5, "dg": 1, "pg": 5}
+        self.assertEqual((liga.px_criatura(m, "cronicas"), liga.px_criatura(m, "aventuras")), (10, 5))
+        self.assertEqual(liga._valor("3", "cronicas"), 800); self.assertEqual(liga._valor("3", "aventuras"), 3)
+        f = liga.crear(self.proyecto(), rama="cronicas", rango=2)
+        self.assertEqual(liga.calcular(f)["codigo"], "CRM-R2-00"); self.assertEqual(f["pregenerados"][4]["clase"], "Explorador"); self.assertEqual(f["pregenerados"][0]["nivel"], 5)
+
+    def test_documentos(self):
+        import io, zipfile, xml.dom.minidom, pymupdf
+        from m2f import liga, liga_doc
+        f = liga.crear(self.proyecto()); f["titulo"] = "La <torre> & «el pozo»"; f["ambiguedades"][0].update(hecha=True, decision="Vale 1 mo")
+        pdf, _, nombre = liga_doc.generar(f, "pdf"); self.assertTrue(nombre.endswith(".pdf"))
+        d = pymupdf.open("pdf", pdf); t = " ".join(p.get_text() for p in d)
+        for x in ("Borrador", "Hitos", "Lotes de tesoro", "Morgana", "Criterios fijados", "Vale 1 mo"):
+            self.assertIn(x, t)
+        self.assertNotIn("puede añadir más si lo desea", t)            # no se copia el texto de la aventura
+        z = zipfile.ZipFile(io.BytesIO(liga_doc.generar(f, "docx", "informe")[0]))
+        for n in z.namelist():
+            xml.dom.minidom.parseString(z.read(n))
+        j = json.loads(liga_doc.generar(f, "json")[0]); self.assertEqual((j["branch"], j["rank"], len(j["lotes"]), len(j["encuentros"])), ("aventuras", 1, 10, len(f["encuentros"])))
+        self.assertIn("&lt;torre&gt;", liga_doc.generar(f, "html")[0].decode())
+        f["encuentros"][0]["notas"] = "palabra " * 4000; f["criterios"][0]["respuesta"] = "x" * 9000      # textos enormes: el PDF no se atasca
+        self.assertGreater(len(pymupdf.open("pdf", liga_doc.generar(f, "pdf")[0])), 6)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -453,6 +530,27 @@ class Interfaz(unittest.TestCase):
         self.assertTrue(self.pide(f"/api/proyecto/conflicto?base={r['base']}", d)[1]["ok"])
         self.assertEqual(self.pide("/api/proyecto/conflicto", b"[]")[0], 400)
         self.assertEqual([p["titulo"] for p in self.pide("/api/proyectos")[1]["proyectos"] if p["id"] == "conflicto"], ["Nuevo"])
+
+
+    def test_competicion(self):
+        d = os.path.join(self.tmp.name, "para-la-liga"); os.makedirs(d)
+        with open(os.path.join(d, "proyecto.json"), "w", encoding="utf-8") as f:
+            json.dump(Competicion.proyecto(), f)
+        fid = self.pide("/api/liga/crear?proyecto=para-la-liga&rama=aventuras", b"")[1]["id"]
+        l = self.pide("/api/liga")[1]; self.assertEqual([x["id"] for x in l], [fid]); self.assertEqual(l[0]["codigo"], "AME-R1-00")
+        self.assertNotIn(fid, [p["id"] for p in self.pide("/api/proyectos")[1]["proyectos"]])          # flujo aparte
+        r = os.path.join(self.tmp.name, ".competicion", fid, "ficha.json")
+        with open(r, encoding="utf-8") as f:
+            ficha = json.load(f)
+        ficha["numero"] = 4; cuerpo = json.dumps(ficha).encode()
+        c, x = self.pide(f"/api/liga/{fid}/guardar?base={os.stat(r).st_mtime_ns}", cuerpo); self.assertEqual((c, x["calculo"]["codigo"]), (200, "AME-R1-04"))
+        self.assertEqual(self.pide(f"/api/liga/{fid}/guardar?base=1", cuerpo)[0], 409)
+        self.assertEqual(self.pide(f"/api/liga/{fid}/guardar", b'{"rama": "x"}')[0], 500)
+        x = self.pide(f"/api/liga/{fid}/accion?que=cambiar&rango=2", cuerpo)[1]; self.assertEqual(x["ficha"]["pregenerados"][0]["nivel"], 5); self.assertTrue(18540 <= x["calculo"]["tesoro"] <= 22660)
+        self.assertEqual(self.pide(f"/api/liga/{fid}/documento.json")[1]["rank"], 2)
+        self.assertEqual(self.pide(f"/api/liga/{fid}/duplicar", b"")[1]["capitulo"], "b"); self.assertEqual(len(self.pide("/api/liga")[1]), 2)
+        n = self.pide(f"/api/liga/{fid}/borrar", b"")[1]["papelera"]; self.assertEqual(self.pide(f"/api/liga/restaurar/{n}", b"")[0], 200)
+        self.assertEqual(self.pide("/api/liga/crear?nombre=x.pdf", b"nada")[0], 400); self.assertEqual(self.pide("/api/liga/..%2Fx/borrar", b"")[0], 404)
 
 
 class Laminas(unittest.TestCase):

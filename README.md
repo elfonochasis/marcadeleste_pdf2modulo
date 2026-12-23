@@ -21,7 +21,7 @@ El módulo trae estos compendios:
 python3 marca2foundry.py            # (o doble clic en el ejecutable)
 ```
 
-Se abre una página en el navegador, con cuatro secciones: **Proyectos**, **Códex**, **Biblioteca** y **Ajustes**. Todo ocurre en tu ordenador:
+Se abre una página en el navegador, con cinco secciones: **Proyectos**, **Códex**, **Competición**, **Biblioteca** y **Ajustes**. Todo ocurre en tu ordenador:
 la página solo escucha en `127.0.0.1` y rechaza las órdenes que lleguen de otras webs. Tiene tema claro y oscuro.
 
 - **Convertir**: suelta uno o varios PDF en cualquier parte de la página. Se hacen de uno en uno; cada trabajo muestra su progreso, se puede
@@ -52,6 +52,27 @@ y **estado**: sin convertir, **ya convertidas** (las que tienes entre tus proyec
 - Para los **.rar** hace falta 7-Zip, unrar o bsdtar: Windows 10+ y macOS ya traen bsdtar (`tar`); en Linux, instala `libarchive-tools` o `7zip`.
 
 En la línea de órdenes: `marca2foundry.py codex [texto]` lista y busca, `codex --descargar <slug>` descarga y `codex --convertir <slug> [--para …]` convierte.
+
+### Competición: fichas para la Liga de la Marca
+
+La sección **Competición** convierte una aventura en una **Ficha de Liga**, según el reglamento de juego organizado (v0.3) y su guía de conversión.
+Es un flujo aparte: no crea proyectos ni módulos de Foundry, y sus archivos viven en `.competicion`, dentro de la carpeta de proyectos.
+
+Se puede partir de un **PDF** (con el botón o soltándolo en la página), de una aventura del **Códex** (en su menú «…») o de un **proyecto** ya convertido,
+que conserva lo corregido en el editor. Se elige la rama (Clásica o Crónicas) y el rango, o se deja que lo deduzca de los niveles de la aventura.
+
+La herramienta prepara un borrador: inventario de criaturas y tesoros, encuentros clave con sus 20 PG y las cuatro dificultades, 10 lotes ajustados al
+presupuesto, hitos de partida, criterios fijados con las tiradas de reacción ya hechas, cinco pregenerados y la lista de **ambigüedades** del texto
+(probabilidades, libertad del Narrador, enemigos demasiado fuertes, pagos, recursos sin límite…). Todo lo propuesto queda **marcado hasta que alguien lo
+revisa**, y los hitos secundarios se dejan en blanco porque dependen de la historia.
+
+El editor tiene una pantalla por paso: Resumen, Datos, Criaturas, Ambigüedades, Hitos, Encuentros, Tesoro, Criterios, Pregenerados, En la mesa y Documento.
+Guarda solo, deshace (Ctrl+Z), abre al lado la página del PDF que se cita y comprueba las reglas a cada cambio: sumas de PG, presupuesto de oro y PX,
+número de encuentros y lotes, letalidad declarada, hitos escritos como métodos…
+
+El **documento** sale en PDF, Word o JSON para la web (con la estructura del apartado 14.2 más `rutaPrincipal` en cada lote y `pxMision` en cada hito), y hay una hoja aparte para el **informe de mesa**.
+Cita páginas y no copia el texto de la aventura. Mientras quede algo sin revisar o se incumpla una regla, sale marcado como borrador.
+Una aventura larga se divide con **Duplicar como otro capítulo**.
 
 **Actualizaciones** (en Ajustes):
 - **Aplicación**: la versión instalada y la última publicada en GitHub (con sus novedades). **Actualizar la aplicación** la instala:

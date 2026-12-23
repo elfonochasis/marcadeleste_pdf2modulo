@@ -173,8 +173,9 @@ MONEDA = {"mo": ("oro", 1), "po": ("oro", 1), "oro": ("oro", 1), "mp": ("plata",
           "mc": ("cobre", 0.01), "pc": ("cobre", 0.01), "cobre": ("cobre", 0.01), "me": ("electro", 0.5), "pe": ("electro", 0.5), "electro": ("electro", 0.5),
           "mpt": ("platino", 5), "ppt": ("platino", 5), "platino": ("platino", 5)}
 RE_MON = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:(mpt|ppt|mo|mp|mc|me|po|pp|pc|pe)\b|(?:monedas?|piezas?)\s+de\s+(oro|plata|cobre|electro|platino)|(dinares?|d[ií]rhams?|coronas?|ducados?|florines?|reales?))", re.I)
+OTRAS_MONEDAS = {"dinar": 1, "corona": 1, "ducado": 1, "florin": 1, "florín": 1, "dirham": 0.1, "dírham": 0.1, "real": 0.1}     # las de oro valen 1 mo
 RE_OBJ = re.compile(r"(?<!\w)(\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|veinte)\s+((?:peque[ñn]as?\s+|grandes?\s+)?(?:gemas?|piedras?\s+preciosas?|perlas?|rub[ií](?:es)?|esmeraldas?|zafiros?|diamantes?|amatistas?|[oó]palos?|topacios?|granates?|joyas?|collar(?:es)?|brazaletes?|pulseras?|anillos?\s+de\s+(?:oro|plata)|broches?|c[aá]lices?|copas?\s+de\s+(?:oro|plata)|candelabros?\s+de\s+(?:oro|plata)|estatuillas?|coronas?|tiaras?|diademas?|lingotes?))\b([^.;]{0,70}?)(?:\s(?:de|por valor de|valorad[oa]s?\s+en|que valen?|que vale|cada una? de|de unos?)\s+)?(\d{1,3}(?:\.\d{3})+|\d+)\s*(mo|po|monedas de oro|dinares?)", re.I)
-PRECIO = re.compile(r"\b(precio|cuesta|cuestan|coste|cobra[rn]?|pag(?:a|ar|an|ará)|vende[rn]?|compra[rn]?|alquil|tarifa|por noche|al d[ií]a|diari[oa]s?|salario|sueldo|soborn|impuesto|peaje|apuesta|multa|valor de mercado|si se vende)", re.I)
+PRECIO = re.compile(r"\b(precio|cuesta|cuestan|coste|cobra[rn]?|pag(?:a|ar|an|ará)|vende[rn]?|compra[rn]?|alquil|tarifa|por noche|al d[ií]a|diari[oa]s?|salario|sueldo|soborn|impuesto|peaje|apuesta|multa|valor de mercado|si se vende|\d\s*mo o (?:menos|inferior))", re.I)
 
 
 def _n(t):
@@ -241,6 +242,10 @@ def tesoro_de_frase(frase, seccion="", contexto=True):
             if q2 == que:
                 break
             que = q2
+        if re.match(r"(?:mo|mp|mc|po|pp|m[aá]s|menos|otr[oa]s?)\b", que, re.I):   # «125 mo más (625 mo en total)»: ni es un objeto ni se suma otra vez
+            if re.match(r"en\s+total", m.group(5) or "", re.I):
+                usado.append((m.start(3), m.end()))
+            continue
         if not que or re.fullmatch(r"(?:monedas?|piezas?|oro|plata|cobre|valor|un|una|total|precio)", que, re.I):
             continue
         cant = _n(cant0) if cant0 else 1
@@ -284,7 +289,7 @@ def tesoro_de_frase(frase, seccion="", contexto=True):
 
 
 def valor_tesoro(mon, objs):
-    tasa = {v[0]: v[1] for v in MONEDA.values()}
+    tasa = {**{v[0]: v[1] for v in MONEDA.values()}, **OTRAS_MONEDAS}
     v = sum(o["valor"] for o in objs if o.get("unidad") == "mo" and o.get("valor"))
     for t, c in mon.items():
         v += (c if isinstance(c, (int, float)) else _media_dados(str(c).split("+")[0])) * tasa.get(t, 0)

@@ -3,7 +3,7 @@ y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; 
 import contextlib, json, os, re, shutil, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, biblioteca as bib
+from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, biblioteca as bib
 from .pagina import PAGINA
 from .foundry import slug
 from .registro import Registro
@@ -205,13 +205,15 @@ class Manejador(BaseHTTPRequestHandler):
                 self.send_header("Cache-Control", "max-age=604800"); self.end_headers(); self.wfile.write(cuerpo); return
             if partes == ["favicon.ico"]:
                 self.send_response(204); self.end_headers(); return
+            if (partes[0] == "liga" or partes[:2] == ["api", "liga"]):
+                return None if liga_web.get(self, partes, urllib.parse.parse_qs(u.query)) else self.send_error(404)
             if partes == ["api", "proyectos"]:
                 return self._json({"proyectos": self._proyectos(), "papelera": len(self._papelera())})
             if partes == ["api", "papelera"]:
                 return self._json(self._papelera())
             if partes == ["api", "trabajos"]:
-                return self._json([{"id": k, **{x: t.get(x) for x in ("fase", "terminado", "error", "duracion", "progreso", "inicio")}, "titulo": t.get("titulo") or k,
-                                    "proyecto": bool(self._carpeta(k)), "mensajes": t["mensajes"][-200:]} for k, t in sorted(TRABAJOS.items(), key=lambda x: -x[1]["inicio"])])
+                return self._json([{"id": k, **{x: t.get(x) for x in ("fase", "terminado", "error", "duracion", "progreso", "inicio", "liga")}, "titulo": t.get("titulo") or k,
+                                    "proyecto": not t.get("liga") and bool(self._carpeta(k)), "mensajes": t["mensajes"][-200:]} for k, t in sorted(TRABAJOS.items(), key=lambda x: -x[1]["inicio"])])
             if partes[:2] == ["api", "portada"] and len(partes) == 3:
                 c = self._carpeta(partes[2])
                 m = _portada_proyecto(c) if c and os.path.exists(os.path.join(c, "proyecto.json")) else None
@@ -317,6 +319,8 @@ class Manejador(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path); partes = [p for p in u.path.split("/") if p]; q = urllib.parse.parse_qs(u.query)
         largo = int(self.headers.get("Content-Length") or 0)
         try:
+            if partes[:2] == ["api", "liga"]:
+                return None if liga_web.post(self, partes, q, largo) else self.send_error(404)
             if partes[:2] == ["api", "subir"]:
                 if largo > 600 * 1024 * 1024:
                     return self._json({"error": "El PDF es demasiado grande (máx. 600 MB)"}, 413)
@@ -730,10 +734,8 @@ def _construir_varios(proyectos, pid, titulo, biblioteca=None):
     return pid
 
 
-def _lanzar_codex(base, e, opciones):
-    """Descarga una aventura del Códex, elige su PDF principal y la convierte (el resto de PDF del paquete van a «extras»)."""
-    pid = re.sub(r"[^A-Za-z0-9_\-]+", "-", codex.norm(e["slug"]).replace(" ", "-"))[:60].strip("-") or "codex"
-    carpeta = os.path.join(base, pid)
+def preparar_codex(e, carpeta, opciones):
+    """→ función que descarga una aventura del Códex y elige su PDF principal (el resto de PDF del paquete van a «extras»)."""
     def preparar(salida):
         archivo = codex.descargar(e, progreso=salida)
         pdfs = codex.abrir_paquete(archivo, progreso=salida)
@@ -755,9 +757,16 @@ def _lanzar_codex(base, e, opciones):
                    + ", ".join(p["nombre"] for p in otros))
         return destino, {"codex": {"slug": e["slug"], "titulo": e["titulo"], "url": e["url"], "archivo": e.get("descarga"), "pdf": elegido["nombre"],
                                    "otros": [p["nombre"] for p in otros], "fecha": time.strftime("%Y-%m-%d")}}
+    return preparar
+
+
+def _lanzar_codex(base, e, opciones):
+    """Descarga una aventura del Códex y la convierte."""
+    pid = re.sub(r"[^A-Za-z0-9_\-]+", "-", codex.norm(e["slug"]).replace(" ", "-"))[:60].strip("-") or "codex"
+    carpeta = os.path.join(base, pid)
     if pid in TRABAJOS and not TRABAJOS[pid]["terminado"]:
         return pid
-    _lanzar(pid, None, carpeta, opciones, preparar=preparar, extra={}, titulo=e["titulo"])
+    _lanzar(pid, None, carpeta, opciones, preparar=preparar_codex(e, carpeta, opciones), extra={}, titulo=e["titulo"])
     return pid
 
 

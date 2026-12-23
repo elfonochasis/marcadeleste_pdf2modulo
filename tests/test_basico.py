@@ -1,5 +1,5 @@
 """Pruebas de regresión de los analizadores (sin PDF). Ejecuta: python3 -m unittest discover tests"""
-import json, os, re, sys, tempfile, unittest
+import contextlib, io, json, os, re, sys, tempfile, unittest
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RAIZ)
 from m2f import fichas, tablas, objetos, validar
@@ -595,7 +595,8 @@ class Interfaz(unittest.TestCase):
         ficha["numero"] = 4; cuerpo = json.dumps(ficha).encode()
         c, x = self.pide(f"/api/liga/{fid}/guardar?base={os.stat(r).st_mtime_ns}", cuerpo); self.assertEqual((c, x["calculo"]["codigo"]), (200, "AME-R1-04"))
         self.assertEqual(self.pide(f"/api/liga/{fid}/guardar?base=1", cuerpo)[0], 409)
-        self.assertEqual(self.pide(f"/api/liga/{fid}/guardar", b'{"rama": "x"}')[0], 500)
+        with contextlib.redirect_stderr(io.StringIO()):        # el error es a propósito: que su traza no asuste al compilar
+            self.assertEqual(self.pide(f"/api/liga/{fid}/guardar", b'{"rama": "x"}')[0], 500)
         x = self.pide(f"/api/liga/{fid}/accion?que=cambiar&rango=2", cuerpo)[1]; self.assertEqual(x["ficha"]["pregenerados"][0]["nivel"], 5); self.assertTrue(18540 <= x["calculo"]["tesoro"] <= 22660)
         self.assertEqual((x["ficha"]["adaptador"], x["ficha"]["parametros"]), ("Ana", {"criterios_min": 8}))
         self.assertEqual(self.pide(f"/api/liga/{fid}/documento.json")[1]["rank"], 2)

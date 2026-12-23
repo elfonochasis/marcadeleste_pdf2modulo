@@ -242,7 +242,7 @@ def tesoro_de_frase(frase, seccion="", contexto=True):
             if q2 == que:
                 break
             que = q2
-        if re.match(r"(?:mo|mp|mc|po|pp|m[aá]s|menos|otr[oa]s?)\b", que, re.I):   # «125 mo más (625 mo en total)»: ni es un objeto ni se suma otra vez
+        if re.match(r"(?:mo|mp|mc|po|pp|m[aá]s|menos|otr[oa]s?|d[ií]as?|horas?|turnos?|asaltos?|semanas?|a[ñn]os?|metros?)\b", que, re.I):   # «125 mo más (625 mo en total)»: ni es un objeto ni se suma otra vez
             if re.match(r"en\s+total", m.group(5) or "", re.I):
                 usado.append((m.start(3), m.end()))
             continue

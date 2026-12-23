@@ -1,8 +1,8 @@
 """Rutas de «Competición» para la interfaz: crear fichas (de un PDF, del Códex o de un proyecto), guardarlas y exportarlas.
 Todo vive en «.competicion», dentro de la carpeta de proyectos, para no mezclarse con los módulos de Foundry."""
-import json, os, re, shutil, threading, time, traceback, urllib.parse
+import io, json, os, re, shutil, threading, time, traceback, urllib.parse
 
-from . import liga, liga_doc, extraer as ex, informe, laminas, sistema
+from . import liga, liga_doc, liga_param as lp, extraer as ex, informe, laminas, sistema
 from .foundry import slug
 from .registro import Registro
 
@@ -55,7 +55,7 @@ def _numero(v, posibles):
 
 
 def crear_ficha(c, pr, rama=None, rango=None, codex=None):
-    f = liga.crear(pr, sistema.cargar_referencia(), rama=rama if rama in liga.RAMAS else None, rango=_numero(rango, liga.RANGOS), codex=codex)
+    f = liga.crear(pr, sistema.cargar_referencia(), rama=rama if rama in liga.RAMAS else None, rango=_numero(rango, liga.RANGOS), codex=codex, parametros=lp.generales())
     liga.guardar(c, f)
     return f
 
@@ -145,6 +145,8 @@ def _descarga(man, datos, tipo, nombre, ver):
 def get(man, partes, q):
     """GET /api/liga… y /liga/<id>/. Devuelve True si ha respondido."""
     base = man.servidor_carpeta
+    if partes == ["api", "liga", "parametros"]:
+        man._json({"grupos": lp.esquema(), "valores": lp.completos(lp.generales())}); return True
     if partes == ["api", "liga"]:
         man._json(lista(base)); return True
     if partes[0] == "liga" and len(partes) == 2:
@@ -169,11 +171,44 @@ def get(man, partes, q):
             man._archivo(laminas.pagina(pdf, int(partes[4]), os.path.join(c, ".paginas"), q.get("ancho", ["1100"])[0])); return True
         except ValueError:
             return False
-    m = re.fullmatch(r"documento\.(html|pdf|docx|json)", partes[3])
+    para = q.get("para", ["master"])[0]; para = para if para in dict(liga_doc.DOCS) else "master"
+    m = re.fullmatch(r"documento\.(pdf|docx|json|zip)", partes[3])
     if m:
-        datos, tipo, nombre = liga_doc.generar(liga.leer(c), m.group(1), "informe" if q.get("para", [""])[0] == "informe" else "master")
-        _descarga(man, datos, tipo, nombre, m.group(1) == "html"); return True
+        datos, tipo, nombre = liga_doc.generar(liga.leer(c), m.group(1), para, c)
+        _descarga(man, datos, tipo, nombre, m.group(1) == "pdf" and bool(q.get("ver"))); return True
+    if partes[3] == "vista":
+        ruta = vista(c, para)
+        if len(partes) == 4:
+            import pymupdf
+            with pymupdf.open(ruta) as d:
+                man._json({"paginas": len(d), "marca": os.path.basename(ruta)[len(para) + 1:-4]})
+            return True
+        if len(partes) == 5 and partes[4].isdigit():
+            try:
+                man._archivo(laminas.pagina(ruta, int(partes[4]), ruta[:-4], q.get("ancho", ["1000"])[0])); return True
+            except ValueError:
+                return False
+    if partes[3] == "portada" and liga_doc.imagen_portada(c):
+        man._archivo(liga_doc.imagen_portada(c)); return True
     return False
+
+
+_CANDADO_VISTA = threading.Lock()
+
+
+def vista(c, para):
+    """El PDF de la vista previa, que solo se rehace si ha cambiado la ficha o la portada. → ruta"""
+    img = liga_doc.imagen_portada(c); marca = informe.marca(os.path.join(c, "ficha.json")) + ("-" + informe.marca(img) if img else ""); d = os.path.join(c, ".vista"); ruta = os.path.join(d, f"{para}-{marca}.pdf")
+    with _CANDADO_VISTA:
+        if not os.path.exists(ruta):
+            datos = liga_doc.generar(liga.leer(c), "pdf", para, c)[0]; os.makedirs(d, exist_ok=True)
+            for x in os.listdir(d):
+                if x.startswith(para + "-"):
+                    y = os.path.join(d, x); shutil.rmtree(y, ignore_errors=True) if os.path.isdir(y) else os.remove(y)
+            with open(ruta + ".tmp", "wb") as g:
+                g.write(datos)
+            os.replace(ruta + ".tmp", ruta)
+    return ruta
 
 
 def respuesta(c, f):
@@ -184,6 +219,11 @@ def post(man, partes, q, largo):
     """POST /api/liga/… Devuelve True si ha respondido."""
     base = man.servidor_carpeta; uno = lambda k, d="": q.get(k, [d])[0]  # noqa: E731
     r = liga.carpeta_base(base)
+    if partes[2:] == ["parametros"]:
+        d = json.loads(man.rfile.read(largo).decode("utf-8"))
+        if not isinstance(d, dict):
+            man._json({"error": "El archivo no contiene parámetros"}, 400); return True
+        P = lp.completos(lp.guardar_generales(d)); man._json({"valores": P, "problemas": lp.problemas(P), "fuera": lp.fuera_de_norma(P)}); return True
     if partes[2:] == ["crear"]:
         os.makedirs(r, exist_ok=True)
         ops = {"juego": uno("juego") if uno("juego") in liga.RAMAS else "aventuras", "ocr": uno("ocr", "auto"), "rama": uno("rama"), "rango": uno("rango")}
@@ -240,22 +280,41 @@ def post(man, partes, q, largo):
                     pr = json.load(g)
                 f = liga.cambiar(f, pr, sistema.cargar_referencia(), uno("rama") if uno("rama") in liga.RAMAS else None, _numero(uno("rango"), liga.RANGOS))
             elif a == "ajustar_lotes":
-                pre = liga.presupuesto(f["rama"], int(f["rango"]), int(f.get("aventuras_por_nivel") or 3))
-                for x, v in zip(f["lotes"], liga.ajustar_lotes([int(x.get("mo") or 0) for x in f["lotes"]], pre["tesoro"], True)):
+                P = lp.de(f); pre = liga.presupuesto(f["rama"], int(f["rango"]), P)
+                for x, v in zip(f["lotes"], liga.ajustar_lotes([int(x.get("mo") or 0) for x in f["lotes"]], pre["tesoro"], True, P)):
                     x["mo"] = v
             elif a == "repartir_encuentros":
                 cal = liga.calcular(f)
-                for x, v in zip(f["encuentros"], liga.repartir([cal["encuentros"][x["id"]]["px"] ** (1 / 3) for x in f["encuentros"]], 20, 2)):
+                for x, v in zip(f["encuentros"], liga.repartir([cal["encuentros"][x["id"]]["px"] ** (1 / 3) for x in f["encuentros"]], lp.de(f)["pg_encuentros"], lp.de(f)["peso_min"])):
                     x["pg"] = v
+            elif a == "rehacer":
+                with open(os.path.join(c, "proyecto.json"), encoding="utf-8") as g:
+                    pr = json.load(g)
+                f = liga.rehacer(f, pr, sistema.cargar_referencia(), [x for x in uno("partes").split(",") if x in liga.PARTES])
             elif a == "pregenerados":
-                f["pregenerados"] = liga.pregenerados(f["rama"], liga.RANGOS[int(f["rango"])][0] + 1)
+                f["pregenerados"] = liga.pregenerados(f["rama"], liga.presupuesto(f["rama"], int(f["rango"]), lp.de(f))["nivel_diseno"], lp.de(f))
             else:
                 man._json({"error": "Acción desconocida"}, 400); return True
         liga.guardar(c, f)
         man._json({**respuesta(c, f), **({"ficha": f} if que == "accion" else {})}); return True
+    if que == "portada":
+        r_ = os.path.join(c, "portada.jpg")
+        if not largo:
+            if os.path.exists(r_):
+                os.remove(r_)
+            man._json({"ok": True, "hay": False}); return True
+        if largo > 40 * 1024 * 1024:
+            man._json({"error": "La imagen es demasiado grande (máx. 40 MB)"}, 413); return True
+        from PIL import Image, ImageOps
+        try:
+            im = ImageOps.exif_transpose(Image.open(io.BytesIO(man.rfile.read(largo)))).convert("RGB")
+        except Exception:  # noqa: BLE001
+            man._json({"error": "El archivo no es una imagen que se pueda abrir"}, 400); return True
+        im.thumbnail((2400, 2400)); im.save(r_ + ".tmp", "JPEG", quality=90); os.replace(r_ + ".tmp", r_)
+        man._json({"ok": True, "hay": True}); return True
     if que == "duplicar":
         f = liga.leer(c); fid = libre(base, f["titulo"]); d = os.path.join(r, fid)
-        shutil.copytree(c, d, ignore=shutil.ignore_patterns(".paginas", "*.bak"))
+        shutil.copytree(c, d, ignore=shutil.ignore_patterns(".paginas", ".vista", "*.bak"))
         usados = {x["codigo"][-1] for x in lista(base) if x["codigo"].startswith(liga.codigo({**f, "capitulo": ""})) and x["codigo"][-1].isalpha()}
         if not f.get("capitulo"):
             f["capitulo"] = "a"; liga.guardar(c, f); usados.add("a")

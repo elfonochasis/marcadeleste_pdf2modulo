@@ -31,6 +31,10 @@ h3 small,legend small{font-family:var(--texto);font-weight:400;font-size:13px}.r
 details.actor,details.card{border:1px solid var(--linea);border-radius:4px;margin:6px 0;background:var(--papel);padding:0 14px}details[open].actor,details[open].card{padding-bottom:14px;border-color:var(--azul)}
 details.actor>summary,details.card>summary{cursor:pointer;padding:9px 0;list-style:none;line-height:1.75}details.actor>summary::-webkit-details-marker,details.card>summary::-webkit-details-marker{display:none}
 details.actor>summary::before,details.card>summary::before{content:"";display:inline-block;width:0;height:0;border:5px solid transparent;border-left:7px solid var(--tinta2);margin-right:4px}details[open].actor>summary::before,details[open].card>summary::before{border:5px solid transparent;border-top:7px solid var(--azul);vertical-align:-3px;margin-right:6px;margin-left:-2px}
+details.actor>summary,details.card>summary{display:flex;align-items:center;gap:8px;line-height:1.4;min-height:44px;padding:6px 0}details.actor>summary::before,details.card>summary::before{flex:none}details>summary .res,details>summary .fil{flex:1;min-width:0}
+.fil{display:grid;gap:2px 14px;align-items:center;font-size:14px;font-variant-numeric:tabular-nums}.fil>span{min-width:0;overflow-wrap:anywhere}.fil b{font-size:15.5px}.fil small{display:block}.fil .d{text-align:right}.fil .cla{color:var(--rojo)}.fil .cro{color:var(--azul)}.f-act{grid-template-columns:minmax(150px,2fr) 64px 64px minmax(110px,1fr) minmax(110px,1fr) 76px 62px}.f-obj{grid-template-columns:minmax(170px,2fr) minmax(120px,1fr) minmax(120px,1.4fr) 90px 62px}.f-tab{grid-template-columns:minmax(170px,2fr) 80px minmax(130px,1fr) 110px 62px}.f-tes{grid-template-columns:minmax(150px,1.1fr) minmax(170px,2fr) 110px 62px}
+summary>.mr{flex:none;width:46px}.cabl{padding:4px 15px;color:var(--tinta2);font-size:13px;display:flex;gap:8px}.cabl .hue{flex:none;width:var(--hue,50px)}.cabl .fil{flex:1;font-size:13px}.verp{padding:1px 6px;font-size:13px;gap:4px}dialog.hojap{width:min(900px,calc(100vw - 32px));max-height:94vh}dialog.hojap .cd{padding:10px 14px}dialog.hojap img{width:100%;display:block;background:#fff;border:1px solid var(--linea)}dialog.hojap .pie{margin:0 0 8px;justify-content:flex-start;align-items:center}
+@media (max-width:1000px){.fil{grid-template-columns:repeat(auto-fit,minmax(86px,auto))!important;justify-content:start}.fil>:first-child{grid-column:1/-1}.fil .d{text-align:left}.cabl{display:none}}
 details.off{opacity:1}details.off>summary{opacity:.5}.flash{animation:flash 1.6s}@keyframes flash{0%,60%{box-shadow:0 0 0 4px var(--luz)}}
 .dos{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0}fieldset.sis{border:1px solid var(--linea);border-radius:4px;padding:4px 12px 10px;margin:0;min-width:0;background:var(--papel2)}fieldset.sis legend{font:600 17px var(--titulo);padding:0 5px}
 .sis-aventuras legend{color:var(--rojo)}.sis-cronicas legend{color:var(--azul)}.sis .campos{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}.best{font-size:13px;display:block;margin:4px 0}
@@ -162,12 +166,19 @@ function panelSistema(a, j) {
   const ub = p.querySelector('.ubest'); if (ub) ub.onchange = () => { if (ub.checked) delete ov.bestiario; else ov.bestiario = false; ph(); sucio(); };
   p._ph = ph; ph(); return p;
 }
+const botPag = (n) => n ? (window.M2F_PROYECTO && window.M2F_PDF ? `<button class="verp" data-verp="${n}" title="Ver la página ${n} del PDF"><i class="i i-book-open" aria-hidden="true"></i> ${n}</button>` : `<small>pág. ${n}</small>`) : '';
+const cabLista = (cl, hue, l) => $(`<div class="cabl" style="--hue:${hue}px"><span class="hue"></span><span class="fil ${cl}">${l.map(([t, d]) => `<span class="${d ? 'd' : ''}">${t}</span>`).join('')}</span></div>`);
+document.addEventListener('click', (ev) => { const b = ev.target.closest('[data-verp]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); let n = +b.dataset.verp; const N = P.paginas_pdf || 9999, d = document.createElement('dialog'); d.className = 'hojap';
+  d.innerHTML = `<div class="cd"><div class="pie"><button data-x="-1" aria-label="Página anterior"><i class="i i-arrow-left" aria-hidden="true"></i></button><b></b><button data-x="1" aria-label="Página siguiente"><i class="i i-arrow-right" aria-hidden="true"></i></button><button data-x="0" style="margin-left:auto">Cerrar</button></div><img alt=""></div>`;
+  const ve = () => { n = Math.max(1, Math.min(N, n)); d.querySelector('b').textContent = `Página ${n}`; d.querySelector('img').src = `/api/pagina/${encodeURIComponent(window.M2F_PROYECTO)}/${n}?ancho=1300`; d.querySelector('img').alt = `Página ${n} del PDF`; d.scrollTop = 0; };
+  d.onclick = (x) => { const t = x.target.closest('[data-x]'); if (x.target === d || t?.dataset.x === '0') return d.close(); if (t) { n += +t.dataset.x; ve(); } }; d.onkeydown = (x) => { if (x.key === 'ArrowRight' || x.key === 'ArrowLeft') { n += x.key === 'ArrowRight' ? 1 : -1; ve(); } }; d.onclose = () => d.remove(); document.body.appendChild(d); ve(); d.showModal(); }, true);
 function resumenActor(a) {
-  const d = a.datos, t = [];
-  ['aventuras', 'cronicas'].forEach(j => { const b = (a._bestiario || {})[j];
-    t.push(`<span class="tag ${j === 'cronicas' ? 'cr' : 'av'}" title="${NJ[j]}">${j === 'cronicas' ? 'CR' : 'AEM'} CA ${e(efectivo(a, j, 'ca'))}${j === 'aventuras' ? ' [' + e(efectivo(a, j, 'ca_asc')) + ']' : ''} · ${j === 'cronicas' ? (efectivo(a, j, 'ts_cat') === 'M' ? 'Mentales' : 'Físicas') : 'TS ' + e(efectivo(a, j, 'ts_clase') || '') + ' ' + e(efectivo(a, j, 'ts_nivel') ?? '')}${usaBest(a, j) ? ' · bestiario: ' + e(b.nombre) : ''}</span>`); });
-  return `<b>${e(d.nombre)}</b> ${d.numero ? '(' + e(d.numero) + ')' : ''} <span class="tag">${e(a.carpeta)}</span> ${a.en_sistema ? `<span class="tag s">en el sistema: ${e(a.en_sistema.name)}</span>` : '<span class="tag n">nueva</span>'}
-    ${t.join(' ')} <small>DG ${d.dg} · PG ${d.pg} · PX ${d.px}${d.px_estimado ? '*' : ''} · pág. ${d.pag ?? ''}</small>`;
+  const d = a.datos, b = a._bestiario || {}, de = (j) => usaBest(a, j) ? `<small title="Se usa la ficha del bestiario">${e(b[j].nombre)}</small>` : '';
+  return `<span class="fil f-act"><span><b>${e(d.nombre)}</b> ${d.numero ? '× ' + e(d.numero) : ''}<small>${e(a.carpeta === 'PNJ' ? 'PNJ' : 'Criatura')}, ${a.en_sistema ? 'en el sistema como ' + e(a.en_sistema.name) : '<span class="ok">nueva</span>'}</small></span>
+    <span class="d">${e(d.dg)}${d.dg_bonus ? (d.dg_bonus > 0 ? '+' : '') + e(d.dg_bonus) : ''}</span><span class="d">${e(d.pg)}</span>
+    <span><span class="cla">${e(efectivo(a, 'aventuras', 'ca'))} [${e(efectivo(a, 'aventuras', 'ca_asc'))}]</span><small>${e(efectivo(a, 'aventuras', 'ts_clase') || '')} ${e(efectivo(a, 'aventuras', 'ts_nivel') ?? '')}</small>${de('aventuras')}</span>
+    <span><span class="cro">${e(efectivo(a, 'cronicas', 'ca'))}</span><small>${efectivo(a, 'cronicas', 'ts_cat') === 'M' ? 'Mentales' : 'Físicas'}</small>${de('cronicas')}</span>
+    <span class="d">${e(d.px)}${d.px_estimado ? '<small title="No venían en el PDF: son una estimación">estimados</small>' : ''}</span><span>${botPag(d.pag)}</span></span>`;
 }
 ta.appendChild($(`<datalist id="al-av"><option>Legal</option><option>Neutral</option><option>Caótico</option></datalist>`));
 const barra = $(`<div class="barra"><input type="text" placeholder="Buscar por nombre…" class="fbus"><select class="ffil"><option value="">todas</option><option value="nueva">nuevas frente al sistema</option>
@@ -183,6 +194,7 @@ const filtrarActores = () => { const q = barra.querySelector('.fbus').value.trim
 barra.querySelector('.fbus').oninput = filtrarActores; barra.querySelector('.ffil').onchange = filtrarActores;
 barra.querySelector('[data-a=abre]').onclick = () => ta.querySelectorAll('details.actor').forEach(x => { if (x.style.display !== 'none') x.open = true; });
 barra.querySelector('[data-a=cierra]').onclick = () => ta.querySelectorAll('details.actor').forEach(x => x.open = false);
+ta.appendChild(cabLista('f-act', 104, [['Nombre'], ['DG', 1], ['PG', 1], ['CA y salvación, Aventuras'], ['CA y salvación, Crónicas'], ['PX', 1], ['Página']]));
 function pintarActores() { P.actores.forEach((a, i) => {
   const d = a.datos;
   const f = $(`<details class="actor" data-i="${i}"><summary>
@@ -251,8 +263,8 @@ function resumenObjeto(o) { const s = o.doc.system || {}, t = o.doc.type; let v 
   else if (t === 'armor') v = `CA +${s.acBonus ?? 0}${s.slot === 'shield' ? ' · escudo' : ''}`;
   else if (t === 'consumable') v = `${s.formula ? 'fórmula ' + s.formula : ''}${s.heals ? ' (cura)' : ''}${s.charges?.enabled ? ` · ${s.charges.value}/${s.charges.max} cargas` : ''}`;
   else v = `${s.acBonus ? 'CA +' + s.acBonus + ' ' : ''}${s.saveBonus ? 'TS +' + s.saveBonus + ' ' : ''}${(s.abilityMods || []).map(m => m.ability.toUpperCase() + (m.mode === 'set' ? '=' : '+') + m.value).join(' ')}${s.charges?.enabled ? ` · ${s.charges.value}/${s.charges.max} cargas` : ''}`;
-  return `${OBJ_ICO[t] || '•'} <b>${e(o.doc.name)}</b> <span class="tag">${OBJ_TIPOS[t] || t}</span> ${o.uuid_ref ? '<span class="tag s">del compendio</span>' : '<span class="tag n">nuevo</span>'}
-    ${(s.quantity || 1) > 1 ? `<span class="tag">× ${s.quantity}</span>` : ''} <small>${e(v)}${s.cost ? ` · ${s.cost} mo` : ''}${s.weight ? ` · ${s.weight} kg` : ''}${o.pag ? ` · pág. ${o.pag}` : ''}</small>`; }
+  v = v.replace(/^\s*·\s*/, '').replace(/ · /g, ', ').trim();
+  return `<span class="fil f-obj"><span>${OBJ_ICO[t] || ''} <b>${e(o.doc.name)}</b> ${(s.quantity || 1) > 1 ? '× ' + e(s.quantity) : ''}<small>${o.uuid_ref ? 'del compendio' : '<span class="ok">nuevo</span>'}</small></span><span>${OBJ_TIPOS[t] || t}</span><span>${e(v)}${s.weight ? `<small>${e(s.weight)} kg</small>` : ''}</span><span class="d">${s.cost ? Number(s.cost).toLocaleString('es') + ' mo' : ''}</span><span>${botPag(o.pag)}</span></span>`; }
 function camposTipo(o) {
   const t = o.doc.type, k = (c) => `data-k="doc.system.${c}"`;
   if (t === 'weapon') return `<label>Daño<input type="text" ${k('damage')} placeholder="1d8"></label><label>Bonificador mágico<input type="number" ${k('bonus')}></label>
@@ -312,7 +324,7 @@ barraObj.querySelector('[data-b=nuevo]').onclick = () => { P.objetos.unshift({in
   pintarObjetos(); to.querySelector('details.obj').open = true; sucio(); };
 to.appendChild($(`<datalist id="dl-carp">${CARPETAS.map(c => `<option>${c}</option>`).join('')}</datalist>`));
 to.appendChild($(`<datalist id="dl-conj">${[...new Set(P.actores.flatMap(a => (a.conjuros || []).map(c => c.nombre)))].map(c => `<option>${e(c)}</option>`).join('')}</datalist>`));
-const listaObj = $('<div></div>'); to.appendChild(listaObj);
+to.appendChild(cabLista('f-obj', 38, [['Nombre'], ['Tipo'], ['Efecto'], ['Precio', 1], ['Página']])); const listaObj = $('<div></div>'); to.appendChild(listaObj);
 function pintarObjetos() { listaObj.innerHTML = ''; P.objetos.forEach((o, i) => listaObj.appendChild(tarjetaObjeto(o, i))); tabs.obj[0].querySelector('small').textContent = `${P.objetos.length}`; barraObj._filtrar(); }
 P.objetos.forEach(asegurarTipo);
 alAbrir('obj', pintarObjetos);
@@ -331,15 +343,15 @@ function opcVinculo(sel) { return `<option value="">(automático)</option><optio
   <optgroup label="Fichas">${P.actores.map((a, j) => `<option value="a:${j}" ${sel === 'a:' + j ? 'selected' : ''}>${e(a.datos.nombre)}</option>`).join('')}</optgroup>
   <optgroup label="Objetos">${P.objetos.map(o => `<option value="o:${e(o.clave)}" ${sel === 'o:' + o.clave ? 'selected' : ''}>${e(o.doc.name)}</option>`).join('')}</optgroup>`; }
 function tarjetaTabla(t, i) {
-  const f = $(`<details class="card tbl" data-i="${i}"><summary><input type="checkbox" class="inc" onclick="event.stopPropagation()"> <i class="i i-dices" aria-hidden="true"></i> <b class="tn"></b> <span class="tag td"></span> <span class="tag cob"></span> <small class="nf"></small></summary>
+  const f = $(`<details class="card tbl" data-i="${i}"><summary><input type="checkbox" class="inc" onclick="event.stopPropagation()"> <span class="fil f-tab"><b class="tn"></b><span class="td"></span><span><span class="tag cob"></span></span><span class="nf"></span><span class="tp"></span></span></summary>
     <div class="campos"><label style="grid-column:span 3">Nombre<input type="text" data-k="nombre"></label><label>Dado / fórmula<input type="text" data-k="dado" placeholder="1d20"></label>
       <label style="grid-column:span 2">Descripción<input type="text" data-k="descripcion"></label></div>
     <table class="filas"><thead><tr><th>Desde</th><th>Hasta</th><th>Resultado</th><th>Enlace</th><th></th></tr></thead><tbody></tbody></table>
     <div class="dbot"><button class="p" data-a="add">+ Resultado</button><button class="p" data-a="renum" title="Rangos seguidos desde el mínimo del dado, uno por resultado">1, 2, 3… renumerar</button>
       <button class="p" data-a="tira"><i class="i i-dices" aria-hidden="true"></i> Probar tirada</button><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button><span class="tirada"></span></div></details>`);
   const tb = f.querySelector('tbody');
-  const pinta = () => { f.querySelector('.tn').textContent = t.nombre; f.querySelector('.td').textContent = t.dado; f.querySelector('.nf').textContent = `${t.filas.length} resultados${t.pag ? ' · pág. ' + t.pag : ''}`;
-    const c = cobertura(t), cb = f.querySelector('.cob'); cb.textContent = (c.ok ? '✓ ' : '⚠ ') + c.txt; cb.className = 'tag cob ' + (c.ok ? 's' : 'n'); };
+  const pinta = () => { f.querySelector('.tn').textContent = t.nombre; f.querySelector('.td').textContent = t.dado; f.querySelector('.nf').textContent = `${t.filas.length} ${t.filas.length === 1 ? 'resultado' : 'resultados'}`; f.querySelector('.tp').innerHTML = botPag(t.pag);
+    const c = cobertura(t), cb = f.querySelector('.cob'); cb.textContent = c.txt; cb.className = 'tag cob ' + (c.ok ? 'ver' : 'amb'); };
   const filas = () => { tb.innerHTML = ''; t.filas.forEach((r, j) => {
     const tr = $(`<tr><td><input type="number" value="${r.rango[0]}" class="mini"></td><td><input type="number" value="${r.rango[1]}" class="mini"></td>
       <td><textarea rows="1">${e(r.texto)}</textarea></td><td><select>${opcVinculo(r.vinculo)}</select></td>
@@ -369,7 +381,7 @@ const barraTab = barraLista(tt, [['mal', 'con huecos o repetidos'], ['exc', 'exc
     el.style.display = ok ? '' : 'none'; n += ok; }); cnt.textContent = `${n} de ${P.tablas.length}`; }, [['nueva', '+ Tabla nueva']]);
 barraTab.querySelector('[data-b=nueva]').onclick = () => { P.tablas.unshift({incluir: true, nombre: 'Tabla nueva', dado: '1d6', filas: [1, 2, 3, 4, 5, 6].map(v => ({rango: [v, v], texto: ''})), pag: null, grupo: null});
   pintarTablas(); tt.querySelector('details.tbl').open = true; sucio(); };
-const listaTab = $('<div></div>'); tt.appendChild(listaTab);
+tt.appendChild(cabLista('f-tab', 38, [['Nombre'], ['Dado'], ['Rangos'], ['Resultados'], ['Página']])); const listaTab = $('<div></div>'); tt.appendChild(listaTab);
 function pintarTablas() { listaTab.innerHTML = ''; P.tablas.forEach((t, i) => listaTab.appendChild(tarjetaTabla(t, i))); tabs.tab[0].querySelector('small').textContent = `${P.tablas.length}`; barraTab._filtrar(); }
 alAbrir('tab', pintarTablas);
 
@@ -377,11 +389,12 @@ alAbrir('tab', pintarTablas);
 const ts = pestana('tes', 'Tesoros', (P.tesoros || []).length); P.tesoros ??= [];
 const MONEDAS = [['platino', 'mpt', 5], ['oro', 'mo', 1], ['electro', 'me', 0.5], ['plata', 'mp', 0.1], ['cobre', 'mc', 0.01]];
 const TIPO_VAL = {gema: '💎 gema', joya: '📿 joya', arte: '🏺 arte', objeto: '📦 objeto', magico: '✨ mágico'};
-function valorTesoro(t) { let v = 0; MONEDAS.forEach(([k, , r]) => { const c = (t.monedas || {})[k]; if (c !== undefined && c !== '') v += mediaDados(String(c).split('+')[0]) * r; });
+const OTRAS_MON = {dinar: 1, corona: 1, ducado: 1, florin: 1, 'florín': 1, dirham: .1, 'dírham': .1, real: .1};
+function valorTesoro(t) { let v = 0; Object.entries(OTRAS_MON).forEach(([k, r]) => { const c = (t.monedas || {})[k]; if (c) v += mediaDados(String(c).split('+')[0]) * r; }); MONEDAS.forEach(([k, , r]) => { const c = (t.monedas || {})[k]; if (c !== undefined && c !== '') v += mediaDados(String(c).split('+')[0]) * r; });
   (t.objetos || []).forEach(o => v += num(o.valor_unidad) * num(o.cantidad || 1)); return Math.round(v * 100) / 100; }
 function tarjetaTesoro(t, i) {
   t.monedas ??= {}; t.objetos ??= []; t.notas ??= []; t.magicos ??= [];
-  const f = $(`<details class="card tes" data-i="${i}"><summary><input type="checkbox" class="inc" onclick="event.stopPropagation()"> <i class="i i-coins" aria-hidden="true"></i> <b class="tn"></b> <small class="tr"></small> <span class="tag s tv"></span></summary>
+  const f = $(`<details class="card tes" data-i="${i}"><summary><input type="checkbox" class="inc" onclick="event.stopPropagation()"> <span class="fil f-tes"><span><b class="tn"></b><small class="to"></small></span><span class="tr"></span><span class="d tv"></span><span class="tp"></span></span></summary>
     <div class="campos"><label style="grid-column:span 3">Dónde<input type="text" data-k="seccion"></label><label>Página<input type="number" data-k="pag"></label></div>
     <div class="campos"><b class="sub">Monedas (número o dados: 2d20, 3d6x10)</b>${MONEDAS.map(([k, ab]) => `<label>${k} (${ab})<input type="text" data-m="${k}"></label>`).join('')}</div>
     <b style="font-size:13px">Objetos de valor</b><table class="filas"><thead><tr><th>Cant.</th><th>Qué</th><th>Valor c/u (mo)</th><th>Tipo</th><th></th></tr></thead><tbody></tbody></table>
@@ -391,9 +404,9 @@ function tarjetaTesoro(t, i) {
     <div class="dbot"><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button></div>
     ${t.frase ? `<div class="ficha">Texto del PDF: ${e(t.frase)}</div>` : ''}</details>`);
   const pinta = () => { f.querySelector('.tn').textContent = t.seccion || 'Tesoro'; t.valor_mo = valorTesoro(t);
-    f.querySelector('.tv').textContent = `≈ ${t.valor_mo.toLocaleString('es')} mo`;
+    f.querySelector('.tv').textContent = `${t.valor_mo.toLocaleString('es')} mo`; f.querySelector('.tp').innerHTML = botPag(t.pag); f.querySelector('.to').textContent = /recompensa|ofrece|pagar[áa]|paga\b/i.test(t.frase || '') ? 'parece un pago, no un hallazgo' : t.origen === 'ficha' ? 'lo que lleva encima' : '';
     f.querySelector('.tr').textContent = [Object.entries(t.monedas).filter(([, v]) => v !== '' && v !== 0).map(([k, v]) => `${v} ${(MONEDAS.find(m => m[0] === k) || [, k])[1]}`).join(', '),
-      t.objetos.map(o => `${o.cantidad} × ${o.que}`).join(', '), t.magicos.length ? `${t.magicos.length} mágico(s)` : ''].filter(Boolean).join(' · '); };
+      t.objetos.map(o => `${o.cantidad} × ${o.que}`).join(', '), t.magicos.length ? `${t.magicos.length} ${t.magicos.length === 1 ? 'objeto mágico' : 'objetos mágicos'}` : ''].filter(Boolean).join(', '); };
   f.querySelectorAll('[data-m]').forEach(x => { const k = x.dataset.m; if (t.monedas[k] !== undefined) x.value = t.monedas[k];
     x.oninput = () => { const v = x.value.trim(); if (!v) delete t.monedas[k]; else t.monedas[k] = /^\d+$/.test(v) ? +v : v; pinta(); }; });
   const tb = f.querySelector('tbody');
@@ -419,7 +432,7 @@ const barraTes = barraLista(ts, [['texto', 'del texto'], ['ficha', 'de las ficha
     el.style.display = ok ? '' : 'none'; n += ok; if (ok && t.incluir !== false) v += valorTesoro(t); }); cnt.textContent = `${n} de ${P.tesoros.length} · ≈ ${Math.round(v).toLocaleString('es')} mo`; }, [['nuevo', '+ Tesoro nuevo']]);
 barraTes.querySelector('[data-b=nuevo]').onclick = () => { P.tesoros.unshift({seccion: 'Tesoro nuevo', pag: null, frase: '', monedas: {}, objetos: [], notas: [], magicos: [], valor_mo: 0, origen: 'editor', incluir: true});
   pintarTesoros(); ts.querySelector('details.tes').open = true; sucio(); };
-const listaTes = $('<div></div>'); ts.appendChild(listaTes);
+ts.appendChild(cabLista('f-tes', 38, [['Dónde'], ['Qué hay'], ['Valor', 1], ['Página']])); const listaTes = $('<div></div>'); ts.appendChild(listaTes);
 function pintarTesoros() { listaTes.innerHTML = ''; P.tesoros.forEach((t, i) => listaTes.appendChild(tarjetaTesoro(t, i))); tabs.tes[0].querySelector('small').textContent = `${P.tesoros.length}`; barraTes._filtrar(); }
 alAbrir('tes', pintarTesoros);
 

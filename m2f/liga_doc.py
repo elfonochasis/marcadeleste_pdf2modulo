@@ -1,424 +1,296 @@
-"""Documentos de una Ficha de Liga: la guía del máster (vista previa, PDF y Word) y la hoja para el informe de mesa."""
-import datetime, html, io, re, zipfile
-from xml.sax.saxutils import escape
+"""Contenido de los documentos de una Ficha de Liga: guía del máster (PDF y Word), informe de mesa, hojas de pregenerados, Hoja de Crónica y JSON.
+La guía se describe una sola vez, como lista de bloques, y de ahí salen el PDF y el Word."""
+import json, os, re
 
-from . import liga
+from . import liga, liga_param as lp
 from .liga import ESCALONES, RAMAS, RANGOS, mil
 
-e = lambda t: html.escape(str(t if t is not None else ""), quote=False)  # noqa: E731
+DOCS = [("master", "Guía del máster"), ("informe", "Informe de mesa"), ("pregenerados", "Hojas de pregenerados"), ("cronica", "Hoja de Crónica")]
+JUEGO = {"aventuras": "Aventuras en la Marca del Este", "cronicas": "Crónicas de la Marca"}
+OPCIONALES = [("Tirar 4d6 y descartar el menor", "AME p. 10", "No: arreglo fijo"), ("Clase de armadura positiva", "AME p. 12", "Libre: es solo notación"), ("Guerrero mejorado (d10 y ataques extra)", "AME p. 21", "No"), ("Clérigos con armas de filo", "AME p. 16; CRM p. 22", "No"),
+              ("Conjuros extra por Inteligencia", "AME p. 11", "No"), ("Habilidades opcionales del gnomo", "AME p. 36", "No"), ("Iniciativa individual", "AME p. 47", "No"), ("Tiradas de moral", "AME p. 47; CRM p. 68", "Sí, con el valor del bestiario y sin ajustes"),
+              ("Críticos y pifias", "AME p. 50; CRM p. 68", "Crítico: daño doble. Pifia: fallo sin más consecuencias"), ("Veneno con daño gradual en vez de muerte", "AME p. 143", "No"), ("Multiclase", "CRM p. 37", "No"), ("Habilidades secundarias", "CRM pp. 73-74", "No"),
+              ("5 PX por mo y entrenamiento de pago", "CRM p. 75", "No"), ("Objetos malditos al azar", "CRM p. 153", "No"), ("Elfo oscuro y semiorco", "AME pp. 33 y 38; CRM pp. 39-45", "Solo con permiso del Gran Maestre")]
+DE_SERIE = "En poder de un héroe vivo o revivido al final de la aventura"
 
 
 def _coma(x):
     return f"{float(x):g}".replace(".", ",")
 
 
-def _min(t):
-    return re.sub(r"(^|; )([A-ZÁÉÍÓÚÑ])", lambda m: m.group(1) + m.group(2).lower(), t).rstrip(".")
-
-
 def _pag(p):
-    return str(p) if p else "—"
+    return f" (pág. {p})" if p else ""
 
 
-def bloques(f, c=None, para="master"):
-    """El documento como lista de bloques: ("t", título), ("h", nivel, texto), ("p", texto), ("aviso", texto), ("ul", [..]), ("casillas", [..]),
-    ("tabla", cabeceras, filas, anchos %), ("salto",). En los textos, **negrita**."""
-    c = c or liga.calcular(f); pre = c["presupuesto"]; B = []
-    mons = {m["id"]: m for m in f["criaturas"]}
-    A = B.append
-    if para == "informe":
-        _informe(f, c, B); return B
-    borrador = c["errores"] or c["pendientes"]
-    A(("t", f["titulo"], f"Ficha de Liga {c['codigo']}, versión {f['version']}"))
-    A(("aviso", "Contiene los secretos de la aventura. Es solo para el máster."))
-    if borrador:
-        n = len(c["errores"]); A(("aviso", "**Borrador, no apto para competir.** " + (f"Incumple {n} {'regla' if n == 1 else 'reglas'} del reglamento. " if n else "") + ("Pendiente: " + "; ".join(x["t"] for x in c["pendientes"]) + "." if c["pendientes"] else "")))
-    o = f["original"]
-    A(("h", 1, "Datos generales"))
-    filas = [["Aventura original", ", ".join(x for x in (o.get("titulo"), o.get("publicacion"), o.get("autores")) if x) or "—"], ["Páginas que se usan", o.get("paginas") or "—"], ["Rama", RAMAS[f["rama"]][1]],
-             ["Rango y nivel de diseño", f"R{f['rango']} (niveles {RANGOS[int(f['rango'])][0]} a {RANGOS[int(f['rango'])][1]}{' o más' if int(f['rango']) == 4 else ''}), diseñada para nivel {pre['nivel_diseno']}"], ["Duración", f"{_coma(f['duracion'])} horas de juego"], ["Jugadores", "De 3 a 7"],
-             ["Letalidad declarada", f["letalidad"].capitalize()], ["Factor", _coma(f["factor"])]]
-    if f.get("adaptador"):
-        filas.append(["Adaptación", f["adaptador"]])
-    A(("tabla", None, filas, [30, 70]))
-    A(("p", "Esta ficha no sustituye a la aventura: hay que tenerla delante. Los números de página son los del PDF original."))
+def _punto(t):
+    t = str(t or "").strip()
+    return t if not t or t[-1] in ".!?…:»" else t + "."
+
+
+def _min(t):
+    return re.sub(r"(^|; )([A-ZÁÉÍÓÚÑ])(?=[a-záéíóúñ ])", lambda m: m.group(1) + m.group(2).lower(), t).rstrip(".")
+
+
+def _limpio(t):
+    """Texto de una persona dentro de un párrafo con formato: sus asteriscos no son nuestros."""
+    return str(t if t is not None else "").replace("*", "")
+
+
+def niveles(f):
+    a, b = RANGOS[int(f["rango"])]
+    return f"{a} o más" if int(f["rango"]) == 4 else f"{a} a {b}"
+
+
+def criatura(m, c, rama):
+    """Ficha compacta, como las de las aventuras: «CA: 6; DG: 1-1; Movimiento: 9 m; …»"""
+    d = [("CA", m.get("ca")), ("DG", liga.dg_texto(m.get("dg"), m.get("dg_bonus"))), ("PG", "/".join(map(str, m["pgs"])) if m.get("pgs") else m.get("pg")), ("Movimiento", m.get("mov")), ("Ataque", (f"{int(m['ba']):+d}, " if isinstance(m.get("ba"), (int, float)) else "") + (m.get("ataques") or "—")),
+         ("Salvación", m.get("ts")), ("Moral", m.get("moral")), ("PX", mil(c["criaturas"].get(m["id"], 0)))]
+    t = "; ".join(f"{k}: {_limpio(v)}" for k, v in d if v not in (None, ""))
+    return t + "." + (f" **{', '.join(m['peligros']).capitalize()}.**" if m.get("peligros") else "") + (f" *Pág. {m['pag']}.*" if m.get("pag") else "")
+
+
+def guia(f, c):
+    """Bloques de la guía: ("h", nivel, texto) · ("p", texto) · ("caja", texto) · ("ul", […]) · ("casillas", [(campo, texto)]) · ("ficha", nombre, texto)
+    · ("tabla", cabecera, filas, anchos, ancha) · ("campo", etiqueta, nombre, alto) · ("notas", título, nombre)"""
+    P = lp.de(f); pre = c["presupuesto"]; mons = {m["id"]: m for m in f["criaturas"]}; o = f["original"]; B = []; A = B.append; L = RANGOS[int(f["rango"])][0]; T = _limpio
+    chk = lambda n: {"campo": "casilla", "n": n}  # noqa: E731
+    A(("h", 1, "Introducción"))
+    A(("p", f"Esta ficha adapta *{T(o.get('titulo') or f['titulo'])}*" + (f" ({T(o['publicacion'])})" if o.get("publicacion") else "") + f" para jugarla en competición. Es para {P['jugadores_min']} a {P['jugadores_max']} aventureros de nivel {niveles(f)}, dura {_coma(f['duracion'])} horas y está ajustada a nivel {pre['nivel_diseno']}."))
+    A(("p", f"**Letalidad declarada:** {f['letalidad']}. **Factor:** {_coma(f['factor'])}." + (f" **Páginas de la aventura:** {T(o['paginas'])}." if o.get("paginas") else "")))
+    A(("p", "No sustituye a la aventura: hay que tenerla delante. Los números de página son los del PDF original."))
+    if c["errores"] or c["pendientes"]:
+        n = len(c["errores"])
+        A(("caja", "**Borrador, no apto para competir.** " + (f"Incumple {n} {'regla' if n == 1 else 'reglas'}. " if n else "") + ("Pendiente: " + "; ".join(x["t"][:1].lower() + x["t"][1:] for x in c["pendientes"]) + "." if c["pendientes"] else "")))
     if (f.get("resumen") or "").strip():
         A(("h", 1, "Resumen para el máster"))
         for x in f["resumen"].split("\n"):
-            if x.strip(): A(("p", x.strip()))
-    cons = [x for x in f.get("consideraciones") or [] if x.strip()]
+            if x.strip(): A(("p", T(x.strip())))
+    cons = [T(x) for x in f.get("consideraciones") or [] if x.strip()]
     if cons:
-        A(("h", 1, "Consideraciones de esta aventura")); A(("ul", cons))
+        A(("h", 2, "Consideraciones de esta aventura")); A(("ul", cons))
+    fn = lp.fuera_de_norma(P)
+    if fn:
+        A(("p", f"**Esta ficha se aparta del reglamento v{liga.REGLAMENTO}** en: " + "; ".join(x[:1].lower() + x[1:] for x in fn) + ". Sus resultados no se pueden comparar con los de otras ligas."))
     A(("h", 1, "Antes de empezar"))
-    L = RANGOS[int(f["rango"])][0]
-    A(("casillas", ["Leer la ficha completa y las erratas vigentes", "Preguntar si alguien ha jugado, dirigido o leído la aventura", "Comprobar que los héroes están validados, en su rango y con la última Hoja de Crónica cerrada", "Revisar los objetos que lleva cada uno",
-                    "Calcular los Puntos de Desafío y fijar el escalón", "Preguntar por el modo heroico"] + (["Sortear los objetivos personales"] if f["objetivos"] else [])))
-    A(("p", f"**Puntos de Desafío.** Cada héroe aporta 1 si está por debajo de nivel {L}, 2 a nivel {L}, 3 a nivel {L + 1}, 4 a nivel {L + 2} y 6 a partir de nivel {L + 3}. Con 3 jugadores se añade un pregenerado de nivel {L}."))
-    A(("tabla", ["Total de la mesa", "11 o menos", "De 12 a 17", "De 18 a 21", "22 o más"], [["Escalón"] + [n for _, n, _ in ESCALONES]], [24, 19, 19, 19, 19]))
-    A(("h", 1, "Hitos (40 + 10 PG)"))
-    A(("tabla", ["Hito", "Estado que se comprueba", "PG", "Momento", "PX de misión"], [[h["id"], h["enunciado"] + (f"\n**Parcial ({int(h['pg']) // 2} PG):** {h['parcial']}" if h.get("parcial") else "") + ("\nAsegura la zona: los cuerpos se pueden recuperar." if h.get("zona_asegurada") else ""), h["pg"],
-        "Al ocurrir" if h["momento"] == "inmediato" else "Al final", mil(c["mision"][h["id"]])] for h in f["hitos"]], [8, 58, 8, 13, 13]))
-    A(("h", 1, "Encuentros clave (20 PG)"))
-    A(("tabla", ["Encuentro", "Pág.", "PG", "PX"] + [n for _, n, _ in ESCALONES], [[f"**{x['id']}** {x['nombre']}", _pag(x.get("pag")), x["pg"], mil(c["encuentros"][x["id"]]["px"])] + [c["encuentros"][x["id"]]["escalado"][k] for k, _, _ in ESCALONES] for x in f["encuentros"]], [22, 6, 5, 7, 15, 15, 15, 15]))
-    A(("p", "Los PX son los mismos en los cuatro escalones. El encuentro cuenta como superado, y da sus PX, aunque no se combata."))
-    listas = [tuple("; ".join(t.strip() for t in x[k] if t.strip()) for k in ("superado", "no_supera")) for x in f["encuentros"]]
+    A(("casillas", [(f"lista_{k + 1}", x) for k, x in enumerate(["Leer la ficha completa y las erratas vigentes", "Preguntar si alguien ha jugado, dirigido o leído la aventura", "Comprobar que los héroes están validados, en su rango y con la última Hoja de Crónica cerrada", "Revisar los objetos que lleva cada uno",
+        "Calcular los Puntos de Desafío y fijar la dificultad"] + (["Preguntar por el modo heroico"] if P["heroico"] else []) + (["Sortear los objetivos personales"] if f["objetivos"] else []))]))
+    A(("h", 3, "Puntos de Desafío"))
+    A(("p", f"Cada héroe aporta 1 si está por debajo de nivel {L}, 2 a nivel {L}, 3 a nivel {L + 1}, 4 a nivel {L + 2} y 6 a partir de nivel {L + 3}. Con {P['jugadores_min']} jugadores se añade un pregenerado de nivel {L}."))
+    a, b, d = P["pd_estandar"], P["pd_fuerte"], P["pd_muy_fuerte"]
+    A(("tabla", ["Total de la mesa", "Dificultad"], [[f"{a - 1} o menos", "Débil"], [f"De {a} a {b - 1}", "Estándar"], [f"De {b} a {d - 1}", "Fuerte"], [f"{d} o más", "Muy fuerte"]], [55, 45], False))
+    if P["heroico"]:
+        A(("p", f"**Modo heroico.** Si todos lo aceptan, se juega un escalón por encima. Vale {P['pg_heroico']} PG si se logran todos los hitos primarios. No se puede elegir en Muy fuerte."))
+    A(("h", 1, "Hitos"))
+    A(("p", f"Los primarios suman {P['pg_primarios']} PG y los secundarios {P['pg_secundarios']}. Se puntúa el resultado, sea cual sea el método."))
+    for h in f["hitos"]:
+        A(("h", 3, f"{h['id']}. {h['pg']} PG"))
+        A(("casillas", [("logrado_" + h["id"], "**" + _punto(T(h["enunciado"])) + "**")]))
+        A(("p", ("Se comprueba en cuanto ocurre." if h["momento"] == "inmediato" else "Se comprueba al final.") + (f" Da {mil(c['mision'][h['id']])} PX de misión." if c["mision"][h["id"]] else "") + (" Al lograrlo, la zona queda asegurada y se pueden recuperar los cuerpos." if h.get("zona_asegurada") else "")
+           + (f"\n**Parcial ({int(h['pg']) // 2} PG):** {_punto(T(h['parcial']))}" if (h.get("parcial") or "").strip() else "")))
+    A(("h", 1, "Encuentros clave"))
+    A(("p", f"Suman {P['pg_encuentros']} PG. Un encuentro cuenta como superado, y da sus PX, aunque no se combata. Los PX son los mismos en las cuatro dificultades."))
+    listas = [tuple("; ".join(T(t.strip()) for t in x[k] if t.strip()) for k in ("superado", "no_supera")) for x in f["encuentros"]]
     comun = max(set(listas), key=listas.count) if listas else None
     if comun and listas.count(comun) > 1 and comun[0]:
-        A(("p", f"**Lo supera**, si no se dice otra cosa: {_min(comun[0])}."))
-        if comun[1]:
-            A(("p", f"**No lo supera:** {_min(comun[1])}."))
+        A(("p", f"**Lo supera**, si no se dice otra cosa: {_min(comun[0])}." + (f" **No lo supera:** {_min(comun[1])}." if comun[1] else "")))
     else:
         comun = None
+    vistas = set()
     for x, ls in zip(f["encuentros"], listas):
-        if ls == comun and not (x.get("formas") or "").strip() and not (x.get("notas") or "").strip():
-            continue
-        A(("h", 2, f"{x['id']}. {x['nombre']}"))
-        if ls != comun:
-            A(("p", f"**Lo supera:** {_min(ls[0])}."))
-            if ls[1]:
-                A(("p", f"**No lo supera:** {_min(ls[1])}."))
-        fo = [t.strip() for t in (x.get("formas") or "").split("\n") if t.strip()]
-        if fo:
-            A(("p", ("**Bloquea el avance. Formas de superarlo:** " if x.get("bloquea") else "**Formas de superarlo:** ") + "; ".join(fo) + "."))
+        i = x["id"]; ce = c["encuentros"][i]
+        A(("h", 2, f"{i}. {T(x['nombre'])}"))
+        A(("casillas", [("superado_" + i, f"**{x['pg']} PG** y {mil(ce['px'])} PX. {'Página ' + str(x['pag']) + '.' if x.get('pag') else ''}")]))
         if (x.get("notas") or "").strip():
-            A(("p", "**Nota:** " + x["notas"].strip()))
-    usados = [q["id"] for x in f["encuentros"] + f.get("opcionales", []) for q in x.get("criaturas") or []]
-    cr = [m for m in f["criaturas"] if m["id"] in usados]
-    if cr:
-        A(("h", 1, "Criaturas"))
-        A(("tabla", ["Criatura", "DG", "PG", "CA", "BA", "Ataques", "TS", "Mov.", "Moral", "PX", "Pág."], [[f"**{m['nombre']}**" + (f"\n{', '.join(m['peligros']).capitalize()}" if m.get("peligros") else ""), liga.dg_texto(m["dg"], m.get("dg_bonus")), "/".join(map(str, m["pgs"])) if m.get("pgs") else m["pg"], m["ca"] if m["ca"] is not None else "—",
-            f"+{m['ba']}" if isinstance(m.get("ba"), int) and m["ba"] >= 0 else m.get("ba") or "—", m.get("ataques") or "—", m.get("ts") or "—", m.get("mov") or "—", m.get("moral") if m.get("moral") is not None else "—", mil(c["criaturas"][m["id"]]), _pag(m.get("pag"))] for m in cr], [19, 6, 8, 5, 5, 20, 9, 8, 8, 6, 6]))
-        A(("p", "Los puntos de golpe son fijos en todas las mesas." + (" Los PX de Crónicas ya incluyen DG × PG." if f["rama"] == "cronicas" else "")))
-    A(("h", 1, "Lotes de tesoro (20 PG)"))
-    A(("tabla", ["Lote", "Dónde", "Qué es", "mo", "Pág."], [[f"**{x['id']}**" + ("\nExcepcional" if x["tipo"] == "excepcional" else ""), x["ubicacion"] + (f"\nReubicable: {x['reubicable']}" if x.get("reubicable") else ""), x["contenido"] + (f"\n{x['condicion']}" if x.get("condicion") and x["condicion"] != "En poder de un héroe vivo o revivido al final de la aventura" else ""), mil(x["mo"]), _pag(x.get("pag"))] for x in f["lotes"]] + [["**Total**", "", "", f"**{mil(c['tesoro'])}**", ""]], [14, 32, 38, 9, 7]))
-    A(("p", "Cada lote vale 2 PG si al final está en poder de un héroe vivo o revivido. 1 mo da 1 PX."))
-    mag = f.get("magicos") or []
-    if mag:
-        A(("h", 2, "Objetos mágicos"))
-        A(("p", "No son lotes ni dan PX. Se reparten con el procedimiento del apartado 8.3 del reglamento, por este orden."))
-        A(("tabla", ["Objeto", "Dónde", "Pág.", "Se reparte"], [[m["nombre"], m.get("donde") or "—", _pag(m.get("pag")), ("Sí" + (", consumible" if m.get("consumible") else "") if m.get("reparto") else "No") + (f". {m['nota']}" if m.get("nota") else "")] for m in mag], [34, 34, 8, 24]))
-    dec = [a for a in f["ambiguedades"] if a.get("hecha") and not a.get("descartada")]; sin = [a for a in f["ambiguedades"] if not a.get("hecha")]
-    if dec or sin:
-        A(("h", 1, "Ambigüedades cerradas"))
-        A(("p", "Lo que el texto deja abierto se juega así en todas las mesas."))
-        if dec:
-            A(("tabla", ["Pág.", "Dónde", "Qué dejaba abierto", "Se juega así"], [[_pag(a.get("pag")), a.get("donde") or "", a["titulo"], a["decision"]] for a in dec], [7, 25, 25, 43]))
-        if sin:
-            A(("aviso", f"Quedan {len(sin)} sin decidir: " + "; ".join(f"{a['titulo'].lower()} ({a.get('donde') or 'general'}{', pág. ' + str(a['pag']) if a.get('pag') else ''})" for a in sin[:12]) + ("…" if len(sin) > 12 else ".")))
-    if f.get("opcionales") or (f.get("errantes") or "").strip():
-        A(("h", 1, "Contenido opcional y encuentros errantes"))
+            A(("caja", _punto(T(x["notas"].strip()))))
+        for q in x.get("criaturas") or []:
+            m = mons.get(q["id"])
+            if not m:
+                continue
+            if m["id"] in vistas:
+                cuantos = f" ({q['n']})" if int(q.get("n") or 1) > 1 else ""
+                A(("p", f"**{T(m['nombre'])}{cuantos}:** la ficha está más arriba."))
+            else:
+                vistas.add(m["id"]); A(("ficha", T(m["nombre"]) + (f" ({q['n']})" if int(q.get("n") or 1) > 1 else ""), criatura(m, c, f["rama"])))
+        if x.get("criaturas"):
+            A(("campo", "PG en juego", "pg_" + i, 16))
+        esc = [ce["escalado"][k] for k, _ in ESCALONES]
+        if len(set(esc)) > 1:
+            A(("tabla", None, [[f"**{n}**", T(v)] for (_, n), v in zip(ESCALONES, esc)], [26, 74], False))
+        if ls != comun:
+            A(("p", f"**Lo supera:** {_min(ls[0])}." + (f" **No lo supera:** {_min(ls[1])}." if ls[1] else "")))
+        fo = [T(t.strip()) for t in (x.get("formas") or "").split("\n") if t.strip()]
+        if fo:
+            A(("p", ("**Bloquea el avance. Se supera:** " if x.get("bloquea") else "**Formas de superarlo:** ") + "; ".join(_min(t) for t in fo) + "."))
+    if P["d_opcional"] and (f.get("opcionales") or (f.get("errantes") or "").strip()):
+        A(("h", 1, "Contenido opcional"))
         if f.get("opcionales"):
             A(("p", "Sigue en la aventura, pero no puntúa ni da PX."))
-            A(("ul", [f"{x['nombre']}" + (f" (pág. {x['pag']})" if x.get("pag") else "") + (f". {x['motivo']}" if x.get("motivo") else "") for x in f["opcionales"]]))
+            A(("ul", [f"{T(x['nombre'])}{_pag(x.get('pag'))}." + (f" {_punto(T(x['motivo']))}" if (x.get("motivo") or "").startswith("Demasiado") else "") for x in f["opcionales"]]))
         if (f.get("errantes") or "").strip():
-            A(("p", "**Errantes, en secuencia fija:**")); A(("ul", [x.strip() for x in f["errantes"].split("\n") if x.strip()]))
-    A(("h", 1, "Presupuesto de oro y PX"))
-    A(("tabla", ["Concepto", "Presupuesto", "Esta aventura"], [["Tesoro (mo y PX)", f"{mil(pre['tesoro'])} (de {mil(pre['min'])} a {mil(pre['max'])})", mil(c["tesoro"])], ["PX de encuentros", "Los del manual", mil(c["px_encuentros"])], ["PX de misión", "Lo que falta", mil(sum(c["mision"].values()))], ["**Total**", f"**{mil(pre['px'])}**", f"**{mil(c['px_total'])}**"]], [40, 32, 28]))
-    A(("p", f"Con todo conseguido, cada uno de cinco héroes gana unos {mil(c['px_heroe'])} PX."))
+            A(("h", 3, "Encuentros errantes, en este orden")); A(("casillas", [(f"errante_{k + 1}", _punto(T(x.strip()))) for k, x in enumerate(t for t in f["errantes"].split("\n") if t.strip())]))
+    A(("h", 1, "Lotes de tesoro"))
+    A(("p", f"Cada lote vale {P['pg_lote']} PG si al final está en poder de un héroe vivo o revivido. Una moneda de oro da 1 PX."))
+    A(("tabla", ["", "Lote", "Dónde está", "Qué es", "mo", "Pág."], [[chk("lote_" + x["id"]), f"**{x['id']}**" + ("\n*excepcional*" if x["tipo"] == "excepcional" else ""), T(x["ubicacion"]) + (f"\n*Si no pasan por ahí:* {T(x['reubicable'])}" if (x.get("reubicable") or "").strip() else ""),
+        T(x["contenido"]) + (f"\n*{T(x['condicion'])}*" if (x.get("condicion") or DE_SERIE).strip() != DE_SERIE else ""), mil(x["mo"] or 0), str(x.get("pag") or "")] for x in f["lotes"]] + [["", "", "**Total**", "", f"**{mil(c['tesoro'])}**", ""]], [5, 13, 32, 34, 10, 6], True))
+    mag = f.get("magicos") or []
+    if mag:
+        A(("h", 2, "Objetos mágicos")); A(("p", "No son lotes ni dan PX. Se asignan por este orden, con el procedimiento del apartado 8.3 del reglamento."))
+        A(("tabla", ["", "Objeto", "Dónde está", "Se reparte", "Pág."], [[chk(f"objeto_{k + 1}"), T(m["nombre"]), T(m.get("donde") or "—"), ("Sí" + (", consumible" if m.get("consumible") else "") if m.get("reparto") else "No") + (f". {T(m['nota'])}" if m.get("nota") else ""), str(m.get("pag") or "")] for k, m in enumerate(mag)], [5, 34, 32, 23, 6], True))
+    dec = [a for a in f["ambiguedades"] if a.get("hecha") and not a.get("descartada")]; sin = [a for a in f["ambiguedades"] if not a.get("hecha")]
+    if dec or sin:
+        A(("h", 1, "Ambigüedades cerradas")); A(("p", "Lo que el texto deja abierto se juega así en todas las mesas."))
+        for a in dec:
+            A(("p", f"**{T(a.get('donde') or a['titulo'])}{_pag(a.get('pag'))}.** {T(a['titulo']) + ': ' if a.get('donde') else ''}{_punto(T(a['decision']))}"))
+        if sin:
+            A(("caja", f"Quedan {len(sin)} sin decidir: " + "; ".join(f"{T(a['titulo'])[:1].lower() + T(a['titulo'])[1:]} ({T(a.get('donde') or 'general')}{', pág. ' + str(a['pag']) if a.get('pag') else ''})" for a in sin[:12]) + ("…" if len(sin) > 12 else ".")))
+    A(("h", 1, "Criterios fijados"))
+    for x in f["criterios"]:
+        if (x.get("pregunta") or "").strip():
+            A(("p", f"**{T(x['pregunta'].strip())}** {_punto(T(x.get('respuesta')))}"))
     if f["objetivos"]:
         A(("h", 1, "Objetivos personales")); A(("p", "Uno por héroe como máximo, por sorteo y en secreto."))
-        A(("tabla", ["", "Condición", "PG"], [[f"OP{k + 1}", x["condicion"], x["pg"]] for k, x in enumerate(f["objetivos"])], [10, 78, 12]))
-    A(("h", 1, "Criterios fijados"))
-    A(("tabla", ["Pregunta", "Respuesta"], [[x["pregunta"], x["respuesta"]] for x in f["criterios"] if x.get("pregunta")], [42, 58]))
-    A(("h", 1, "Final, relevos y favores"))
-    A(("p", "**Si se acaba el tiempo.** " + (f["final_por_tiempo"] or ""))); A(("p", "**Entrada de un relevo.** " + (f["relevos"] or "")))
+        A(("casillas", [(f"objetivo_{k + 1}", f"**OP{k + 1}, {x['pg']} PG.** {_punto(T(x['condicion']))}") for k, x in enumerate(f["objetivos"])]))
+    A(("h", 1, "Final de la partida"))
+    A(("p", f"Avisa a {P['aviso']} minutos del límite. Si el tiempo se acaba en mitad de un combate, se juegan como mucho {P['asaltos']} asaltos más."))
+    A(("p", "**Si se acaba el tiempo.** " + _punto(T(f["final_por_tiempo"])))); A(("p", "**Entrada de un relevo.** " + _punto(T(f["relevos"]))))
     if (f.get("favor") or "").strip():
-        A(("p", "**Favor especial (1 de Renombre).** " + f["favor"]))
-    A(("p", "**Avisa** a 15 minutos del límite. Si el tiempo se acaba en mitad de un combate, se juegan como mucho 3 asaltos más."))
-    if f["pregenerados"]:
-        A(("h", 1, "Pregenerados"))
-        A(("tabla", ["Héroe", "FUE", "DES", "CON", "INT", "SAB", "CAR", "PG", "BA", "Salvaciones", "Equipo y conjuros"], [[f"**{x['nombre']}**\n{x['clase']} de nivel {x['nivel']}"] + [x["car"].get(k, "") for k in liga.CARAC] + [x["pg"], f"+{x['ba']}", x.get("ts") or "", (x.get("equipo") or "").capitalize() + (f"\nConjuros: {x['conjuros']}" if x.get("conjuros") else "")] for x in f["pregenerados"]], [18, 6, 6, 6, 6, 6, 6, 5, 5, 15, 21]))
-        if f["rama"] == "aventuras":
-            A(("p", "Salvaciones por este orden: veneno, varitas, parálisis, aliento y conjuros. Características con el arreglo fijo de la liga y PG según el apartado 4 del reglamento."))
-        else:
-            A(("p", "Características con el arreglo fijo de la liga y PG según el apartado 4 del reglamento."))
+        A(("p", "**Favor especial (1 de Renombre).** " + _punto(T(f["favor"]))))
+    A(("p", f"**Informe.** Se registra en la web en un plazo de {P['plazo']} {'día' if P['plazo'] == 1 else 'días'}. Cada muerte resta {P['pen_muerte']} PG a su jugador."))
+    if P["d_presupuesto"]:
+        A(("h", 2, "Presupuesto de oro y PX"))
+        A(("tabla", ["", "Previsto", "Aquí"], [["Tesoro", mil(pre["tesoro"]), mil(c["tesoro"])], ["Encuentros", "—", mil(c["px_encuentros"])], ["Misión", "lo que falte", mil(sum(c["mision"].values()))], ["**Total de PX**", f"**{mil(pre['px'])}**", f"**{mil(c['px_total'])}**"]], [40, 32, 28], False))
+        A(("p", f"Con todo conseguido, cada uno de {c['heroes']} héroes gana unos {mil(c['px_heroe'])} PX."))
+    if P["d_opcionales"]:
+        k = "AME" if f["rama"] == "aventuras" else "CRM"
+        A(("h", 1, "Reglas opcionales de los manuales")); A(("tabla", ["Regla", "Dónde", "En la liga"], [[r, "; ".join(x for x in d.split("; ") if x.startswith(k)), v] for r, d, v in OPCIONALES if k in d], [42, 20, 38], True))
+    if P["d_pregenerados"] and f["pregenerados"]:
+        A(("h", 1, "Pregenerados")); A(("p", "Cada uno tiene su hoja aparte, para dársela al jugador."))
+        A(("tabla", ["Héroe", "FUE", "DES", "CON", "INT", "SAB", "CAR", "PG", "CA", "BA", "Salvaciones", "Equipo y conjuros"], [[f"**{T(x['nombre'])}**\n{x['clase']} de nivel {x['nivel']}"] + [str(x["car"].get(k, "")) for k in liga.CARAC] + [str(x["pg"]), str(x.get("ca", "")), f"{int(x['ba'] or 0):+d}", T(x.get("ts") or ""), T(x.get("equipo") or "")[:1].upper() + T(x.get("equipo") or "")[1:] + (f"\n*Conjuros:* {T(x['conjuros'])}" if x.get("conjuros") else "")]
+            for x in f["pregenerados"]], [18, 5.6, 5.6, 5.8, 5.6, 5.6, 5.6, 5, 5, 5, 13, 20], True))
+        A(("p", ("Salvaciones por este orden: veneno, varitas, parálisis, aliento y conjuros. " if f["rama"] == "aventuras" else "") + "Las características usan el arreglo fijo de la liga y los PG, la regla del apartado 4 del reglamento."))
+    if P["d_notas"]:
+        A(("notas", "Notas del máster", "notas"))
     return B
 
 
-def _informe(f, c, B):
-    """Hoja en blanco para apuntar en la mesa lo que luego pide el informe de la web."""
-    A = B.append; r = "☐"
-    A(("t", "Informe de mesa", f"{c['codigo']}  {f['titulo']}, versión {f['version']}"))
-    A(("tabla", None, [["Fecha", "", "Máster", ""], ["Presencial u online", "", "Compañía", ""], ["Puntos de Desafío", "", "Escalón", ""], ["Modo heroico", "☐ Sí   ☐ No", "Duración real", ""]], [20, 30, 20, 30]))
-    A(("h", 1, "Mesa"))
-    A(("tabla", ["Jugador", "Héroe", "Nivel", "Objetivo personal", "Muertes (dónde)", "Vía", "Notas"], [[""] * 7 for _ in range(7)], [17, 17, 7, 15, 16, 6, 22]))
-    A(("h", 1, "Hitos")); A(("p", "Apunta en «Orden» el número de paso en que se logró cada hito inmediato y cada encuentro."))
-    A(("tabla", ["", "Hito", "PG", "Logrado", "Parcial", "Orden"], [[h["id"], h["enunciado"], h["pg"], r, r if h.get("parcial") else "—", "" if h["momento"] == "inmediato" else "final"] for h in f["hitos"]], [7, 57, 7, 10, 9, 10]))
-    A(("h", 1, "Encuentros"))
-    A(("tabla", ["", "Encuentro", "PG", "PX", "Superado", "Orden"], [[x["id"], x["nombre"], x["pg"], mil(c["encuentros"][x["id"]]["px"]), r, ""] for x in f["encuentros"]], [7, 53, 7, 11, 12, 10]))
-    A(("h", 1, "Lotes en poder del grupo al final"))
-    A(("tabla", ["", "Dónde", "mo", "Lo tienen"], [[x["id"], x["ubicacion"], mil(x["mo"]), r] for x in f["lotes"]], [8, 64, 14, 14]))
-    A(("h", 1, "Votación de reconocimiento")); A(("p", "Cada jugador ordena en secreto a los demás, del mejor al peor. El máster no vota."))
-    A(("tabla", ["Votante", "1.º", "2.º", "3.º", "4.º", "5.º", "6.º"], [[""] * 7 for _ in range(7)], [22, 13, 13, 13, 13, 13, 13]))
-    A(("h", 1, "Decisiones improvisadas e incidencias")); A(("tabla", None, [[""]] * 6, [100]))
+def datos_portada(f, c):
+    P = lp.de(f); col = P["color"] if P["color"] != "rango" else None
+    from .liga_pdf import POR_RANGO
+    gan = (f.get("gancho") or "").strip() or f"Ficha de competición con hitos, encuentros, tesoro y criterios ya decididos, para que todas las mesas jueguen la misma aventura. Contiene sus secretos: es solo para el máster."
+    return {"titulo": f["titulo"], "liga": P["liga"], "codigo": c["codigo"], "subtitulo": f"AVENTURA PARA PERSONAJES DE NIVEL {niveles(f).upper()}", "banda": ["Ficha de competición para", JUEGO[f["rama"]]], "gancho": gan, "color": col or POR_RANGO[int(f["rango"])]}
 
 
-# ------------------------------------------------------------------ HTML y PDF
-CSS = """body{font-family:sans-serif;font-size:9.5pt;line-height:1.4;color:#17232d}h1{font-size:14pt;color:#1d5f96;margin:16pt 0 5pt;border-bottom:1pt solid #1d5f96;padding-bottom:2pt}h2{font-size:10.5pt;margin:9pt 0 2pt}
-.tit{font-size:22pt;font-weight:bold;color:#1d5f96;margin:0}.sub{font-size:11pt;color:#4d606e;margin:2pt 0 8pt}p{margin:3pt 0 5pt}table{border-collapse:collapse;width:100%;margin:4pt 0 8pt}td,th{border:0.6pt solid #b8c8d4;padding:3pt 4pt;text-align:left;vertical-align:top;font-size:8.6pt}
-th{background-color:#e2eef8;font-weight:bold}ul{margin:3pt 0 6pt;padding-left:15pt}li{margin:0 0 2pt}.aviso{background-color:#fdf0cf;padding:5pt 7pt;margin:4pt 0 7pt}"""
+def imagen_portada(carpeta):
+    r = os.path.join(carpeta, "portada.jpg") if carpeta else ""
+    return r if r and os.path.isfile(r) else None
 
 
-def _neg(t):
-    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", e(t)).replace("\n", "<br>")
+def _creditos(g, f, c, P):
+    """Segunda página: título, créditos e índice. El índice se rellena al final, cuando se saben las páginas."""
+    p = g.pagina(); t = g.lineas(f["titulo"], 34, g.ancho - 40, "u"); y = 118
+    for l in t:
+        g.linea(l, g.IZQ, y, g.ancho, 34, alinea="c"); y += 38
+    for s, e, tam in ((P["liga"], "u", 15), (f"{c['codigo']}, versión {f['version']}", "i", 13)):
+        g.linea(g.lineas(s, tam, g.ancho, e)[0], g.IZQ, y + 4, g.ancho, tam, alinea="c"); y += 22
+    y += 22; g.escribe(g.IZQ, y, "Créditos", "u", 13); y += 17; o = f["original"]
+    for k, v in (("Aventura original", ", ".join(x for x in (o.get("titulo"), o.get("publicacion")) if x)), ("Autoría de la aventura", o.get("autores")), ("Adaptación a competición", f.get("adaptador")), ("Prueba de juego", (f.get("prueba") or {}).get("master") if (f.get("prueba") or {}).get("hecha") else ""), ("Reglas", f"reglamento v{liga.REGLAMENTO}, rama {RAMAS[f['rama']][1]}"), ("Fecha", "/".join(reversed((f.get("creada") or "").split("-"))))):
+        if v:
+            for l in g.lineas(f"**{k}:** {_limpio(v)}", 11, g.ancho):
+                g.linea(l, g.IZQ, y, g.ancho, 11, alinea="i"); y += 13.5
+    y += 8
+    for l in g.lineas("Documento de aficionados para el juego organizado. Cita páginas y no reproduce el texto de la aventura, que pertenece a sus autores.", 10, g.ancho, "i"):
+        g.linea(l, g.IZQ, y, g.ancho, 10); y += 12
+    return p.number, y + 28
 
 
-def cuerpo_html(bl):
-    o = []
-    for b in bl:
+def _indice(g, p, y):
+    g.cierra(); viejo = g.p.number; p = g.p = g.doc[p]; g.escribe(g.IZQ, y, "Índice", "u", 13); y += 19; l = [x for x in g.indice if x[0] == 1]; mitad = max(1, -(-len(l) // 2))
+    for k, (_, t, pg, yy) in enumerate(l):
+        x = g.IZQ + (g.col + g.CALLE) * (k // mitad); yl = y + (k % mitad) * 16; n = str(pg + 1); a = g.escribe(x, yl, t, "r", 11); b = x + g.col - g.largo(n, "r", 11)
+        while a + 6 < b:
+            g.escribe(b - 5, yl, ".", "r", 11, (.55, .54, .52)); b -= 5
+        g.escribe(x + g.col - g.largo(n, "r", 11), yl, n, "r", 11); p.insert_link({"kind": g.mu.LINK_GOTO, "from": g.mu.Rect(x, yl - 11, x + g.col, yl + 4), "page": pg, "to": g.mu.Point(0, max(0, yy - 20))})
+    g.cierra(); g.p = g.doc[viejo]
+
+
+def pie_de(f, c):
+    return f"{c['codigo']}, {f['titulo']}, versión {f['version']}" + (", borrador" if c["errores"] or c["pendientes"] else "")
+
+
+def pdf_guia(f, c, carpeta=None, solo_portada=False):
+    from .liga_pdf import Motor, portada
+    P = lp.de(f); g = Motor(P["letra"], P["rellenable"], f"{c['codigo']} {f['titulo']}"); cred = None
+    if P["portada"] or solo_portada:
+        portada(g, **datos_portada(f, c), imagen=imagen_portada(carpeta))
+        if solo_portada:
+            g.cierra(); return g.doc.tobytes(deflate=True)
+    if P["d_indice"]:
+        cred = _creditos(g, f, c, P)
+    g.pagina(); bl = guia(f, c); ancha = lambda i: 0 <= i < len(bl) and bl[i][0] == "tabla" and bl[i][4]  # noqa: E731
+    for i, b in enumerate(bl):
         k = b[0]
-        if k == "t":
-            o.append(f'<p class="tit">{e(b[1])}</p><p class="sub">{e(b[2])}</p>')
+        # el titular y la entradilla de una tabla ancha, y el párrafo que la cierra, van también a lo ancho
+        if k == "h" and (ancha(i + 1) or bl[min(i + 1, len(bl) - 1)][0] == "p" and ancha(i + 2)):
+            g.a_lo_ancho(b[2], b[1])
+        elif k == "p" and (ancha(i + 1) or ancha(i - 1)):
+            g.a_lo_ancho(b[1])
         elif k == "h":
-            o.append(f"<h{b[1]}>{e(b[2])}</h{b[1]}>")
-        elif k == "p":
-            o.append(f"<p>{_neg(b[1])}</p>")
-        elif k == "aviso":
-            o.append(f'<p class="aviso">{_neg(b[1])}</p>')
-        elif k in ("ul", "casillas"):
-            o.append("<ul>" + "".join(f"<li>{_neg(x)}</li>" for x in b[1]) + "</ul>")
-        elif k == "tabla":
-            cab, filas, an = b[1:]
-            o.append("<table>" + ("<tr>" + "".join(f'<th style="width:{w}%">{_neg(x)}</th>' for x, w in zip(cab, an)) + "</tr>" if cab else "")
-                     + "".join("<tr>" + "".join(f'<td style="width:{w}%">{_neg(x) or "&nbsp;"}</td>' for x, w in zip(r, an)) + "</tr>" for r in filas) + "</table>")
-    return "".join(o)
-
-
-def a_html(bl, titulo):
-    css = CSS + "@media screen{html{background:#dfe7ed}body{max-width:780px;margin:18px auto;background:#fff;padding:42px 50px;font-size:14.5px}td,th{font-size:13px}h1{font-size:21px}h2{font-size:16px}.tit{font-size:34px}.sub{font-size:16px}}@media print{h1,h2{break-after:avoid}tr{break-inside:avoid}}@media (max-width:640px){body{padding:16px;margin:0;overflow-x:auto}}"
-    return f'<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{e(titulo)}</title><style>{css}</style></head><body>{cuerpo_html(bl)}</body></html>'
-
-
-AZUL, TINTA, GRIS, LINEA = (.114, .373, .588), (.09, .137, .176), (.3, .376, .431), (.72, .78, .83)
-
-
-class _Pagina:
-    """Maquetador sencillo sobre PyMuPDF: párrafos con negritas, listas y tablas con cabecera repetida que no parten las filas."""
-    IZQ, ARR, ABA = 42, 44, 52
-
-    def __init__(self):
-        import pymupdf
-        self.mu = pymupdf; self.doc = pymupdf.open(); self.f = {False: pymupdf.Font("helv"), True: pymupdf.Font("hebo")}
-        self.hoja = pymupdf.paper_rect("a4"); self.ancho = self.hoja.width - 2 * self.IZQ; self.fin = self.hoja.height - self.ABA
-        self.p = None; self.anchos = {}; self.nueva()
-
-    def _cierra(self):
-        if self.p is not None:
-            for (col, tw) in self.tw.items():
-                tw.write_text(self.p, color=col)
-
-    def nueva(self):
-        self._cierra(); self.p = self.doc.new_page(width=self.hoja.width, height=self.hoja.height); self.tw = {}; self.y = self.ARR
-
-    def largo(self, t, tam, neg):
-        k = (t, neg)
-        if k not in self.anchos:
-            self.anchos[k] = self.f[neg].text_length(t, fontsize=1)
-        return self.anchos[k] * tam
-
-    def lineas(self, t, tam, ancho, negrita=False):
-        """Parte el texto en líneas de [(trozo, negrita)]."""
-        out = []
-        for parr in str(t if t is not None else "").split("\n"):
-            lin, w = [], 0
-            for k, tr in enumerate(re.split(r"\*\*(.+?)\*\*", parr)):
-                neg = negrita or bool(k % 2)
-                for pal in re.findall(r"\S+\s*|\s+", tr):
-                    solo = pal.rstrip(); lp = self.largo(solo, tam, neg)
-                    if lin and w + lp > ancho:
-                        out.append(lin); lin, w = [], 0
-                    while lp > ancho and len(solo) > 1:          # palabra más larga que la columna
-                        n = max(1, next((i for i in range(min(len(solo), int(ancho / tam * 4) + 2), 0, -1) if self.largo(solo[:i], tam, neg) <= ancho), 1))
-                        out.append([(solo[:n], neg)]); solo = pal = solo[n:]; lp = self.largo(solo, tam, neg)
-                    lin.append((pal, neg)); w += self.largo(pal, tam, neg)
-            out.append(lin)
-        return out
-
-    def pinta(self, lin, x, y, tam, color=TINTA):
-        for t, neg in lin:
-            for k, tr in enumerate(re.split("(☐)", t)):
-                if tr == "☐":
-                    self.p.draw_rect(self.mu.Rect(x, y - tam * .78, x + tam * .8, y + tam * .02), color=GRIS, width=.7); x += tam * 1.05
-                elif tr:
-                    if color not in self.tw:
-                        self.tw[color] = self.mu.TextWriter(self.hoja)
-                    self.tw[color].append((x, y), tr, font=self.f[neg], fontsize=tam); x += self.largo(tr, tam, neg)
-
-    def parrafo(self, t, tam=9.5, color=TINTA, neg=False, antes=0, despues=5, sangria=0, vin=None, fondo=None, junto=0):
-        ls = self.lineas(t, tam, self.ancho - sangria - (14 if fondo else 0), neg); alto = tam * 1.38
-        if self.y > self.ARR:
-            self.y += antes
-        if self.y + alto * min(len(ls), 40 if fondo else 2) + junto + (10 if fondo else 0) > self.fin:
-            self.nueva()
-        if fondo:
-            self.p.draw_rect(self.mu.Rect(self.IZQ, self.y, self.IZQ + self.ancho, self.y + alto * len(ls) + 10), color=None, fill=fondo); self.y += 5
-        for k, l in enumerate(ls):
-            if self.y + alto > self.fin:
-                self.nueva()
-            if vin and not k:
-                self.pinta([(vin, False)], self.IZQ + sangria - 11, self.y + tam, tam, color)
-            self.pinta(l, self.IZQ + sangria + (7 if fondo else 0), self.y + tam, tam, color); self.y += alto
-        self.y += despues + (5 if fondo else 0)
-
-    def tabla(self, cab, filas, anchos, tam=8.6):
-        xs = [self.IZQ]
-        for w in anchos:
-            xs.append(xs[-1] + self.ancho * w / sum(anchos))
-        alto = tam * 1.3
-        def mide(r, neg=False):
-            c = [self.lineas(t, tam, xs[k + 1] - xs[k] - 7, neg) for k, t in enumerate(r)]
-            return c, max(max(len(l) for l in c) * alto + 6, 17)
-        def fila(c, h, fondo=None):
-            for k, l in enumerate(c):
-                self.p.draw_rect(self.mu.Rect(xs[k], self.y, xs[k + 1], self.y + h), color=LINEA, width=.6, fill=fondo)
-                for j, x in enumerate(l):
-                    self.pinta(x, xs[k] + 3.5, self.y + 3 + tam * .95 + j * alto, tam)
-            self.y += h
-        cb = mide(cab, True) if cab else None
-        pinta_cab = lambda: cb and fila(*cb, (.886, .933, .973))  # noqa: E731
-        med = [mide(r) for r in filas]
-        if self.y + (cb[1] if cb else 0) + (med[0][1] if med else 0) > self.fin:
-            self.nueva()
-        pinta_cab()
-        util = self.fin - self.ARR - (cb[1] if cb else 0)
-        for c, h in med:
-            while h > util:                                       # una fila más alta que la página se parte
-                n = int((util - 6) // alto)
-                if self.y > self.ARR + (cb[1] if cb else 0) + 1:
-                    self.nueva(); pinta_cab()
-                fila([l[:n] for l in c], util); c = [l[n:] or [[]] for l in c]; h = max(len(l) for l in c) * alto + 6; self.nueva(); pinta_cab()
-            if self.y + h > self.fin:
-                self.nueva(); pinta_cab()
-            fila(c, h)
-        self.y += 9
-
-
-def a_pdf(bl, pie):
-    g = _Pagina()
-    for b in bl:
-        k = b[0]
-        if k == "t":
-            g.parrafo(b[1], 22, AZUL, True, despues=1); g.parrafo(b[2], 11, GRIS, despues=8)
-        elif k == "h" and b[1] == 1:
-            g.parrafo(b[2], 14, AZUL, True, antes=11, despues=2, junto=46); g.p.draw_line((g.IZQ, g.y), (g.IZQ + g.ancho, g.y), color=AZUL, width=.9); g.y += 6
-        elif k == "h":
-            g.parrafo(b[2], 10.5, TINTA, True, antes=5, despues=2, junto=28)
+            g.titular(b[2], b[1])
         elif k == "p":
             g.parrafo(b[1])
-        elif k == "aviso":
-            g.parrafo(b[1], fondo=(.992, .941, .812), despues=7)
-        elif k in ("ul", "casillas"):
-            for x in b[1]:
-                g.parrafo(x, sangria=15, vin="•" if k == "ul" else "☐", despues=1.5)
-            g.y += 4
-        elif k == "tabla":
-            g.tabla(*b[1:])
-    g._cierra()
-    for n, p in enumerate(g.doc):
-        tw = g.mu.TextWriter(g.hoja); t = f"{n + 1} / {len(g.doc)}"
-        tw.append((g.IZQ, g.hoja.height - 26), pie[:105], font=g.f[False], fontsize=8); tw.append((g.IZQ + g.ancho - g.largo(t, 8, False), g.hoja.height - 26), t, font=g.f[False], fontsize=8)
-        tw.write_text(p, color=GRIS)
-    g.doc.set_metadata({"title": pie, "creator": "marca2foundry"})
-    try:
-        g.doc.subset_fonts()
-    except Exception:       # sin fontTools: el PDF pesa algo más, nada más
-        pass
-    return g.doc.tobytes(garbage=3, deflate=True)
-
-
-# ------------------------------------------------------------------ Word (.docx), sin dependencias
-W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
-ANCHO = 9900    # ancho útil en veinteavos de punto (A4 con márgenes de 1,8 cm)
-
-
-def _runs(t, extra=""):
-    o = []
-    for k, trozo in enumerate(re.split(r"\*\*(.+?)\*\*", str(t if t is not None else ""))):
-        if trozo:
-            pr = ("<w:b/>" if k % 2 else "") + extra
-            for j, l in enumerate(trozo.split("\n")):
-                l = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", l)
-                o.append(f"<w:r>{f'<w:rPr>{pr}</w:rPr>' if pr else ''}{'<w:br/>' if j else ''}<w:t xml:space=\"preserve\">{escape(l)}</w:t></w:r>")
-    return "".join(o)
-
-
-def _par(t, estilo=None, ppr="", extra=""):
-    p = (f'<w:pStyle w:val="{estilo}"/>' if estilo else "") + ppr
-    return f"<w:p>{f'<w:pPr>{p}</w:pPr>' if p else ''}{_runs(t, extra)}</w:p>"
-
-
-def _tabla(cab, filas, an):
-    g = [round(ANCHO * w / sum(an)) for w in an]
-    def fila(r, c):
-        som = '<w:shd w:val="clear" w:color="auto" w:fill="E2EEF8"/>' if c else ""; neg = "<w:b/>" if c else ""
-        cel = "".join(f'<w:tc><w:tcPr><w:tcW w:w="{w}" w:type="dxa"/>{som}</w:tcPr>{_par(x, "Celda", "", neg)}</w:tc>' for x, w in zip(r, g))
-        return f"<w:tr><w:trPr><w:cantSplit/>{'<w:tblHeader/>' if c else ''}</w:trPr>{cel}</w:tr>"
-    return (f'<w:tbl><w:tblPr><w:tblStyle w:val="Rejilla"/><w:tblW w:w="{sum(g)}" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>' + "".join(f'<w:gridCol w:w="{w}"/>' for w in g) + "</w:tblGrid>"
-            + (fila(cab, True) if cab else "") + "".join(fila(r, False) for r in filas) + "</w:tbl>" + _par("", None, '<w:spacing w:after="60" w:line="120" w:lineRule="exact"/>'))
-
-
-ESTILOS = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles {W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri" w:eastAsia="Calibri"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="es-ES"/></w:rPr></w:rPrDefault>
-<w:pPrDefault><w:pPr><w:spacing w:after="110" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
-<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="40"/></w:pPr><w:rPr><w:b/><w:color w:val="1D5F96"/><w:sz w:val="46"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Subtitle"><w:name w:val="Subtitle"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="180"/></w:pPr><w:rPr><w:color w:val="4D606E"/><w:sz w:val="25"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="2" w:color="1D5F96"/></w:pBdr><w:spacing w:before="320" w:after="120"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="1D5F96"/><w:sz w:val="30"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="200" w:after="60"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:sz w:val="24"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="ListBullet"><w:name w:val="List Bullet"/><w:basedOn w:val="Normal"/><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:spacing w:after="50"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:customStyle="1" w:styleId="Celda"><w:name w:val="Celda"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="20" w:after="20" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="19"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:customStyle="1" w:styleId="Aviso"><w:name w:val="Aviso"/><w:basedOn w:val="Normal"/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="FDF0CF"/><w:spacing w:after="140"/></w:pPr></w:style>
-<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:left w:w="85" w:type="dxa"/><w:right w:w="85" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
-<w:style w:type="table" w:customStyle="1" w:styleId="Rejilla"><w:name w:val="Rejilla"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders>{"".join(f'<w:{x} w:val="single" w:sz="4" w:space="0" w:color="B8C8D4"/>' for x in ("top", "left", "bottom", "right", "insideH", "insideV"))}</w:tblBorders></w:tblPr></w:style></w:styles>"""
-
-
-def a_docx(bl, pie):
-    o = []
-    for b in bl:
-        k = b[0]
-        if k == "t":
-            o += [_par(b[1], "Title"), _par(b[2], "Subtitle")]
-        elif k == "h":
-            o.append(_par(b[2], f"Heading{b[1]}"))
-        elif k == "p":
-            o.append(_par(b[1]))
-        elif k == "aviso":
-            o.append(_par(b[1], "Aviso"))
+        elif k == "caja":
+            g.recuadro(b[1])
         elif k == "ul":
-            o += [_par(x, "ListBullet") for x in b[1]]
+            for x in b[1]:
+                g.parrafo(x, sangria=11, vineta="■", despues=2.5)
+            g.hueco(6)
         elif k == "casillas":
-            o += [_par("☐  " + x, None, '<w:spacing w:after="50"/>') for x in b[1]]
+            for n, x in b[1]:
+                g.parrafo(x, sangria=16, casilla=n, despues=3, alinea="i")
+            g.hueco(5)
+        elif k == "ficha":
+            g.titular(b[1], 3); g.parrafo(b[2], despues=3)
+        elif k == "campo":
+            g.fila_campo(b[1], b[2], b[3]); g.hueco(5)
         elif k == "tabla":
-            o.append(_tabla(*b[1:]))
-    doc = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {W}><w:body>{"".join(o)}<w:sectPr><w:footerReference w:type="default" r:id="rId3"/><w:pgSz w:w="11906" w:h="16838"/>'
-           '<w:pgMar w:top="1020" w:right="1003" w:bottom="1020" w:left="1003" w:header="567" w:footer="454" w:gutter="0"/></w:sectPr></w:body></w:document>')
-    gris = '<w:color w:val="4D606E"/><w:sz w:val="17"/>'
-    campo = lambda c: f'<w:r><w:rPr>{gris}</w:rPr><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:rPr>{gris}</w:rPr><w:instrText xml:space="preserve"> {c} </w:instrText></w:r><w:r><w:rPr>{gris}</w:rPr><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr>{gris}</w:rPr><w:t>1</w:t></w:r><w:r><w:rPr>{gris}</w:rPr><w:fldChar w:fldCharType="end"/></w:r>'  # noqa: E731
-    pieX = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr {W}><w:p><w:pPr><w:tabs><w:tab w:val="right" w:pos="{ANCHO}"/></w:tabs></w:pPr>{_runs(pie, gris)}<w:r><w:tab/></w:r>{campo("PAGE")}{_runs(" / ", gris)}{campo("NUMPAGES")}</w:p></w:ftr>'
-    num = f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering {W}><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="400" w:hanging="260"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>'
-    R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"; T = "application/vnd.openxmlformats-officedocument.wordprocessingml."
-    ahora = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    arch = {
-        "[Content_Types].xml": f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="{T}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="{T}styles+xml"/><Override PartName="/word/numbering.xml" ContentType="{T}numbering+xml"/><Override PartName="/word/footer1.xml" ContentType="{T}footer+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>',
-        "_rels/.rels": f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>',
-        "word/_rels/document.xml.rels": f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{R}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="{R}/numbering" Target="numbering.xml"/><Relationship Id="rId3" Type="{R}/footer" Target="footer1.xml"/></Relationships>',
-        "word/document.xml": doc, "word/styles.xml": ESTILOS, "word/numbering.xml": num, "word/footer1.xml": pieX,
-        "docProps/core.xml": f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>{escape(pie)}</dc:title><dc:creator>marca2foundry</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">{ahora}</dcterms:created></cp:coreProperties>'}
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for n, x in arch.items():
-            z.writestr(n, x)
-    return buf.getvalue()
+            g.tabla(b[1], b[2], b[3], ancha=b[4])
+        elif k == "notas":
+            g.vuelca()
+            if g.fin - g.y < 200:
+                g.pagina()
+            g.titular(b[1], 1); g.vuelca(); g.campo("texto", b[2], (g.IZQ, g.y - 4, g.IZQ + g.ancho, g.fin), tam=11, varias=True)
+            if not g.rellenable:
+                for yy in range(int(g.y) + 14, int(g.fin), 20):
+                    g.p.draw_line((g.IZQ, yy), (g.IZQ + g.ancho, yy), color=(.7, .69, .67), width=.4)
+            g.y = g.fin
+    g.vuelca()
+    if cred:
+        _indice(g, *cred)
+    return g.bytes(pie_de(f, c))
 
 
-def generar(f, formato, para="master"):
+def nombre_archivo(f, c, para, ext):
+    base = re.sub(r"[^\w\- ]+", "", f"{c['codigo']} {f['titulo']}").strip()[:80]
+    return base + ("" if para == "master" else " " + dict(DOCS)[para].lower()) + "." + ext
+
+
+def generar(f, formato, para="master", carpeta=None):
     """→ (bytes, tipo MIME, nombre de archivo)"""
-    c = liga.calcular(f); base = re.sub(r"[^\w\- ]+", "", f"{c['codigo']} {f['titulo']}").strip()[:80] + (" informe de mesa" if para == "informe" else "")
-    pie = f"{c['codigo']}  {f['titulo']}, v{f['version']}" + ("  Borrador" if c["errores"] or c["pendientes"] else "")
+    from . import liga_hojas as hojas
+    c = liga.calcular(f)
     if formato == "json":
-        import json
-        return json.dumps(liga.exportar(f, c), ensure_ascii=False, indent=2).encode("utf-8"), "application/json; charset=utf-8", base + ".json"
-    bl = bloques(f, c, para)
-    if formato == "pdf":
-        return a_pdf(bl, pie), "application/pdf", base + ".pdf"
+        return json.dumps(liga.exportar(f, c), ensure_ascii=False, indent=2).encode("utf-8"), "application/json; charset=utf-8", nombre_archivo(f, c, "master", "json")
     if formato == "docx":
-        return a_docx(bl, pie), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", base + ".docx"
-    return a_html(bl, base).encode("utf-8"), "text/html; charset=utf-8", base + ".html"
+        from . import liga_word
+        return liga_word.guia(f, c, carpeta), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", nombre_archivo(f, c, "master", "docx")
+    if formato == "zip":
+        import io, zipfile
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
+            for d, _ in DOCS:
+                x = generar(f, "pdf", d, carpeta); z.writestr(x[2], x[0])
+            for e in ("docx", "json"):
+                x = generar(f, e, "master", carpeta); z.writestr(x[2], x[0])
+        return b.getvalue(), "application/zip", nombre_archivo(f, c, "master", "zip")
+    hacer = {"informe": hojas.informe, "pregenerados": hojas.pregenerados, "cronica": hojas.cronica}.get(para)
+    return (hacer(f, c) if hacer else pdf_guia(f, c, carpeta)), "application/pdf", nombre_archivo(f, c, para if hacer else "master", "pdf")

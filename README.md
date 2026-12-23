@@ -66,13 +66,30 @@ presupuesto, hitos de partida, criterios fijados con las tiradas de reacción ya
 (probabilidades, libertad del Narrador, enemigos demasiado fuertes, pagos, recursos sin límite…). Todo lo propuesto queda **marcado hasta que alguien lo
 revisa**, y los hitos secundarios se dejan en blanco porque dependen de la historia.
 
-El editor tiene una pantalla por paso: Resumen, Datos, Criaturas, Ambigüedades, Hitos, Encuentros, Tesoro, Criterios, Pregenerados, En la mesa y Documento.
+El editor tiene una pantalla por paso: Resumen, Datos, Criaturas, Ambigüedades, Hitos, Encuentros, Tesoro, Criterios, Pregenerados, En la mesa, Parámetros y Documento.
 Guarda solo, deshace (Ctrl+Z), abre al lado la página del PDF que se cita y comprueba las reglas a cada cambio: sumas de PG, presupuesto de oro y PX,
 número de encuentros y lotes, letalidad declarada, hitos escritos como métodos…
 
-El **documento** sale en PDF, Word o JSON para la web (con la estructura del apartado 14.2 más `rutaPrincipal` en cada lote y `pxMision` en cada hito), y hay una hoja aparte para el **informe de mesa**.
-Cita páginas y no copia el texto de la aventura. Mientras quede algo sin revisar o se incumpla una regla, sale marcado como borrador.
-Una aventura larga se divide con **Duplicar como otro capítulo**.
+**Documentos.** Siguen la maqueta de las aventuras de la Marca (portada con banda, titulares unciales, Garamond a dos columnas y fichas de criatura compactas):
+
+| Documento | Para qué |
+|---|---|
+| **Guía del máster** | Todo lo decidido, con casillas para marcar hitos, encuentros y lotes. También en Word. |
+| **Informe de mesa** | Lo que pide el apartado 10.1. Al rellenarlo calcula Puntos de Desafío, dificultad, votación, puntuación, PX y oro de cada jugador. |
+| **Hojas de pregenerados** | Media página por héroe, sin secretos, para los jugadores. |
+| **Hoja de Crónica** | Una por héroe, con los saldos sumados. |
+
+Los PDF se **rellenan en el ordenador** con Chrome, Edge, Firefox o Acrobat. Los cálculos usan JavaScript del propio PDF: en un lector que no lo admita, los
+totales se escriben a mano. La portada lleva un mapa dibujado a partir del título, o la imagen que elijas. El JSON para la web sigue el apartado 14.2, más
+`rutaPrincipal` en cada lote. Se citan páginas y no se copia el texto de la aventura. Mientras quede algo sin revisar o se incumpla una regla, la guía sale
+como borrador. Una aventura larga se divide con **Duplicar como otro capítulo**.
+
+**Parámetros.** El botón **Parámetros** de la sección fija los valores generales con los que nace cada ficha: oro y PX, Puntos de Gloria, número de hitos,
+encuentros y lotes, dificultad, reglas de la liga, qué ambigüedades se buscan, textos que se proponen y aspecto de los documentos. Se guardan solos y se
+pueden pasar a otra persona en un archivo. Cada ficha conserva los suyos, que se cambian en su pantalla **Parámetros**; desde ahí, **Rehacer la propuesta**
+vuelve a preparar solo las partes que marques. Lo que se aparta del reglamento v0.3 se avisa en pantalla y se dice en la guía.
+
+Fuentes incluidas: EB Garamond y Uncial Antiqua, con licencia SIL OFL 1.1 (`data/fuentes`).
 
 **Actualizaciones** (en Ajustes):
 - **Aplicación**: la versión instalada y la última publicada en GitHub (con sus novedades). **Actualizar la aplicación** la instala:

@@ -1,5 +1,5 @@
 """Pruebas de regresión de los analizadores (sin PDF). Ejecuta: python3 -m unittest discover tests"""
-import json, os, sys, tempfile, unittest
+import json, os, re, sys, tempfile, unittest
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RAIZ)
 from m2f import fichas, tablas, objetos, validar
@@ -141,17 +141,63 @@ class Competicion(unittest.TestCase):
         from m2f import liga, liga_doc
         f = liga.crear(self.proyecto()); f["titulo"] = "La <torre> & «el pozo»"; f["ambiguedades"][0].update(hecha=True, decision="Vale 1 mo")
         pdf, _, nombre = liga_doc.generar(f, "pdf"); self.assertTrue(nombre.endswith(".pdf"))
-        d = pymupdf.open("pdf", pdf); t = " ".join(p.get_text() for p in d)
-        for x in ("Borrador", "Hitos", "Lotes de tesoro", "Morgana", "Criterios fijados", "Vale 1 mo"):
+        d = pymupdf.open("pdf", pdf); t = " ".join(re.sub(r"-\n", "", p.get_text()).replace("\n", " ") for p in d)
+        for x in ("Borrador", "hitos", "Lotes de tesoro", "Morgana", "Criterios fijados", "Vale 1 mo", "Créditos", "Índice"):
             self.assertIn(x, t)
         self.assertNotIn("puede añadir más si lo desea", t)            # no se copia el texto de la aventura
-        z = zipfile.ZipFile(io.BytesIO(liga_doc.generar(f, "docx", "informe")[0]))
-        for n in z.namelist():
-            xml.dom.minidom.parseString(z.read(n))
+        self.assertTrue(any(x[1] == "Hitos" for x in d.get_toc()))
+        n = {w.field_name: w.field_type_string for p in d for w in p.widgets()}
+        self.assertEqual((n["superado_E1"], n["lote_L1"], n["notas"]), ("CheckBox", "CheckBox", "Text"))
+        z = zipfile.ZipFile(io.BytesIO(liga_doc.generar(f, "docx")[0]))
+        for x in z.namelist():
+            if x.endswith((".xml", ".rels")):
+                xml.dom.minidom.parseString(z.read(x))
+        self.assertIn("word/fonts/font5.odttf", z.namelist())
         j = json.loads(liga_doc.generar(f, "json")[0]); self.assertEqual((j["branch"], j["rank"], len(j["lotes"]), len(j["encuentros"])), ("aventuras", 1, 10, len(f["encuentros"])))
-        self.assertIn("&lt;torre&gt;", liga_doc.generar(f, "html")[0].decode())
-        f["encuentros"][0]["notas"] = "palabra " * 4000; f["criterios"][0]["respuesta"] = "x" * 9000      # textos enormes: el PDF no se atasca
+        self.assertEqual(len(zipfile.ZipFile(io.BytesIO(liga_doc.generar(f, "zip")[0])).namelist()), 6)
+        f["encuentros"][0]["notas"] = "palabra " * 4000; f["criterios"][0]["respuesta"] = "x" * 9000; f["lotes"][0]["contenido"] = "oro " * 3000      # textos enormes: no se atasca
         self.assertGreater(len(pymupdf.open("pdf", liga_doc.generar(f, "pdf")[0])), 6)
+
+    def test_hojas_rellenables(self):
+        import pymupdf
+        from m2f import liga, liga_doc
+        f = liga.crear(self.proyecto())
+        for para, campos in (("informe", ("pd", "tipo_1", "h_P1", "e_E1", "l_L10", "v_1_1", "r_8")), ("pregenerados", ("fue_1", "pg_5", "ca_1")), ("cronica", ("pg_R", "px_fin"))):
+            d = pymupdf.open("pdf", liga_doc.generar(f, "pdf", para)[0]); w = {x.field_name: x.field_value for p in d for x in p.widgets()}
+            for c in campos:
+                self.assertIn(c, w, para)
+            if para == "pregenerados":
+                self.assertEqual((w["fue_1"], w["ca_1"]), ("16", "3")); self.assertNotIn("Morgana", " ".join(p.get_text() for p in d))     # sin secretos: es para los jugadores
+        f["parametros"] = {"rellenable": False, "portada": False, "d_indice": False}
+        for para in ("master", "informe", "pregenerados", "cronica"):
+            d = pymupdf.open("pdf", liga_doc.generar(f, "pdf", para)[0]); self.assertEqual(sum(1 for p in d for _ in p.widgets()), 0)
+
+    def test_puntuacion_del_informe(self):
+        """El ejemplo resuelto del reglamento (7.5), con el mismo guion que lleva el PDF."""
+        import shutil, subprocess
+        from m2f import liga_hojas
+        if not shutil.which("node"):
+            self.skipTest("hace falta node")
+        d = {"filas": 8, "L": 1, "pd": [12, 18, 22], "lote": 2, "rm": 3, "dep": 2, "he": 5, "pen": 10, "inc": 10, "f": 1, "hitos": [["P1", 20, 0, 1, 0], ["P2", 10, 1, 1, 0], ["P3", 10, 1, 1, 0], ["S1", 6, 0, 0, 0], ["S2", 4, 1, 0, 0]], "enc": [[f"E{i}", 4, 0] for i in range(1, 6)], "lotes": [[f"L{i}", 250] for i in range(1, 11)]}
+        v = {"h_P1": "Logrado", "ho_P1": 1, "h_P2": "Logrado", "h_P3": "No logrado", "h_S1": "Logrado", "ho_S1": 3, "h_S2": "Parcial", "tipo_6": "Relevo", "desde_6": 7, "op_1": 3, "op_2": 5, "muertes_4": 1, "via_4": "B. Templo", "muertes_5": 1, "via_5": "F. Definitiva", "hasta_5": 5, "amon_2": "Yes"}
+        v.update({f"e_E{i}": "Yes" for i in range(1, 5)}); v.update({"eo_E1": 2, "eo_E2": 4, "eo_E3": 5, "eo_E4": 6}); v.update({f"l_L{i}": "Yes" for i in range(1, 8)}); v.update({f"tipo_{i}": "Héroe" for i in range(1, 6)}); v.update({f"nivel_{i}": 2 for i in range(1, 6)})
+        for q, l in {1: [3, 4, 2, 5], 4: [1, 3, 5, 2], 5: [1, 3, 4, 2], 2: [3, 1, 4, 5], 3: [1, 2, 4, 5]}.items():
+            v.update({f"v_{q}_{k + 1}": x for k, x in enumerate(l)})
+        js = liga_hojas.GUION % json.dumps(d) + f"\nvar V = {json.dumps(v)}; globalThis.getField = function (n) {{ return {{value: V[n] === undefined ? '' : V[n]}}; }}; console.log(JSON.stringify([mfDa('pd'), mfDa('escalon')].concat([1,2,3,4,5,6].map(function (i) {{ return mfDa('r_' + i); }}))));"
+        r = subprocess.run(["node", "-e", f"(0, eval)({json.dumps(js)})"], capture_output=True, text=True)
+        self.assertEqual(json.loads(r.stdout), [15, "Estándar", 76, 74, 73, 61, 28, 12], r.stderr)
+
+    def test_parametros(self):
+        from m2f import liga, liga_param as lp
+        self.assertEqual(lp.solo_cambios({"heroes": 5, "lotes": "12", "color": "fucsia", "nada": 1, "clases_aventuras": ["Paladín", "Astronauta"], "x_debil": "0,5"}), {"lotes": 12, "clases_aventuras": ["Paladín"], "x_debil": .5})
+        self.assertEqual(lp.fuera_de_norma(lp.completos({})), []); self.assertEqual(lp.problemas(lp.completos({})), []); self.assertTrue(lp.problemas(lp.completos({"lotes": 2})))
+        f = liga.crear(self.proyecto(), parametros={"lotes": 6, "lotes_excepcionales": 1, "pg_encuentros": 30, "primarios_max": 2, "pg_primarios": 60, "x_fuerte": 2, "b_narrador": False, "duracion": 3.5, "monedas": ["dinar = 2"], "clases_aventuras": ["Paladín", "Druida"]})
+        self.assertEqual((len(f["lotes"]), [x["tipo"] for x in f["lotes"]].count("excepcional"), sum(e["pg"] for e in f["encuentros"]), [h["pg"] for h in f["hitos"]], f["duracion"]), (6, 1, 30, [40, 20, 5, 5], 3.5))
+        self.assertNotIn("narrador", {a["tipo"] for a in f["ambiguedades"]}); self.assertEqual([x["clase"] for x in f["pregenerados"]], ["Paladín", "Druida"]); self.assertEqual(max(t["mo"] for t in f["inventario"]), 1000); self.assertNotIn("duracion", f["parametros"])
+        c = liga.calcular(f); self.assertEqual(c["encuentros"]["E1"]["escalado"]["fuerte"], "12 × Goblins"); self.assertFalse({"encuentros", "pregenerados", "parametros"} & {e["sec"] for e in c["errores"]}); self.assertTrue(any("aparta" in a["t"] for a in c["avisos"]))
+        f["hitos"][0]["enunciado"] = "La torre está vacía"; f["criaturas"].append({**f["criaturas"][0], "id": "c99", "actor": None}); f["parametros"] = {}
+        liga.rehacer(f, self.proyecto(), None, ["lotes", "encuentros"])
+        self.assertEqual((len(f["lotes"]), sum(e["pg"] for e in f["encuentros"]), f["hitos"][0]["enunciado"], f["criaturas"][-1]["id"]), (10, 20, "La torre está vacía", "c99"))
 
 
 if __name__ == "__main__":
@@ -536,6 +582,10 @@ class Interfaz(unittest.TestCase):
         d = os.path.join(self.tmp.name, "para-la-liga"); os.makedirs(d)
         with open(os.path.join(d, "proyecto.json"), "w", encoding="utf-8") as f:
             json.dump(Competicion.proyecto(), f)
+        from m2f import biblioteca
+        antes, biblioteca.AJUSTES = biblioteca.AJUSTES, os.path.join(self.tmp.name, "ajustes.json"); self.addCleanup(setattr, biblioteca, "AJUSTES", antes)
+        x = self.pide("/api/liga/parametros", json.dumps({"adaptador": "Ana", "heroes": 5, "criterios_min": 8}).encode())[1]; self.assertEqual((x["valores"]["criterios_min"], len(x["fuera"])), (8, 1))
+        self.assertEqual(self.pide("/api/liga/parametros")[1]["valores"]["adaptador"], "Ana")
         fid = self.pide("/api/liga/crear?proyecto=para-la-liga&rama=aventuras", b"")[1]["id"]
         l = self.pide("/api/liga")[1]; self.assertEqual([x["id"] for x in l], [fid]); self.assertEqual(l[0]["codigo"], "AME-R1-00")
         self.assertNotIn(fid, [p["id"] for p in self.pide("/api/proyectos")[1]["proyectos"]])          # flujo aparte
@@ -547,7 +597,11 @@ class Interfaz(unittest.TestCase):
         self.assertEqual(self.pide(f"/api/liga/{fid}/guardar?base=1", cuerpo)[0], 409)
         self.assertEqual(self.pide(f"/api/liga/{fid}/guardar", b'{"rama": "x"}')[0], 500)
         x = self.pide(f"/api/liga/{fid}/accion?que=cambiar&rango=2", cuerpo)[1]; self.assertEqual(x["ficha"]["pregenerados"][0]["nivel"], 5); self.assertTrue(18540 <= x["calculo"]["tesoro"] <= 22660)
+        self.assertEqual((x["ficha"]["adaptador"], x["ficha"]["parametros"]), ("Ana", {"criterios_min": 8}))
         self.assertEqual(self.pide(f"/api/liga/{fid}/documento.json")[1]["rank"], 2)
+        self.assertGreater(self.pide(f"/api/liga/{fid}/vista?para=master")[1]["paginas"], 3)
+        x = self.pide(f"/api/liga/{fid}/accion?que=rehacer&partes=hitos,nada", cuerpo)[1]; self.assertTrue(x["ok"])
+        self.assertEqual(self.pide(f"/api/liga/{fid}/portada", b"no es una imagen")[0], 400)
         self.assertEqual(self.pide(f"/api/liga/{fid}/duplicar", b"")[1]["capitulo"], "b"); self.assertEqual(len(self.pide("/api/liga")[1]), 2)
         n = self.pide(f"/api/liga/{fid}/borrar", b"")[1]["papelera"]; self.assertEqual(self.pide(f"/api/liga/restaurar/{n}", b"")[0], 200)
         self.assertEqual(self.pide("/api/liga/crear?nombre=x.pdf", b"nada")[0], 400); self.assertEqual(self.pide("/api/liga/..%2Fx/borrar", b"")[0], 404)

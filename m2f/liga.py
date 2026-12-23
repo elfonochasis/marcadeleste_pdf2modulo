@@ -6,21 +6,16 @@ persona lo revise. Nada se da por publicable mientras quede algo sin revisar."""
 import html, json, math, os, random, re, time
 from functools import lru_cache
 
+from . import liga_param as lp
 from .fichas import norm
 
 FORMATO = 1
 REGLAMENTO = "0.3"
 RAMAS = {"aventuras": ("AME", "Clásica (Aventuras en la Marca del Este)"), "cronicas": ("CRM", "Crónicas de la Marca")}
 RANGOS = {1: (1, 3), 2: (4, 6), 3: (7, 9), 4: (10, 20)}
-ESCALONES = [("debil", "Débil", 0.75), ("estandar", "Estándar", 1), ("fuerte", "Fuerte", 1.25), ("muy_fuerte", "Muy fuerte", 1.5)]
+ESCALONES = [("debil", "Débil"), ("estandar", "Estándar"), ("fuerte", "Fuerte"), ("muy_fuerte", "Muy fuerte")]
+SERIE = lp.completos({})      # todos los parámetros con su valor de serie
 TESORO_CRONICAS = [250, 500, 800, 1100, 1500, 2000, 2500, 3000, 4000, 5500, 7000, 9000, 12000, 16000, 21000, 27000, 35000, 46000, 60000, 80000]
-SUPERADO = ["Vencido", "Evitado sin que vuelva a amenazar al grupo", "Pactado", "Engañado", "Ahuyentado"]
-SUPERADO_TRAMPA = ["Desactivado", "Evitado por otra ruta"]
-NO_SUPERA = ["Huir con el enemigo intacto y todavía entre el grupo y su objetivo"]
-NO_SUPERA_TRAMPA = ["Que alguien la active sin que el grupo la haya detectado"]
-FINAL_TIEMPO = ("Los héroes vivos salen con lo que llevan. Los hitos de comprobación final se evalúan tal como está la mesa en ese momento. "
-                "Los encuentros y los hitos pendientes no cuentan.")
-RELEVOS = "El relevo entra al comenzar la siguiente escena, como un aventurero que el grupo encuentra en el camino."
 
 
 def redondeo(x):
@@ -35,25 +30,25 @@ def clases():
 
 
 # ------------------------------------------------------------------ cuentas del reglamento
-def presupuesto(rama, rango, aventuras=3, heroes=5):
-    """5.5: PX de la aventura = héroes × ΔPX del guerrero ÷ aventuras por nivel; el 75 % llega como tesoro. De R2 a R4, a la centena."""
-    dis = RANGOS[rango][0] + 1
+def presupuesto(rama, rango, P=SERIE):
+    """5.5: PX de la aventura = héroes × ΔPX del guerrero ÷ aventuras por nivel; una parte (75 %) llega como tesoro. De R2 a R4, a la centena."""
+    dis = RANGOS[rango][0] + P["diseno_mas"]
     px = clases()[rama]["Guerrero"]["px"]
     delta = px[dis] - px[dis - 1]
-    total = heroes * delta / aventuras
+    total = P["heroes"] * delta / P["aventuras_por_nivel"]; pct = P["tesoro_pct"] / 100; m = P["margen"] / 100
     if rango == 1:
-        total = math.floor(total); tesoro = redondeo(total * 0.75)
+        total = math.floor(total); tesoro = redondeo(total * pct)
     else:
-        total = redondeo(total / 100) * 100; tesoro = redondeo(total * 0.75 / 100) * 100
-    return {"delta": delta, "px": total, "tesoro": tesoro, "min": math.ceil(tesoro * 0.9), "max": math.floor(tesoro * 1.1), "nivel_diseno": dis}
+        total = redondeo(total / 100) * 100; tesoro = redondeo(total * pct / 100) * 100
+    return {"delta": delta, "px": total, "tesoro": tesoro, "min": math.ceil(tesoro * (1 - m) - 1e-6), "max": math.floor(tesoro * (1 + m) + 1e-6), "nivel_diseno": dis}
 
 
-def ajustar_lotes(valores, tesoro, siempre=False):
-    """4.3: si la suma se sale del ±10 %, multiplica cada cantidad por el mismo factor y redondea a 10 mo."""
-    total = sum(valores)
-    if not total or (not siempre and abs(total - tesoro) <= tesoro * 0.1):
+def ajustar_lotes(valores, tesoro, siempre=False, P=SERIE):
+    """4.3: si la suma se sale del margen, multiplica cada cantidad por el mismo factor y redondea (a 10 mo)."""
+    total = sum(valores); r = P["redondeo"]
+    if not total or (not siempre and abs(total - tesoro) <= tesoro * P["margen"] / 100):
         return list(valores)
-    return [redondeo(v * tesoro / total / 10) * 10 for v in valores]
+    return [redondeo(v * tesoro / total / r) * r for v in valores]
 
 
 def px_criatura(m, rama):
@@ -70,16 +65,17 @@ def dg_texto(dg, bono=0):
 
 def escalado(f, enc):
     """Las cuatro versiones de un encuentro (guía, 4.4). `enc["escalado"][escalón]`, si está escrito a mano, manda."""
-    mons = {m["id"]: m for m in f["criaturas"]}
+    mons = {m["id"]: m for m in f["criaturas"]}; P = lp.de(f)
     out = {}
-    for clave, _, k in ESCALONES:
+    for clave, _ in ESCALONES:
+        k = P["x_" + clave]
         partes = []
         for q in enc.get("criaturas") or []:
             m = mons.get(q["id"])
             if not m:
                 continue
             n = int(q.get("n") or 1); dg = m.get("dg") or 1; caras = m.get("caras") or 8; pg = m.get("pg") or 0
-            if m.get("jefe") and n == 1:
+            if m.get("jefe") and n == 1 and P["jefes"]:
                 extra = ""
                 if clave == "debil" and dg > 1:
                     extra = f" con {dg_texto(dg - 1, m.get('dg_bonus'))} DG ({max(1, pg - math.ceil((caras + 1) / 2))} PG)"
@@ -97,7 +93,7 @@ def escalado(f, enc):
 def calcular(f):
     """Todo lo que se deduce de la Ficha: presupuesto, PX, escalado y comprobaciones. Lo usan el editor y el documento."""
     rama, rango = f["rama"], int(f["rango"])
-    pre = presupuesto(rama, rango, int(f.get("aventuras_por_nivel") or 3))
+    P = lp.de(f); pre = presupuesto(rama, rango, P)
     mons = {m["id"]: m for m in f["criaturas"]}
     enc = {}
     for e in f["encuentros"]:
@@ -106,10 +102,10 @@ def calcular(f):
     px_enc = sum(v["px"] for v in enc.values())
     tesoro = sum(int(x.get("mo") or 0) for x in f["lotes"])
     falta = max(0, pre["px"] - px_enc - tesoro)
-    mision = {h["id"]: math.floor(falta * int(h.get("pg") or 0) / 50) for h in f["hitos"]}
+    mision = {h["id"]: math.floor(falta * int(h.get("pg") or 0) / max(1, P["pg_primarios"] + P["pg_secundarios"])) for h in f["hitos"]}
     total = px_enc + tesoro + sum(mision.values())
     c = {"presupuesto": pre, "encuentros": enc, "px_encuentros": px_enc, "tesoro": tesoro, "faltante": falta, "mision": mision, "px_total": total,
-         "px_heroe": total // 5, "codigo": codigo(f), "criaturas": {m["id"]: px_criatura(m, rama) for m in f["criaturas"]}}
+         "P": P, "px_heroe": total // P["heroes"], "heroes": P["heroes"], "codigo": codigo(f), "criaturas": {m["id"]: px_criatura(m, rama) for m in f["criaturas"]}}
     c["errores"], c["avisos"], c["pendientes"] = comprobar(f, c)
     c["pasos"] = pasos(f, c)
     return c
@@ -122,19 +118,29 @@ def codigo(f):
 METODO = re.compile(r"^\s*(matar|derrotar|vencer|asesinar|robar|combatir|luchar|acabar con|eliminar|destruir a)\b", re.I)
 
 
+def entre(a, b):
+    return f"{a}" if a == b else f"de {a} a {b}"
+
+
 def comprobar(f, c):
     """→ (errores, avisos, pendientes). Error: incumple el reglamento. Aviso: conviene mirarlo. Pendiente: propuesta automática sin revisar."""
     E, A, P = [], [], []
     def err(sec, t): E.append({"sec": sec, "t": t})
     def av(sec, t): A.append({"sec": sec, "t": t})
-    pre = c["presupuesto"]; mons = {m["id"]: m for m in f["criaturas"]}
+    pre = c["presupuesto"]; mons = {m["id"]: m for m in f["criaturas"]}; N = lp.de(f)
+    for t in lp.problemas(N):
+        err("parametros", t)
+    fn = lp.fuera_de_norma(N)
+    if fn:
+        av("parametros", f"Se aparta del reglamento v{REGLAMENTO} en: " + "; ".join(fn) + ".")
     # datos
     if not int(f.get("numero") or 0):
         av("datos", "Falta el número de la aventura en la liga: el código sale con 00.")
-    if not 3 <= float(f.get("duracion") or 0) <= 5:
-        err("datos", "La duración tiene que estar entre 3 y 5 horas. Si es más larga, se divide en capítulos.")
-    if not 0.5 <= float(f.get("factor") or 0) <= 2:
-        err("datos", "El factor va de 0,5 a 2.")
+    co = lambda x: f"{x:g}".replace(".", ",")  # noqa: E731
+    if not N["duracion_min"] <= float(f.get("duracion") or 0) <= N["duracion_max"]:
+        err("datos", f"La duración tiene que estar entre {co(N['duracion_min'])} y {co(N['duracion_max'])} horas. Si es más larga, se divide en capítulos.")
+    if not N["factor_min"] <= float(f.get("factor") or 0) <= N["factor_max"]:
+        err("datos", f"El factor va de {co(N['factor_min'])} a {co(N['factor_max'])}.")
     if not (f.get("original") or {}).get("paginas"):
         av("datos", "Falta decir qué páginas de la aventura original se usan.")
     nm = f.get("niveles_original") or []
@@ -143,18 +149,18 @@ def comprobar(f, c):
     # hitos
     pr, se = [h for h in f["hitos"] if h["tipo"] == "primario"], [h for h in f["hitos"] if h["tipo"] == "secundario"]
     pg = lambda l: sum(int(h.get("pg") or 0) for h in l)  # noqa: E731
-    if not 2 <= len(pr) <= 4:
-        err("hitos", f"Tiene que haber de 2 a 4 hitos primarios (hay {len(pr)}).")
-    if any(int(h.get("pg") or 0) % 5 or int(h.get("pg") or 0) <= 0 for h in pr):
-        err("hitos", "Los hitos primarios pesan múltiplos de 5.")
-    if pg(pr) != 40:
-        err("hitos", f"Los hitos primarios suman {pg(pr)} PG y tienen que sumar 40.")
-    if not 1 <= len(se) <= 3:
-        err("hitos", f"Tiene que haber de 1 a 3 hitos secundarios (hay {len(se)}).")
-    if any(int(h.get("pg") or 0) < 2 for h in se):
-        err("hitos", "Cada hito secundario pesa al menos 2 PG.")
-    if pg(se) != 10:
-        err("hitos", f"Los hitos secundarios suman {pg(se)} PG y tienen que sumar 10.")
+    if not N["primarios_min"] <= len(pr) <= N["primarios_max"]:
+        err("hitos", f"Tiene que haber {entre(N['primarios_min'], N['primarios_max'])} hitos primarios (hay {len(pr)}).")
+    if any(int(h.get("pg") or 0) % N["primarios_multiplo"] or int(h.get("pg") or 0) <= 0 for h in pr):
+        err("hitos", f"Los hitos primarios pesan múltiplos de {N['primarios_multiplo']}.")
+    if pg(pr) != N["pg_primarios"]:
+        err("hitos", f"Los hitos primarios suman {pg(pr)} PG y tienen que sumar {N['pg_primarios']}.")
+    if not N["secundarios_min"] <= len(se) <= N["secundarios_max"]:
+        err("hitos", f"Tiene que haber {entre(N['secundarios_min'], N['secundarios_max'])} hitos secundarios (hay {len(se)}).")
+    if any(int(h.get("pg") or 0) < N["peso_min"] for h in se):
+        err("hitos", f"Cada hito secundario pesa al menos {N['peso_min']} PG.")
+    if pg(se) != N["pg_secundarios"] and (se or N["secundarios_min"]):
+        err("hitos", f"Los hitos secundarios suman {pg(se)} PG y tienen que sumar {N['pg_secundarios']}.")
     for h in f["hitos"]:
         t = (h.get("enunciado") or "").strip()
         if not t or "…" in t:
@@ -163,12 +169,12 @@ def comprobar(f, c):
             err("hitos", f"{h['id']}: está escrito como un método. Descríbelo como un estado que se pueda comprobar («X deja de ser una amenaza»).")
     # encuentros
     en = f["encuentros"]
-    if not 4 <= len(en) <= 8:
-        err("encuentros", f"Tiene que haber de 4 a 8 encuentros clave (hay {len(en)}).")
-    if any(int(e.get("pg") or 0) < 2 for e in en):
-        err("encuentros", "Cada encuentro clave pesa al menos 2 PG.")
-    if pg(en) != 20:
-        err("encuentros", f"Los encuentros suman {pg(en)} PG y tienen que sumar 20.")
+    if not N["encuentros_min"] <= len(en) <= N["encuentros_max"]:
+        err("encuentros", f"Tiene que haber {entre(N['encuentros_min'], N['encuentros_max'])} encuentros clave (hay {len(en)}).")
+    if any(int(e.get("pg") or 0) < N["peso_min"] for e in en):
+        err("encuentros", f"Cada encuentro clave pesa al menos {N['peso_min']} PG.")
+    if pg(en) != N["pg_encuentros"]:
+        err("encuentros", f"Los encuentros suman {pg(en)} PG y tienen que sumar {N['pg_encuentros']}.")
     dis = pre["nivel_diseno"]
     for e in en:
         if not (e.get("nombre") or "").strip() or "…" in e.get("nombre", ""):
@@ -179,8 +185,8 @@ def comprobar(f, c):
             err("encuentros", f"{e['id']} bloquea el avance: escribe al menos dos formas de superarlo.")
         for q in e.get("criaturas") or []:
             m = mons.get(q["id"])
-            if m and int(q.get("n") or 1) == 1 and (m.get("dg") or 0) > dis + 2 and e.get("obligatorio"):
-                err("encuentros", f"{e['id']}: {m['nombre']} tiene {m['dg']} DG, más que el nivel de diseño + 2 ({dis + 2}). No puede ser obligatorio para un hito primario.")
+            if m and int(q.get("n") or 1) == 1 and (m.get("dg") or 0) > dis + N["dg_exceso"] and e.get("obligatorio"):
+                err("encuentros", f"{e['id']}: {m['nombre']} tiene {m['dg']} DG, más que el nivel de diseño + {N['dg_exceso']} ({dis + N['dg_exceso']}). No puede ser obligatorio para un hito primario.")
     sin = [m["nombre"] for m in f["criaturas"] if m.get("px") in (None, "") and any(q["id"] == m["id"] for e in en for q in e.get("criaturas") or [])]
     if sin:
         err("criaturas", "Sin PX: " + ", ".join(sin) + ".")
@@ -189,12 +195,13 @@ def comprobar(f, c):
         err("datos", f"Con enemigos que drenan niveles, petrifican o matan con una salvación ({', '.join(pel)}), la letalidad declarada tiene que ser alta.")
     # lotes
     lo = f["lotes"]
-    if len(lo) != 10:
-        err("lotes", f"Tiene que haber exactamente 10 lotes (hay {len(lo)}).")
-    if [x["id"] for x in lo if x["tipo"] == "excepcional"] != ["L9", "L10"]:
-        err("lotes", "L9 y L10 son los excepcionales, y solo ellos.")
-    if sum(1 for x in lo if x["tipo"] == "normal" and x.get("ruta")) < 4:
-        err("lotes", "Al menos 4 lotes normales tienen que estar en la ruta principal.")
+    nl, nx = N["lotes"], N["lotes_excepcionales"]
+    if len(lo) != nl:
+        err("lotes", f"Tiene que haber exactamente {nl} lotes (hay {len(lo)}).")
+    if [x["id"] for x in lo if x["tipo"] == "excepcional"] != [f"L{k + 1}" for k in range(nl - nx, nl)]:
+        err("lotes", f"Los {nx} últimos lotes son los excepcionales, y solo ellos." if nx else "No tiene que haber lotes excepcionales.")
+    if sum(1 for x in lo if x["tipo"] == "normal" and x.get("ruta")) < N["lotes_ruta"]:
+        err("lotes", f"Al menos {N['lotes_ruta']} lotes normales tienen que estar en la ruta principal.")
     if not pre["min"] <= c["tesoro"] <= pre["max"]:
         err("lotes", f"Los lotes suman {mil(c['tesoro'])} mo y tienen que estar entre {mil(pre['min'])} y {mil(pre['max'])}.")
     for x in lo:
@@ -205,15 +212,16 @@ def comprobar(f, c):
     if c["px_encuentros"] + c["tesoro"] > pre["px"] * 1.1:
         av("encuentros", f"Los encuentros y el tesoro ya dan {mil(c['px_encuentros'] + c['tesoro'])} PX, más que el presupuesto ({mil(pre['px'])}): no quedan PX de misión y los héroes subirán antes.")
     # resto
-    if len(f["objetivos"]) > 3:
-        err("objetivos", "Como mucho hay 3 objetivos personales.")
-    if any(not 1 <= int(o.get("pg") or 0) <= 5 for o in f["objetivos"]):
-        err("objetivos", "Cada objetivo personal vale de 1 a 5 PG.")
+    if len(f["objetivos"]) > N["objetivos_max"]:
+        err("objetivos", f"Como mucho hay {N['objetivos_max']} objetivos personales.")
+    if any(not 1 <= int(o.get("pg") or 0) <= N["objetivo_pg"] for o in f["objetivos"]):
+        err("objetivos", f"Cada objetivo personal vale de 1 a {N['objetivo_pg']} PG.")
     cr = [x for x in f["criterios"] if (x.get("pregunta") or "").strip() and (x.get("respuesta") or "").strip() and "…" not in x["respuesta"]]
-    if len(cr) < 10:
-        err("objetivos", f"Hacen falta al menos 10 criterios fijados con respuesta (hay {len(cr)}).")
-    if len(f["pregenerados"]) != 5:
-        err("pregenerados", f"Tiene que haber 5 pregenerados (hay {len(f['pregenerados'])}).")
+    if len(cr) < N["criterios_min"]:
+        err("objetivos", f"Hacen falta al menos {N['criterios_min']} criterios fijados con respuesta (hay {len(cr)}).")
+    np_ = len(N["clases_" + f["rama"]])
+    if len(f["pregenerados"]) != np_:
+        err("pregenerados", f"Tiene que haber {np_} pregenerados (hay {len(f['pregenerados'])}).")
     if any(int(x.get("nivel") or 0) != dis for x in f["pregenerados"]):
         err("pregenerados", f"Los pregenerados son del nivel de diseño ({dis}).")
     ab = [a for a in f["ambiguedades"] if not a.get("hecha")]
@@ -236,7 +244,7 @@ def pasos(f, c):
     return [{"n": n, "t": t, "sec": s, "estado": e} for n, t, s, e in (
         (1, "Elegir la aventura y su rango", "datos", "mal" if any(x["sec"] == "datos" for x in c["errores"]) else "ok"), (2, "Inventariar criaturas y tesoros", "criaturas", est("criaturas")),
         (3, "Cerrar las ambigüedades", "ambiguedades", est("ambiguedades")), (4, "Escribir los hitos", "hitos", est("hitos")), (5, "Elegir los encuentros clave", "encuentros", est("encuentros")),
-        (6, "Repartir el tesoro en 10 lotes", "lotes", est("lotes")), (7, "Cuadrar oro y PX", "lotes", "ok" if c["presupuesto"]["min"] <= c["tesoro"] <= c["presupuesto"]["max"] else "mal"),
+        (6, f"Repartir el tesoro en {lp.de(f)['lotes']} lotes", "lotes", est("lotes")), (7, "Cuadrar oro y PX", "lotes", "ok" if c["presupuesto"]["min"] <= c["tesoro"] <= c["presupuesto"]["max"] else "mal"),
         (8, "Escalar los encuentros", "encuentros", "ok" if f["encuentros"] else "mal"), (9, "Probar, corregir y publicar", "documento", "ok" if not (c["errores"] or c["pendientes"]) else "pend"))]
 
 
@@ -400,11 +408,11 @@ def _frase(t, m):
     return s
 
 
-def ambiguedades(secs, crs, pr, diseno):
+def ambiguedades(secs, crs, pr, diseno, P=SERIE):
     out, vistos, por = [], set(), {}
     def pon(tipo, titulo, pag, donde, texto, regla, decision, tope=14):
         k = (tipo, norm(texto)[:90])
-        if k in vistos or por.get(tipo, 0) >= tope:
+        if k in vistos or por.get(tipo, 0) >= tope or P.get("b_" + tipo) is False:
             return
         vistos.add(k); por[tipo] = por.get(tipo, 0) + 1
         out.append({"id": f"a{len(out) + 1}", "tipo": tipo, "titulo": titulo, "pag": pag, "donde": donde, "texto": texto, "regla": regla, "decision": decision, "hecha": False})
@@ -434,18 +442,23 @@ def ambiguedades(secs, crs, pr, diseno):
     for c in crs:
         if c["peligros"]:
             pon("peligro", "Enemigo muy peligroso", c["pag"], c["nombre"], f"{c['nombre']}: {', '.join(c['peligros'])}.", "Debe poder evitarse, y la letalidad declarada es alta.", "Se puede evitar: queda como contenido opcional.")
-        if (c["dg"] or 0) > diseno + 2:
-            pon("poderoso", "Más DG que el nivel de diseño + 2", c["pag"], c["nombre"], f"{c['nombre']} tiene {c['dg']} DG y el nivel de diseño es {diseno}.", "Si es un enemigo único, no puede ser obligatorio para un hito primario.", "Ningún hito primario obliga a enfrentarse a él.")
-    if any(re.search(r"\bdinares?\b", t, re.I) for s in secs for _, t in s["textos"]) or any("dinar" in c["vt"] for c in crs) or any("dinar" in (t.get("monedas") or {}) for t in pr.get("tesoros", [])):
-        pon("moneda", "Moneda distinta de las mo", None, "Toda la aventura", "La aventura cuenta el dinero en dinares.", "La Ficha escribe todo el tesoro en mo.", "1 dinar vale 1 mo.")
+        if (c["dg"] or 0) > diseno + P["dg_exceso"]:
+            pon("poderoso", f"Más DG que el nivel de diseño + {P['dg_exceso']}", c["pag"], c["nombre"], f"{c['nombre']} tiene {c['dg']} DG y el nivel de diseño es {diseno}.", "Si es un enemigo único, no puede ser obligatorio para un hito primario.", "Ningún hito primario obliga a enfrentarse a él.")
+    todo = " ".join([t for s in secs for _, t in s["textos"]] + [c["vt"] for c in crs])
+    for mon, vale in lp.monedas(P).items():
+        if re.search(rf"\d\s+(?:{_plural(mon)})\b", todo, re.I) or any(norm(mon) == norm(k) for t in pr.get("tesoros", []) for k in (t.get("monedas") or {})):
+            pon("moneda", "Moneda distinta de las mo", None, "Toda la aventura", f"La aventura cuenta dinero en otra moneda: {mon}.", "La Ficha escribe todo el tesoro en mo.", f"1 {mon} vale {f'{vale:g}'.replace('.', ',')} mo.")
     orden = {"moneda": 0, "numero": 1, "poderoso": 2, "peligro": 3}
     out.sort(key=lambda a: (a["pag"] or 0, orden.get(a["tipo"], 9)))
     return out
 
 
-def _valor(t, rama):
+def _plural(mon):
+    return re.escape(mon) + ("(?:s)?" if mon[-1:] in "aeiouáéíóú" else "(?:es)?")
+
+
+def _valor(t, rama, P=SERIE):
     """Valor en mo de un texto de tesoro (VT). En Crónicas, un número suelto de 1 a 20 es el índice de la tabla."""
-    from .enriquecer import tesoro_de_frase, valor_tesoro
     t = str(t or "").strip()
     if not t or re.fullmatch(r"(?i)(ninguno|nada|no|—|-|0|n/?a|especial)\.?\**", t):
         return 0
@@ -453,16 +466,23 @@ def _valor(t, rama):
         return TESORO_CRONICAS[int(t) - 1]
     if re.fullmatch(r"[\d.]+\**", t):
         return int(re.sub(r"\D", "", t) or 0)
-    t = re.sub(r"\bdinares?(?: de oro)?\b", "mo", t, flags=re.I)
-    mon, objs, _ = tesoro_de_frase(t)
-    return int(valor_tesoro(mon, objs))
+    return int(_en_mo(t, P)[0])
+
+
+def _en_mo(t, P):
+    """(valor en mo, monedas, objetos) de una frase, con el cambio de moneda de los parámetros."""
+    from .enriquecer import tesoro_de_frase, valor_tesoro, OTRAS_MONEDAS
+    mon, objs, _ = tesoro_de_frase(t); cambio = {norm(k): v for k, v in lp.monedas(P).items()}
+    otras = {k: v for k, v in mon.items() if k in OTRAS_MONEDAS}
+    v = valor_tesoro({k: x for k, x in mon.items() if k not in otras}, objs)
+    return v + sum((x if isinstance(x, (int, float)) else 0) * cambio.get(norm(k), OTRAS_MONEDAS[k]) for k, x in otras.items()), mon, objs
 
 
 PAGO = re.compile(r"recompensa|ofrece|pagar|paga\b|a cambio|cuesta|precio|en su tienda|se vende|vender|compra|o menos\b|negocia|regate", re.I)
 OCULTO = re.compile(r"secret|ocult|escondid|cripta|trampa|falso fondo|tapiad|sellad|losa", re.I)
 
 
-def tesoros(pr, secs, crs, rama):
+def tesoros(pr, secs, crs, rama, P=SERIE):
     """Inventario: [{donde, pag, que, mo, vt, oculto, magico}] sin pagos ni precios."""
     out = []
     for t in pr.get("tesoros", []):
@@ -471,7 +491,8 @@ def tesoros(pr, secs, crs, rama):
         fr = t.get("frase") or ""
         if PAGO.search(fr) or t.get("pago"):
             continue
-        mo = _valor(fr, rama) if re.search(r"dinar", fr, re.I) else int(t.get("valor_mo") or 0)
+        from .enriquecer import OTRAS_MONEDAS
+        mo = int(_en_mo(fr, P)[0]) if set(t.get("monedas") or {}) & set(OTRAS_MONEDAS) else int(t.get("valor_mo") or 0)
         que = [f"{o['cantidad']} {o['que']}" if (o.get("cantidad") or 1) != 1 else o["que"] for o in t.get("objetos") or [] if o.get("valor") or o.get("tipo") in ("gema", "joya", "arte")]
         if t.get("monedas"):
             que.append(", ".join(f"{v} monedas de {k}" if k in ("oro", "plata", "cobre", "electro", "platino") else f"{v} {k}{'' if v == 1 else 'es' if k[-1] not in 'aeiou' else 's'}" for k, v in t["monedas"].items()))
@@ -479,7 +500,7 @@ def tesoros(pr, secs, crs, rama):
             continue
         out.append({"donde": sin_clave(t.get("seccion") or "") or "Sin lugar", "pag": t.get("pag"), "que": ", ".join(que)[:160] or "tesoro", "mo": mo, "vt": False, "oculto": bool(OCULTO.search(fr))})
     for c in crs:
-        v = _valor(c["vt"], rama)
+        v = _valor(c["vt"], rama, P)
         if v:
             n = c["numero"] or 1; sec = next((s for s in secs if c["actor"] in s["actores"] and not s["apendice"]), None)
             sitio = sin_clave(sec["titulo"]) if sec else ""
@@ -487,9 +508,9 @@ def tesoros(pr, secs, crs, rama):
     return sorted(out, key=lambda x: (x["pag"] or 0))
 
 
-def lotes(inv, pre):
-    """Agrupa el inventario en 10 lotes: por lugar, uniendo los pequeños vecinos o partiendo los grandes; los escondidos van a L9 y L10."""
-    g = []
+def lotes(inv, pre, P=SERIE):
+    """Agrupa el inventario en lotes: por lugar, uniendo los pequeños vecinos o partiendo los grandes; los escondidos van a los excepcionales."""
+    g = []; NL = P["lotes"]; NN = NL - min(P["lotes_excepcionales"], NL)
     for t in inv:
         if t["mo"] <= 0:
             continue
@@ -498,29 +519,33 @@ def lotes(inv, pre):
         else:
             g.append({"donde": t["donde"], "pag": t["pag"], "que": [t["que"]], "mo": t["mo"], "oculto": t["oculto"], "vt": t["vt"]})
     total = sum(x["mo"] for x in g)
-    while len(g) > 5 and min(x["mo"] for x in g) < total * 0.01:      # las migajas se unen a su vecino
+    while len(g) > max(1, NL // 2) and min(x["mo"] for x in g) < total * 0.01:      # las migajas se unen a su vecino
         k = min(range(len(g)), key=lambda i: g[i]["mo"]); j = k - 1 if k and (k == len(g) - 1 or g[k - 1]["mo"] < g[k + 1]["mo"]) else k + 1
         a, b = g[min(j, k)], g.pop(max(j, k))
         if norm(b["donde"]) not in norm(a["donde"]):
             a["donde"] += " y " + b["donde"]
         a["que"] += b["que"]; a["mo"] += b["mo"]; a["oculto"] |= b["oculto"]
-    while len(g) > 10:
+    while len(g) > NL:
         k = min(range(len(g) - 1), key=lambda i: (g[i]["mo"] + g[i + 1]["mo"]) * (1 if g[i]["oculto"] == g[i + 1]["oculto"] else 3))
         a, b = g[k], g.pop(k + 1)
         if b["donde"] not in a["donde"]:
             a["donde"] += " y " + b["donde"]
         a["que"] += b["que"]; a["mo"] += b["mo"]; a["oculto"] |= b["oculto"]
-    while len(g) < 10:                                # se parten los grandes, pero no en más de tres: el resto lo coloca una persona
+    while len(g) < NL:                                # se parten los grandes, pero no en más de tres: el resto lo coloca una persona
         k = max((i for i in range(len(g)) if g[i].get("partes", 1) < 3 and g[i]["mo"] / (g[i].get("partes", 1) + 1) > max(1, total * 0.03)), key=lambda i: g[i]["mo"] / g[i].get("partes", 1), default=None)
         if k is None:
             break
         g[k]["partes"] = g[k].get("partes", 1) + 1
-        if len(g) + sum(x.get("partes", 1) - 1 for x in g) >= 10:
+        if len(g) + sum(x.get("partes", 1) - 1 for x in g) >= NL:
             break
     g = [{**x, "que": list(x["que"]), "mo": x["mo"] // x.get("partes", 1) + (x["mo"] % x.get("partes", 1) if i == 0 else 0)} for x in g for i in range(x.get("partes", 1))]
-    media = sum(x["mo"] for x in g) // max(1, len(g)) or pre["tesoro"] // 10
-    while len(g) < 10:
+    media = sum(x["mo"] for x in g) // max(1, len(g)) or max(1, pre["tesoro"] // NL)
+    while len(g) < NL:
         g.append({"donde": "…", "pag": None, "que": ["tesoro por colocar"], "mo": media, "oculto": False, "nuevo": True})
+    for x in g:                                       # un lote que reúne muchos sitios: se nombran los primeros
+        l = x["donde"].split(" y ")
+        if len(l) > 4 and len(x["donde"]) > 90:
+            x["donde"] = f"{', '.join(l[:3])} y otros {len(l) - 3} lugares"
     # partes iguales del mismo sitio: numeradas
     cuenta = {}
     for x in g:
@@ -529,16 +554,16 @@ def lotes(inv, pre):
     for x in g:
         if cuenta[x["donde"]] > 1 and x["donde"] != "…":
             d = x["donde"]; vis[d] = vis.get(d, 0) + 1; x["donde"] = f"{d} ({vis[d]}.ª parte)"
-    exc = sorted(range(10), key=lambda i: (not g[i]["oculto"], not g[i].get("nuevo"), g[i].get("vt", False), -g[i]["mo"]))[:2]
-    orden = [g[i] for i in range(10) if i not in exc] + [g[i] for i in sorted(exc)]
-    val = ajustar_lotes([x["mo"] for x in orden], pre["tesoro"])
-    return [{"id": f"L{k + 1}", "tipo": "normal" if k < 8 else "excepcional", "ubicacion": x["donde"], "contenido": "; ".join(dict.fromkeys(x["que"]))[:240], "mo": v, "mo_original": 0 if x.get("nuevo") else x["mo"], "pag": x["pag"],
-             "condicion": "En poder de un héroe vivo o revivido al final de la aventura", "ruta": k < 8, "reubicable": "", "prop": True} for k, (x, v) in enumerate(zip(orden, val))]
+    exc = sorted(range(NL), key=lambda i: (not g[i]["oculto"], not g[i].get("nuevo"), g[i].get("vt", False), -g[i]["mo"]))[:NL - NN]
+    orden = [g[i] for i in range(NL) if i not in exc] + [g[i] for i in sorted(exc)]
+    val = ajustar_lotes([x["mo"] for x in orden], pre["tesoro"], P=P)
+    return [{"id": f"L{k + 1}", "tipo": "normal" if k < NN else "excepcional", "ubicacion": x["donde"], "contenido": "; ".join(dict.fromkeys(x["que"]))[:240], "mo": v, "mo_original": 0 if x.get("nuevo") else x["mo"], "pag": x["pag"],
+             "condicion": "En poder de un héroe vivo o revivido al final de la aventura", "ruta": k < NN, "reubicable": "", "prop": True} for k, (x, v) in enumerate(zip(orden, val))]
 
 
-def encuentros(secs, crs, pre):
+def encuentros(secs, crs, pre, P=SERIE):
     """→ (encuentros clave, opcionales). Un encuentro por apartado con criaturas; si no llegan a 4, los apartados con trampas."""
-    por = {c["actor"]: c for c in crs}; diseno = pre["nivel_diseno"]
+    por = {c["actor"]: c for c in crs if c.get("actor") is not None}; diseno = pre["nivel_diseno"]; mn, mx = P["encuentros_min"], max(P["encuentros_min"], P["encuentros_max"])
     veces = {i: sum(1 for s in secs if i in s["actores"]) for i in por}
     def cuantos(c, txt):      # una ficha que sale en varios sitios no dice cuántos hay en cada uno: manda el texto
         n = _numero_en_texto(c["nombre"], txt)
@@ -574,36 +599,36 @@ def encuentros(secs, crs, pre):
     orden = {id(s): k for k, s in enumerate(secs)}
     ids = {c["id"]: c for c in crs}
     def px(e): return sum((ids[q["id"]]["px"] or 0) * q["n"] for q in e["q"])
-    def imposible(e): return any((ids[q["id"]]["dg"] or 0) > diseno + 4 or (ids[q["id"]]["peligros"] and (ids[q["id"]]["dg"] or 0) > diseno) for q in e["q"])
+    def imposible(e): return any((ids[q["id"]]["dg"] or 0) > diseno + P["dg_imposible"] or (ids[q["id"]]["peligros"] and (ids[q["id"]]["dg"] or 0) > diseno) for q in e["q"])
     opc = [e for e in cand if imposible(e)]
     cand = [e for e in cand if not imposible(e)]
-    if len(cand) > 8:
-        cand.sort(key=px); opc += cand[:-8]; cand = cand[-8:]
-    if len(cand) < 6:
+    if len(cand) > mx:
+        cand.sort(key=px); opc += cand[:-mx]; cand = cand[-mx:]
+    if len(cand) < (mn + mx) // 2:
         for s in secs:
-            if len(cand) >= 6:
+            if len(cand) >= (mn + mx) // 2:
                 break
             t = " ".join(x for _, x in s["textos"])
             if not s["apendice"] and s["clave"] and re.search(r"\btrampa|acertijo|cerradura m[aá]gica|foso|dardos", t, re.I) and not any(e["s"] is s for e in cand):
                 cand.append({"s": s, "q": [], "trampa": True})
-    if len(cand) < 4 and opc:                         # sin alternativas: los menos malos vuelven a la lista
+    if len(cand) < mn and opc:                         # sin alternativas: los menos malos vuelven a la lista
         opc.sort(key=lambda e: max(ids[q["id"]]["dg"] or 0 for q in e["q"]))
-        while len(cand) < 4 and opc:
+        while len(cand) < mn and opc:
             cand.append(opc.pop(0))
     cand.sort(key=lambda e: orden[id(e["s"])])
     out = []
     for k, e in enumerate(cand):
         t = bool(e.get("trampa"))
         nom = sin_clave(e["s"]["titulo"]); q = ", ".join(ids[x["id"]]["nombre"] for x in e["q"][:3])
-        out.append({"id": f"E{k + 1}", "nombre": (f"{nom}: {q}" if q and norm(q) != norm(nom) else nom)[:110], "zona": e["s"]["clave"] or "", "pag": e["s"]["pag"], "pg": 0, "criaturas": e["q"], "superado": list(SUPERADO_TRAMPA if t else SUPERADO),
-                    "no_supera": list(NO_SUPERA_TRAMPA if t else NO_SUPERA), "bloquea": False, "formas": "", "obligatorio": False, "escalado": {}, "notas": "", "prop": True})
-    while len(out) < 4:
-        out.append({"id": f"E{len(out) + 1}", "nombre": "…", "zona": "", "pag": None, "pg": 0, "criaturas": [], "superado": list(SUPERADO), "no_supera": list(NO_SUPERA), "bloquea": False, "formas": "", "obligatorio": False, "escalado": {}, "notas": "", "prop": True})
-    pesos = repartir([math.pow(sum((ids[q["id"]]["px"] or 0) * q["n"] for q in e["criaturas"]), 1 / 3) for e in out], 20, 2)
+        out.append({"id": f"E{k + 1}", "nombre": (f"{nom}: {q}" if q and norm(q) != norm(nom) else nom)[:110], "zona": e["s"]["clave"] or "", "pag": e["s"]["pag"], "pg": 0, "criaturas": e["q"], "superado": list(P["superado_trampa" if t else "superado"]),
+                    "no_supera": list(P["no_supera_trampa" if t else "no_supera"]), "bloquea": False, "formas": "", "obligatorio": False, "escalado": {}, "notas": "", "prop": True})
+    while len(out) < mn:
+        out.append({"id": f"E{len(out) + 1}", "nombre": "…", "zona": "", "pag": None, "pg": 0, "criaturas": [], "superado": list(P["superado"]), "no_supera": list(P["no_supera"]), "bloquea": False, "formas": "", "obligatorio": False, "escalado": {}, "notas": "", "prop": True})
+    pesos = repartir([math.pow(sum((ids[q["id"]]["px"] or 0) * q["n"] for q in e["criaturas"]), 1 / 3) for e in out], P["pg_encuentros"], P["peso_min"])
     for e, p in zip(out, pesos):
         e["pg"] = p
     return out, [{"nombre": f"{e['s']['titulo']}: " + ", ".join(ids[q["id"]]["nombre"] for q in e["q"]), "pag": e["s"]["pag"], "criaturas": e["q"],
-                  "motivo": "Demasiado peligroso para el nivel de diseño" if imposible(e) else "No cabe entre los 8 encuentros clave"} for e in sorted(opc, key=lambda e: orden[id(e["s"])])]
+                  "motivo": "Demasiado peligroso para el nivel de diseño" if imposible(e) else f"No cabe entre los {mx} encuentros clave"} for e in sorted(opc, key=lambda e: orden[id(e["s"])])]
 
 
 def repartir(pesos, total, minimo):
@@ -621,7 +646,7 @@ def repartir(pesos, total, minimo):
     return [minimo + x for x in r]
 
 
-def hitos(encs, crs, secs, diseno):
+def hitos(encs, crs, secs, diseno, P=SERIE):
     ids = {c["id"]: c for c in crs}
     solos = [ids[q["id"]] for e in encs for q in e["criaturas"] if q["n"] == 1]
     fuerza = lambda c: (c["dg"] or 0, c["pg"])  # noqa: E731
@@ -631,15 +656,16 @@ def hitos(encs, crs, secs, diseno):
             max(l, key=fuerza)["jefe"] = True
     # el hito principal no puede obligar a enfrentarse a un enemigo único con más DG que el nivel de diseño + 2
     listos = [c for c in solos if not SIN_MENTE.search(norm(c["nombre"]))] or solos
-    jefe = max([c for c in listos if (c["dg"] or 0) <= diseno + 2] or listos, key=fuerza, default=None)
+    jefe = max([c for c in listos if (c["dg"] or 0) <= diseno + P["dg_exceso"]] or listos, key=fuerza, default=None)
     fin = next((s for s in reversed(secs) if s["clave"] and not s["apendice"]), None)
     nj = jefe["nombre"] if jefe else "…"
     nf = "«" + sin_clave(fin["titulo"]) + "»" if fin else "…"
     def h(i, tipo, pg, t, m, p="", z=False): return {"id": i, "tipo": tipo, "pg": pg, "enunciado": t, "momento": m, "parcial": p, "zona_asegurada": z, "prop": True}
-    return [h("P1", "primario", 20, f"{nj} deja de ser una amenaza: muerto, capturado, expulsado o con pacto vigente", "inmediato"),
-            h("P2", "primario", 10, f"El grupo ha llegado a {nf}", "inmediato"),
-            h("P3", "primario", 10, "Al menos un héroe vuelve al punto de partida e informa a quien les hizo el encargo", "final"),
-            h("S1", "secundario", 5, "…", "inmediato"), h("S2", "secundario", 5, "…", "final")]
+    np_ = min(max(3, P["primarios_min"]), P["primarios_max"]); ns = min(max(2, P["secundarios_min"]), P["secundarios_max"]) if P["pg_secundarios"] else 0; m = P["primarios_multiplo"]
+    pp = [x * m for x in repartir([2] + [1] * (np_ - 1), P["pg_primarios"] // m, 1)]; ps = repartir([1] * ns, P["pg_secundarios"], P["peso_min"])
+    prim = [(f"{nj} deja de ser una amenaza: muerto, capturado, expulsado o con pacto vigente", "inmediato"), (f"El grupo ha llegado a {nf}", "inmediato"),
+            ("Al menos un héroe vuelve al punto de partida e informa a quien les hizo el encargo", "final")]
+    return [h(f"P{k + 1}", "primario", v, *(prim[k] if k < 3 else ("…", "final"))) for k, v in enumerate(pp)] + [h(f"S{k + 1}", "secundario", v, "…", "inmediato" if k % 2 == 0 else "final") for k, v in enumerate(ps)]
 
 
 def magicos(pr, secs):
@@ -662,7 +688,7 @@ def magicos(pr, secs):
 SIN_MENTE = re.compile(r"zombi|esquelet|lodo|legamo|gelatina|golem|autom|animad|estatu|oso\b|lobo|rata|ara[nñ]a|serpiente|gusano|perro|abeja|avispa|escorpion|tiburon|cocodrilo|murcielago|hormiga|escarabajo|planta|hongo|broza|cobra|vibora")
 
 
-def criterios(f, semilla):
+def criterios(f, semilla, P=SERIE):
     """Diez o más preguntas previsibles, con las tiradas de preparación ya hechas."""
     r = random.Random(semilla); ids = {c["id"]: c for c in f["criaturas"]}; out = []
     def p(q, a): out.append({"pregunta": q, "respuesta": a, "prop": True})
@@ -670,33 +696,53 @@ def criterios(f, semilla):
     vistos = set()
     for e in f["encuentros"]:
         for q in e["criaturas"][:1]:
-            c = ids[q["id"]]
+            c = ids.get(q["id"])
+            if not c:
+                continue
             if c["nombre"] in vistos:
                 continue
             vistos.add(c["nombre"]); n = r.randint(1, 6) + r.randint(1, 6)
             if SIN_MENTE.search(norm(c["nombre"])):
                 p(f"¿Se puede hablar con {c['nombre']} («{e['nombre']}»)?", "No. Reacciona por instinto o cumple órdenes: ataca si el grupo se acerca. Se puede evitar, distraer o encerrar."); continue
-            p(f"¿Cómo reciben al grupo en «{e['nombre']}»?", f"La tirada de reacción ya está hecha: {n}, actitud {reac(n)}.")
+            if P["reacciones"]:
+                p(f"¿Cómo reciben al grupo en «{e['nombre']}»?", f"La tirada de reacción ya está hecha: {n}, actitud {reac(n)}.")
     j = max((c for c in f["criaturas"] if c.get("jefe") and not SIN_MENTE.search(norm(c["nombre"]))), key=lambda c: (c["dg"], c["pg"]), default=None)
     if j:
         p(f"¿Se puede negociar con {j['nombre']}?", "Sí, si el grupo le ofrece algo que le interese. El pacto vale para el hito mientras siga vigente al acabar.")
-    p("¿Cuándo huyen los enemigos?", "Se tira moral con el valor del bestiario, sin ajustes, al caer el primero y al quedar la mitad.")
-    p("¿Puede el grupo salir a descansar y volver?", "Sí, una vez. Los enemigos vencidos no se reponen, pero el tiempo de la sesión sigue corriendo.")
-    p("¿Qué responden los conjuros de adivinación?", "Solo confirman o niegan lo que ya se puede averiguar en la aventura. No señalan los lotes excepcionales.")
-    p("¿Qué pasa si el grupo se separa?", "Cada parte juega por turnos cortos. Un encuentro superado por una parte cuenta para todos los que estén en juego.")
-    p("¿Y si un encuentro se junta con otro por el ruido?", "Pasa solo si la aventura lo dice. Se juegan juntos y cada uno puntúa por separado.")
     p("¿Qué tiempo hace y qué hora es al empezar?", r.choice(["Es por la mañana y está despejado.", "Es por la tarde y está nublado, sin lluvia.", "Es por la mañana y llovizna; no afecta a las tiradas."]))
-    p("¿Qué rumores conoce el grupo?", "Todos los que la aventura da antes de empezar y que sean ciertos. Se leen a la vez a toda la mesa.")
-    p("¿Se puede registrar a los enemigos vencidos o rendidos?", "Sí. Lo que llevan forma parte del lote de ese lugar.")
-    p("¿Qué pasa con los prisioneros y aliados que encuentre el grupo?", "Pueden acompañar al grupo, pero no combaten, no cobran PX y no llevan lotes.")
+    for x in P["criterios"]:
+        a, _, b = x.partition("|")
+        p(a.strip(), b.strip())
     return out
 
 
-NOMBRES = {"Guerrero": "Aldara de Marvalar", "Clérigo": "Fray Tello", "Mago": "Isarn el Zurdo", "Ladrón": "Nuño Sombra", "Enano": "Brunda Yunquefirme", "Explorador": "Leire Vadolargo"}
-EQUIPO = {"Guerrero": "cota de mallas, escudo, espada larga, arco corto y 20 flechas", "Clérigo": "cota de mallas, escudo, maza y símbolo sagrado", "Mago": "daga, bastón y libro de conjuros", "Ladrón": "armadura de cuero, espada corta, dagas y herramientas de ladrón",
-          "Enano": "cota de mallas, escudo y hacha de batalla", "Explorador": "armadura de cuero tachonado, espada larga, arco y 20 flechas"}
+NOMBRES = {"Guerrero": "Aldara de Marvalar", "Clérigo": "Fray Tello", "Mago": "Isarn el Zurdo", "Ladrón": "Nuño Sombra", "Enano": "Brunda Yunquefirme", "Explorador": "Leire Vadolargo", "Asesino": "Velasco Nadie", "Bardo": "Oria la Cantora", "Bárbaro": "Garsea Ruinas",
+           "Druida": "Munia de la Encina", "Elfo": "Ilvanel", "Elfo Oscuro": "Zhaerys", "Gnomo": "Pip Tuercarrota", "Halfling": "Colasín Buenpán", "Paladín": "Doña Sancha la Recta", "Semielfo": "Arén Doscaminos", "Semiorco": "Gorka Colmillo", "Caballero": "Froila de Robleda", "Ilusionista": "Mencía Espejos", "Místico": "Hermano Silo"}
+_M, _C, _T = "cota de mallas", "armadura de cuero", "armadura de cuero tachonado"
+EQUIPO = {"Guerrero": _M + ", escudo, espada larga, arco corto y 20 flechas", "Clérigo": _M + ", escudo, maza y símbolo sagrado", "Mago": "daga, bastón y libro de conjuros", "Ladrón": _C + ", espada corta, dagas y herramientas de ladrón", "Enano": _M + ", escudo y hacha de batalla",
+          "Explorador": _T + ", espada larga, arco y 20 flechas", "Asesino": _C + ", espada corta y dagas", "Bardo": _C + ", espada corta y laúd", "Bárbaro": _C + ", escudo y hacha de batalla", "Druida": _C + ", bastón y hoz", "Elfo": _M + ", espada larga, arco largo, 20 flechas y libro de conjuros",
+          "Elfo Oscuro": _M + ", espada corta y ballesta ligera con 20 virotes", "Gnomo": _C + ", maza y libro de conjuros", "Halfling": _C + ", escudo, espada corta y honda", "Paladín": _M + ", escudo, espada larga y símbolo sagrado", "Semielfo": _M + ", espada larga, arco y 20 flechas",
+          "Semiorco": _T + ", escudo y espada larga", "Caballero": _M + ", escudo, espada larga y lanza", "Ilusionista": "daga, bastón y libro de conjuros", "Místico": "bastón y ropas de viaje"}
 CARAC = ["fue", "des", "con", "int", "sab", "car"]
 REPARTO = {"Guerrero": "fue con des sab car int", "Clérigo": "sab con fue car des int", "Mago": "int des con sab car fue", "Ladrón": "des con int car fue sab", "Enano": "fue con des sab int car", "Explorador": "fue des con sab int car"}
+
+
+def reparto(rama, clase):
+    """Orden en que recibe las características del arreglo fijo: primero la primaria de la clase."""
+    if clase in REPARTO:
+        return REPARTO[clase].split()
+    pr = [c for c in re.findall(r"fue|des|con|int|sab|car", norm(str(clases()[rama][clase].get("primaria") or "")))]
+    return list(dict.fromkeys(pr + ["con", "des", "fue", "sab", "int", "car"]))
+
+
+def ca_heroe(rama, equipo, des):
+    """CA sin magia, con las armaduras de cada manual. En la rama Clásica, cuanto más baja, mejor."""
+    t = norm(equipo); a = 0
+    for k, ame, crm in (("cota de mallas", 4, 5), ("cuero tachonado", 3, 3), ("armadura de cuero", 2, 2)):
+        if k in t:
+            a = ame if rama == "aventuras" else crm; break
+    a += ("escudo" in t) + modificador(des)
+    return 9 - a if rama == "aventuras" else 10 + a
 
 
 def modificador(v):
@@ -713,14 +759,17 @@ def pg_heroe(rama, clase, nivel, con):
     return max(nivel, dado + (dados - 1) * (dado // 2 + 1) + mod * dados)
 
 
-def pregenerados(rama, nivel):
+def pregenerados(rama, nivel, P=SERIE):
     out = []
-    for cl in ["Guerrero", "Clérigo", "Mago", "Ladrón", "Enano" if rama == "aventuras" else "Explorador"]:
-        car = dict(zip(REPARTO[cl].split(), [16, 14, 13, 12, 10, 9])); d = clases()[rama][cl]
-        sal = d["ts"][nivel - 1] if d["ts"] and nivel <= len(d["ts"]) else None
-        con = [(k + 1, n) for k, n in enumerate(d["conjuros"][nivel - 1]) if n] if d["conjuros"] else []
-        out.append({"nombre": NOMBRES[cl], "clase": cl, "nivel": nivel, "car": {k: car[k] for k in CARAC}, "pg": pg_heroe(rama, cl, nivel, car["con"]), "ba": d["ba"][nivel - 1], "ts": " / ".join(map(str, sal)) if sal else f"Suma {nivel} a sus salvaciones; primaria: {d['primaria'].upper()}",
-                    "conjuros": ", ".join(f"{n} de nivel {k}" for k, n in con), "equipo": EQUIPO[cl], "prop": True})
+    for cl in P["clases_" + rama]:
+        d = clases()[rama].get(cl)
+        if not d:
+            continue
+        car = dict(zip(reparto(rama, cl), [16, 14, 13, 12, 10, 9])); nv = min(nivel, len(d["ba"]) or nivel, d.get("max") or nivel); eq = EQUIPO.get(cl, "")
+        sal = d["ts"][nv - 1] if d["ts"] and nv <= len(d["ts"]) else None
+        con = [(k + 1, n) for k, n in enumerate(d["conjuros"][nv - 1]) if n] if d["conjuros"] and nv <= len(d["conjuros"]) else []
+        out.append({"nombre": NOMBRES.get(cl, cl), "clase": cl, "nivel": nivel, "car": {k: car[k] for k in CARAC}, "pg": pg_heroe(rama, cl, nv, car["con"]), "ca": ca_heroe(rama, eq, car["des"]), "ba": d["ba"][nv - 1], "ts": " / ".join(map(str, sal)) if sal else f"Suma {nivel} a sus salvaciones; primaria: {str(d['primaria']).upper()}",
+                    "conjuros": ", ".join(f"{n} de nivel {k}" for k, n in con), "equipo": eq, "prop": True})
     return out
 
 
@@ -736,41 +785,47 @@ def niveles_original(pr, codex=None):
     return [int(m.group(1))] * 2 if m and int(m.group(1)) else []
 
 
-def rango_para(niv):
+def rango_para(niv, P=SERIE):
     if not niv:
         return 1
-    dis = {r: a + 1 for r, (a, _) in RANGOS.items()}
+    dis = {r: a + P["diseno_mas"] for r, (a, _) in RANGOS.items()}
     med = sum(niv) / 2
     return min(dis, key=lambda r: (not niv[0] <= dis[r] <= niv[1], abs(dis[r] - med)))
 
 
-def crear(pr, ref=None, rama=None, rango=None, codex=None):
-    """Borrador completo de Ficha de Liga a partir de un proyecto extraído."""
+def crear(pr, ref=None, rama=None, rango=None, codex=None, parametros=None, crs=None):
+    """Borrador completo de Ficha de Liga a partir de un proyecto extraído. `crs`: criaturas ya revisadas, para no volver a sacarlas del proyecto."""
+    parametros = lp.solo_cambios(parametros); P = lp.completos(parametros)
     rama = rama or ("cronicas" if pr.get("juego") == "cronicas" else "aventuras")
-    niv = niveles_original(pr, codex); rango = int(rango or rango_para(niv)); pre = presupuesto(rama, rango)
-    secs = secciones(pr); crs = criaturas(pr, ref, rama)
-    encs, opc = encuentros(secs, crs, pre)
+    niv = niveles_original(pr, codex); rango = int(rango or rango_para(niv, P)); pre = presupuesto(rama, rango, P)
+    secs = secciones(pr); crs = criaturas(pr, ref, rama) if crs is None else crs
+    encs, opc = encuentros(secs, crs, pre, P)
     for e in encs:                                     # el número con que sale en su encuentro
         for q in e["criaturas"]:
             c = next(x for x in crs if x["id"] == q["id"])
             if c["numero"] is None:
                 c["numero"] = q["n"]; c["nota"] = "; ".join(x for x in (c["nota"], "la ficha no dice cuántos hay: comprueba el número") if x)
-    hs = hitos(encs, crs, secs, pre["nivel_diseno"])
-    inv = tesoros(pr, secs, crs, rama)
+    hs = hitos(encs, crs, secs, pre["nivel_diseno"], P)
+    inv = tesoros(pr, secs, crs, rama, P)
     en_clave = {q["id"] for e in encs for q in e["criaturas"]} | {q["id"] for e in opc for q in e["criaturas"]}
     inv = [t for t in inv if not t.get("criatura") or t["criatura"] in en_clave]
     cx = pr.get("codex") or {}
-    f = {"formato": FORMATO, "reglamento": REGLAMENTO, "creada": time.strftime("%Y-%m-%d"), "titulo": pr.get("titulo") or "Aventura", "rama": rama, "rango": rango, "numero": 0, "capitulo": "", "version": "0.1", "duracion": 4, "factor": 1,
-         "letalidad": "media", "aventuras_por_nivel": 3, "adaptador": "", "niveles_original": niv, "paginas_pdf": pr.get("paginas_pdf"),
+    f = {"formato": FORMATO, "reglamento": REGLAMENTO, "creada": time.strftime("%Y-%m-%d"), "titulo": pr.get("titulo") or "Aventura", "rama": rama, "rango": rango, "numero": 0, "capitulo": "", "version": "0.1", "duracion": P["duracion"], "factor": P["factor"], "parametros": {k: v for k, v in parametros.items() if k not in lp.INICIALES},
+         "letalidad": P["letalidad"], "adaptador": P["adaptador"], "niveles_original": niv, "paginas_pdf": pr.get("paginas_pdf"),
          "original": {"titulo": pr.get("titulo") or "", "publicacion": pr.get("codigo") or "", "paginas": f"1-{pr['paginas_pdf']}" if pr.get("paginas_pdf") else "", "autores": ", ".join((codex or {}).get("autores") or []), "url": cx.get("url") or ""},
-         "resumen": "", "consideraciones": [], "criaturas": crs, "encuentros": encs, "opcionales": opc, "inventario": inv, "lotes": lotes(inv, pre), "magicos": magicos(pr, secs), "hitos": hs, "objetivos": [], "errantes": "",
-         "final_por_tiempo": FINAL_TIEMPO, "relevos": RELEVOS, "favor": "", "pregenerados": pregenerados(rama, pre["nivel_diseno"]), "prueba": {"hecha": False, "master": "", "notas": ""}, "secciones": [{"t": s["titulo"], "p": s["pag"]} for s in secs if s["titulo"]][:200]}
-    f["ambiguedades"] = ambiguedades(secs, crs, pr, pre["nivel_diseno"])
+         "gancho": "", "resumen": "", "consideraciones": [], "criaturas": crs, "encuentros": encs, "opcionales": opc, "inventario": inv, "lotes": lotes(inv, pre, P), "magicos": magicos(pr, secs), "hitos": hs, "objetivos": [], "errantes": "",
+         "final_por_tiempo": P["final_por_tiempo"], "relevos": P["relevos"], "favor": "", "pregenerados": pregenerados(rama, pre["nivel_diseno"], P), "prueba": {"hecha": False, "master": "", "notas": ""}, "secciones": [{"t": s["titulo"], "p": s["pag"]} for s in secs if s["titulo"]][:200]}
+    f["ambiguedades"] = ambiguedades(secs, crs, pr, pre["nivel_diseno"], P)
     if any(c["peligros"] for c in crs if any(q["id"] == c["id"] for e in encs for q in e["criaturas"])):
         f["letalidad"] = "alta"
-    f["criterios"] = criterios(f, f["titulo"])
+    f["criterios"] = criterios(f, f["titulo"], P)
     f["consideraciones"] = consideraciones(f, pr, pre)
     return f
+
+
+def cifra(x):
+    """Dos cifras significativas: 2,7 · 0,0032"""
+    return f"{float(f'{x:.2g}'):.6f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
 def consideraciones(f, pr, pre):
@@ -783,18 +838,18 @@ def consideraciones(f, pr, pre):
     if (f.get("paginas_pdf") or 0) > 32:
         out.append(f"Tiene {f['paginas_pdf']} páginas: probablemente no cabe en una sesión de 4 horas y haya que dividirla en capítulos.")
     if orig and not pre["min"] <= orig <= pre["max"]:
-        out.append(f"El tesoro encontrado en el texto suma {mil(orig)} mo y el presupuesto es de {mil(pre['tesoro'])} mo: las cantidades de los lotes están multiplicadas por " + f"{pre['tesoro'] / orig:.2f}".replace(".", ",") + ".")
+        out.append(f"El tesoro encontrado en el texto suma {mil(orig)} mo y el presupuesto es de {mil(pre['tesoro'])} mo: las cantidades de los lotes están multiplicadas por " + cifra(pre["tesoro"] / orig) + ".")
     if not orig:
         out.append("No se ha encontrado tesoro en el texto: hay que decidir dónde se coloca cada lote.")
     partidos = sum(1 for x in f["lotes"] if ".ª parte)" in x["ubicacion"])
     if partidos and orig:
-        out.append(f"No hay diez tesoros distintos: {partidos} lotes son partes de otro mayor. Hay que decidir en qué sitio está cada uno.")
+        out.append(f"No hay un tesoro distinto para cada lote: {partidos} lotes son partes de otro mayor. Hay que decidir en qué sitio está cada uno.")
     nuevos = sum(1 for x in f["lotes"] if x["ubicacion"] == "…")
     if nuevos and orig:
-        out.append(f"El texto no da para 10 lotes: hay que inventar {'uno' if nuevos == 1 else nuevos} y decidir dónde {'está' if nuevos == 1 else 'están'}.")
-    fuertes = [c["nombre"] for c in f["criaturas"] if (c["dg"] or 0) > pre["nivel_diseno"] + 2]
+        out.append(f"El texto no da para {len(f['lotes'])} lotes: hay que inventar {'uno' if nuevos == 1 else nuevos} y decidir dónde {'está' if nuevos == 1 else 'están'}.")
+    fuertes = [c["nombre"] for c in f["criaturas"] if (c["dg"] or 0) > pre["nivel_diseno"] + lp.de(f)["dg_exceso"]]
     if fuertes:
-        out.append("Tienen más DG que el nivel de diseño + 2: " + ", ".join(dict.fromkeys(fuertes[:8])) + ".")
+        out.append(f"Tienen más DG que el nivel de diseño + {lp.de(f)['dg_exceso']}: " + ", ".join(dict.fromkeys(fuertes[:8])) + ".")
     if f["rama"] != ("cronicas" if pr.get("juego") == "cronicas" else "aventuras"):
         out.append("Los valores de las criaturas están convertidos desde el otro reglamento: el poder puede cambiar mucho.")
     if not pr.get("actores"):
@@ -817,7 +872,7 @@ def exportar(f, c=None):
 
 def cambiar(f, pr, ref, rama=None, rango=None):
     """Cambia de rama o de rango rehaciendo solo lo que depende de ello: valores de las criaturas, tesoro y pregenerados."""
-    rama, rango = rama or f["rama"], int(rango or f["rango"]); pre = presupuesto(rama, rango, int(f.get("aventuras_por_nivel") or 3))
+    P = lp.de(f); rama, rango = rama or f["rama"], int(rango or f["rango"]); pre = presupuesto(rama, rango, P)
     if rama != f["rama"]:
         nuevas = {c["id"]: c for c in criaturas(pr, ref, rama)}
         for c in f["criaturas"]:
@@ -825,11 +880,28 @@ def cambiar(f, pr, ref, rama=None, rango=None):
             if n:
                 c.update({k: n[k] for k in ("dg", "dg_bonus", "caras", "pg", "ca", "ba", "ts", "mov", "px", "nota", "alineamiento")}, prop=True)
     if (rama, rango) != (f["rama"], f["rango"]):
-        v = ajustar_lotes([x["mo"] for x in f["lotes"]], pre["tesoro"])
-        for x, n in zip(f["lotes"], v):
+        for x, n in zip(f["lotes"], ajustar_lotes([int(x["mo"] or 0) for x in f["lotes"]], pre["tesoro"], P=P)):
             x["mo"] = n
-        f["pregenerados"] = pregenerados(rama, pre["nivel_diseno"])
+        f["pregenerados"] = pregenerados(rama, pre["nivel_diseno"], P)
     f["rama"], f["rango"] = rama, rango
+    return f
+
+
+PARTES = {"criaturas": ["criaturas"], "ambiguedades": ["ambiguedades"], "encuentros": ["encuentros", "opcionales"], "lotes": ["inventario", "lotes", "magicos"], "hitos": ["hitos"], "criterios": ["criterios"], "pregenerados": ["pregenerados"], "textos": ["final_por_tiempo", "relevos"]}
+
+
+def rehacer(f, pr, ref, partes):
+    """Vuelve a proponer solo las partes elegidas, con los parámetros actuales de la ficha. Lo demás queda como estaba."""
+    propias = json.loads(json.dumps(f["criaturas"]))
+    n = crear(pr, ref, f["rama"], f["rango"], parametros=f.get("parametros"), crs=None if "criaturas" in partes else propias)
+    if "criaturas" in partes:                          # las añadidas a mano no salen del PDF: se conservan
+        n["criaturas"] += [c for c in propias if c.get("actor") is None]
+    for x in partes:
+        for k in PARTES.get(x, []):
+            f[k] = n[k]
+    vivas = {c["id"] for c in f["criaturas"]}
+    for e in f["encuentros"] + f["opcionales"]:
+        e["criaturas"] = [q for q in e.get("criaturas") or [] if q["id"] in vivas]
     return f
 
 
@@ -840,7 +912,12 @@ def carpeta_base(base):
 
 def leer(c):
     with open(os.path.join(c, "ficha.json"), encoding="utf-8") as g:
-        return json.load(g)
+        f = json.load(g)
+    f["parametros"] = lp.solo_cambios(lp.de(f)); f.pop("aventuras_por_nivel", None)      # fichas de la 2.3
+    for x in f.get("pregenerados", []):
+        if "ca" not in x:
+            x["ca"] = ca_heroe(f["rama"], x.get("equipo") or "", int(x["car"].get("des") or 10))
+    return f
 
 
 def guardar(c, f):
@@ -858,4 +935,5 @@ def validar_estructura(f):
     for k in ("criaturas", "encuentros", "lotes", "hitos", "criterios", "objetivos", "ambiguedades", "pregenerados"):
         if not isinstance(f.get(k), list):
             raise ValueError(f"A la Ficha le falta «{k}»")
+    f["parametros"] = lp.solo_cambios(f.get("parametros"))
     return f

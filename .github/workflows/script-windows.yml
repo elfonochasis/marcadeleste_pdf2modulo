@@ -1,0 +1,35 @@
+name: Script de Windows
+# Ejecuta «compilar-windows.bat» en un Windows limpio cuando cambia algo que le afecta
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["compilar-windows.bat", "empaquetado/**", "requirements.txt", "package*.json", ".github/workflows/script-windows.yml"]
+permissions:
+  contents: read
+jobs:
+  script:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: "carpeta con espacios y ñ" }
+      - name: Compilar con el script
+        shell: cmd
+        working-directory: "carpeta con espacios y ñ"
+        run: call compilar-windows.bat
+      - name: El resultado está completo
+        shell: pwsh
+        working-directory: "carpeta con espacios y ñ"
+        run: |
+          foreach ($f in "marca2foundry.exe", "_internal/vendor/node/node.exe", "_internal/vendor/tesseract/tesseract.exe", "_internal/vendor/tesseract/tessdata/spa.traineddata", "_internal/data/fuentes/uncial.ttf", "_internal/node_modules/@foundryvtt/foundryvtt-cli/package.json") {
+            if (-not (Test-Path "dist/marca2foundry/$f")) { throw "Falta $f" } }
+          Get-Item dist/marca2foundry-windows.zip | Select-Object Name, Length
+      - name: La interfaz del ejecutable responde
+        shell: pwsh
+        working-directory: "carpeta con espacios y ñ"
+        run: |
+          $p = Start-Process dist/marca2foundry/marca2foundry.exe -ArgumentList "interfaz", "--no-abrir", "--puerto", "8799", "--carpeta", "$env:RUNNER_TEMP/proyectos" -PassThru
+          for ($i = 0; $i -lt 40; $i++) { try { $r = Invoke-WebRequest http://127.0.0.1:8799/ -UseBasicParsing; break } catch { Start-Sleep 1 } }
+          Stop-Process $p
+          if ($r.StatusCode -ne 200) { throw "La interfaz no responde" }

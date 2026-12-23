@@ -9,3 +9,4 @@ vendor/
 .huella
 *.bak
 marca2foundry-proyectos/
+.venv/

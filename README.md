@@ -121,6 +121,81 @@ python3 marca2foundry.py
   (Windows: instalador de UB Mannheim; macOS: `brew install tesseract tesseract-lang`; Linux: `apt install tesseract-ocr tesseract-ocr-spa`).
   Sin Tesseract funciona igual con los PDF que tienen texto, pero no lee los escaneados.
 
+Para usar el programa sin instalar nada de esto, descarga el ejecutable de [Releases](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases) o compílalo tú.
+
+## Compilar el proyecto
+
+Compilar crea un programa que funciona solo, con Python, Node.js, la CLI de Foundry y Tesseract dentro.
+
+### Windows: con doble clic
+
+1. Descarga el proyecto (**Code → Download ZIP**) y **extráelo entero** en una carpeta de ruta corta, por ejemplo `C:\marca2foundry`. También vale `git clone`.
+2. Haz doble clic en **`compilar-windows.bat`**. Si aparece el aviso «Windows protegió su PC», elige **Más información → Ejecutar de todas formas**.
+3. Espera a que ponga «Terminado». Se abre la carpeta con el programa.
+
+Hace falta Windows 10 u 11 de 64 bits, conexión a internet y unos 2 GB libres. No hay que instalar nada antes. El script:
+
+1. comprueba el equipo;
+2. descarga Python en `build\win`, sin instalarlo en el sistema;
+3. instala ahí las librerías;
+4. descarga Node.js y la CLI de Foundry;
+5. copia Tesseract, con el español. Si no lo tienes, lo instala con `winget`, y Windows puede pedirte permiso;
+6. pasa las pruebas;
+7. crea el ejecutable;
+8. lo comprueba y lo empaqueta.
+
+| Resultado | Qué es |
+|---|---|
+| `dist\marca2foundry\marca2foundry.exe` | El programa. Necesita el resto de su carpeta: si lo mueves, mueve la carpeta entera. |
+| `dist\marca2foundry-windows.zip` | Lo mismo en un .zip, para pasárselo a alguien. |
+
+Las siguientes veces tarda menos, porque aprovecha lo descargado. Desde una consola admite opciones, que se pueden combinar:
+
+```bat
+compilar-windows.bat -SinOCR       :: sin Tesseract: no lee PDF escaneados ni los números de los mapas
+compilar-windows.bat -SinPruebas   :: se salta las pruebas
+compilar-windows.bat -Limpio       :: borra lo descargado y lo compilado, y empieza de cero
+```
+
+| Si pasa esto | Haz esto |
+|---|---|
+| «Faltan archivos del proyecto» | Has abierto el .bat desde dentro del .zip: extráelo antes. |
+| «marca2foundry está abierto» | Ciérralo en Ajustes, **Cerrar marca2foundry**, y repite. |
+| Falla una descarga | Repite. Si sigue igual, puede que un antivirus o la red bloqueen `nuget.org`, `nodejs.org`, `pypi.org`, `npmjs.org` o `github.com`. |
+| Termina con el aviso «sin OCR» | Instala [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) a mano y repite. El programa funciona sin él, salvo con PDF escaneados y los números de los mapas. |
+| El antivirus borra el .exe | Pasa a veces con ejecutables sin firmar: añade la carpeta `dist` a sus exclusiones. |
+
+### macOS y Linux: a mano
+
+Con Python 3.9+ y Node.js 18+ instalados, desde la carpeta del proyecto:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install pyinstaller -r requirements.txt
+npm install --omit=dev
+python -m unittest discover -s tests                    # opcional
+pyinstaller --noconfirm empaquetado/marca2foundry.spec  # → dist/marca2foundry/marca2foundry
+```
+
+El resultado usa el Node.js y el Tesseract del equipo. Para meterlos dentro, cópialos antes en `vendor/node/bin/` y `vendor/tesseract/`. En macOS, la
+primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firmado.
+
+### En GitHub, sin compilar en tu equipo
+
+El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
+
+```bash
+git tag v2.4.1 && git push origin v2.4.1
+```
+
+### Ejecutar sin compilar
+
+```bash
+pip install -r requirements.txt
+npm install --omit=dev
+python3 marca2foundry.py        # en Windows: py marca2foundry.py
+```
+
 ## Uso
 
 ```bash

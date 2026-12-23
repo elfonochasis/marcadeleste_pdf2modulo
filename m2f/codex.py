@@ -375,8 +375,9 @@ def portada(e, timeout=20):
     if not e.get("portada"):
         return None
     ruta = os.path.join(d, re.sub(r"[^\w\-.]+", "_", e["portada"]))
-    if os.path.exists(ruta) and os.path.getsize(ruta) > 200:
-        return ruta
+    for r in (os.path.splitext(ruta)[0] + ".jpg", ruta):     # la miniatura se guarda siempre como .jpg
+        if os.path.exists(r) and os.path.getsize(r) > 200:
+            return r
     for u in urls_portada(e):
         try:
             datos = _get(u, timeout)

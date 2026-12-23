@@ -384,3 +384,72 @@ class MundoYBiblioteca(unittest.TestCase):
                 self.assertEqual(m["version"], "1.0.2")
             finally:
                 bib.CARPETA = viejo
+
+
+class Interfaz(unittest.TestCase):
+    """El servidor de la interfaz, con peticiones de verdad."""
+    @classmethod
+    def setUpClass(cls):
+        import threading
+        from http.server import ThreadingHTTPServer
+        from m2f import interfaz
+        cls.i = interfaz
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.lanzados = []
+        cls.orig = interfaz._lanzar
+        interfaz._lanzar = lambda pid, pdf, carpeta, opciones, **k: cls.lanzados.append((pid, os.path.exists(pdf)))
+        interfaz.Manejador.servidor_carpeta = cls.tmp.name
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), interfaz.Manejador)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown(); cls.srv.server_close(); cls.i._lanzar = cls.orig; cls.tmp.cleanup()
+
+    def pide(self, ruta, cuerpo=None, **cab):
+        import urllib.request, urllib.error
+        r = urllib.request.Request(f"http://127.0.0.1:{self.srv.server_address[1]}{ruta}", data=cuerpo, headers=cab)
+        try:
+            with urllib.request.urlopen(r) as x:
+                return x.status, json.loads(x.read() or b"null")
+        except urllib.error.HTTPError as e:
+            t = e.read()
+            return e.code, json.loads(t) if t.startswith(b"{") else None
+
+    def proyecto(self, pid):
+        c = os.path.join(self.tmp.name, pid); os.makedirs(c, exist_ok=True)
+        with open(os.path.join(c, "proyecto.json"), "w") as f:
+            json.dump({"titulo": pid.title(), "actores": [], "diario": [], "imagenes": []}, f)
+        return os.path.join(c, "proyecto.json")
+
+    def test_subir(self):
+        self.assertEqual(self.pide("/api/subir?nombre=Mi%20aventura.pdf", b"%PDF-1.4 x"), (200, {"id": "mi-aventura"}))
+        self.assertEqual(self.lanzados[-1], ("mi-aventura", True))
+        self.assertEqual(self.pide("/api/subir?nombre=malo.pdf", b"hola")[0], 400)
+        self.proyecto("mi-aventura")
+        self.assertTrue(self.pide("/api/subir?nombre=Mi%20aventura.pdf", b"%PDF-1.4 y")[1]["existe"])      # pregunta antes de rehacerlo
+        self.assertIn("id", self.pide("/api/subir?reemplazar=1&nombre=Mi%20aventura.pdf", b"%PDF-1.4 y")[1])
+        self.assertFalse([f for f in os.listdir(self.tmp.name) if f.startswith(".subida")])
+
+    def test_otras_paginas_no_mandan(self):
+        self.assertEqual(self.pide("/api/papelera/vaciar", b"", Origin="https://otra.example")[0], 403)
+        self.assertEqual(self.pide("/api/proyectos", None, Host="otra.example")[0], 403)
+        self.assertEqual(self.pide("/api/proyectos")[0], 200)
+
+    def test_papelera(self):
+        self.proyecto("para-borrar")
+        n = self.pide("/api/borrar/para-borrar", b"")[1]["papelera"]
+        self.assertIn(n, [x["nombre"] for x in self.pide("/api/papelera")[1]])
+        self.assertTrue(self.pide(f"/api/restaurar/{n}", b"")[1]["ok"])
+        self.assertIn("para-borrar", [p["id"] for p in self.pide("/api/proyectos")[1]["proyectos"]])
+
+    def test_guardar_con_conflicto(self):
+        from m2f import informe
+        pj = self.proyecto("conflicto"); base = informe.marca(pj)
+        d = json.dumps({"titulo": "Nuevo", "actores": [], "diario": [], "imagenes": []}).encode()
+        r = self.pide(f"/api/proyecto/conflicto?base={base}", d)[1]
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.pide(f"/api/proyecto/conflicto?base={base}", d)[0], 409)
+        self.assertTrue(self.pide(f"/api/proyecto/conflicto?base={r['base']}", d)[1]["ok"])
+        self.assertEqual(self.pide("/api/proyecto/conflicto", b"[]")[0], 400)
+        self.assertEqual([p["titulo"] for p in self.pide("/api/proyectos")[1]["proyectos"] if p["id"] == "conflicto"], ["Nuevo"])

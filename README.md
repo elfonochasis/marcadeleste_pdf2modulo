@@ -21,37 +21,46 @@ El módulo trae estos compendios:
 python3 marca2foundry.py            # (o doble clic en el ejecutable)
 ```
 
-Se abre una página en el navegador: arrastra uno o varios PDF, sigue el progreso y, al terminar, **Revisar y editar**, **Construir módulo**,
-**Descargar .zip** o **Instalar en Foundry**. Todo ocurre en tu ordenador (la página solo escucha en `127.0.0.1`).
-Los proyectos se guardan en `~/marca2foundry-proyectos` (cámbialo con `interfaz --carpeta`). En la lista de proyectos hay un buscador y,
-para cada uno, **↻ Compendios** (volver a enlazar), **📂** (abrir la carpeta) y **🗑** (a la papelera, la carpeta `.papelera`, recuperable).
-Si vuelves a abrir el programa con la interfaz ya abierta, no se abre otra: se va a la que hay. **⏻ Cerrar la aplicación** la cierra.
+Se abre una página en el navegador, con cuatro secciones: **Proyectos**, **Códex**, **Biblioteca** y **Ajustes**. Todo ocurre en tu ordenador:
+la página solo escucha en `127.0.0.1` y rechaza las órdenes que lleguen de otras webs. Tiene tema claro y oscuro.
+
+- **Convertir**: suelta uno o varios PDF en cualquier parte de la página. Se hacen de uno en uno; cada trabajo muestra su progreso, se puede
+  **cancelar** y sigue en marcha aunque recargues la página. Si ya hay un proyecto con ese nombre, pregunta antes de rehacerlo.
+- **Proyectos**: cada aventura con su portada y su estado (sin construir, **cambios sin construir**, módulo listo). **Editar** y **Construir** están
+  a la vista; en «…» están crear un mundo, instalar, descargar, actualizar los enlaces, **volver a extraer el PDF**, abrir la carpeta y la papelera.
+  Al volver a extraer, lo que hiciste en el editor queda en `proyecto-anterior.json`.
+- **Varias a la vez**: marca las casillas de las portadas para construir, instalar o borrar varios proyectos.
+- **Papelera**: lo borrado se puede deshacer al momento o restaurar después.
+- **Instalar en Foundry** usa la carpeta `Data` que encuentre o la que indiques, que se recuerda (se cambia en Ajustes).
+
+Los proyectos se guardan en `~/marca2foundry-proyectos` (cámbialo con `interfaz --carpeta`). Si vuelves a abrir el programa con la interfaz ya
+abierta, se va a la que hay. Para cerrarlo del todo: Ajustes, **Cerrar marca2foundry**.
 
 ### Códex de la Marca
 
-La pestaña **📚 Códex de la Marca** muestra todas las aventuras publicadas en [codexdelamarca.com](https://codexdelamarca.com/allposts/)
+La sección **Códex** muestra todas las aventuras publicadas en [codexdelamarca.com](https://codexdelamarca.com/allposts/)
 con su portada, línea, si es oficial o de la comunidad, niveles, número de jugadores, sesiones, autoría, fecha y resumen, y un aviso de las
-**nuevas** desde la última vez que entraste (también en la pestaña). Se puede buscar y filtrar por línea, oficiales o de la comunidad, nivel
+**nuevas** desde la última vez que entraste (también en la barra lateral). Se puede buscar y filtrar por línea, oficiales o de la comunidad, nivel
 y **estado**: sin convertir, **ya convertidas** (las que tienes entre tus proyectos), nuevas o descargadas.
 
-- **⬇ Descargar y convertir** descarga la aventura (de la web del Códex o, si no responde, de su réplica en GitHub), la descomprime si es un .zip
+- **Descargar y convertir** descarga la aventura (de la web del Códex o, si no responde, de su réplica en GitHub), la descomprime si es un .zip
   o un .rar, elige el PDF del módulo (los mapas, hojas de personaje y demás PDF del paquete van a la carpeta `extras` del proyecto) y la convierte,
-  con el progreso arriba. Elige antes si la quieres **para Aventuras, Crónicas o los dos**. Al terminar aparecen **✎ Editar** y **⬇ Módulo**.
-- **⬇ Solo descargar** la deja en `~/.marca2foundry/codex/descargas` (**📂 Descargas** abre la carpeta).
+  con el progreso arriba. Elige antes si la quieres **para Aventuras, Crónicas o los dos**. Al terminar aparece **Editar**.
+- **Descargar sin convertir** (en «…») la deja en `~/.marca2foundry/codex/descargas` (**Descargas** abre la carpeta).
 - Las de la *Marca Estelar* (otro sistema) no se convierten; las que tienen descarga externa abren su enlace.
-- El catálogo se lee del código fuente de la web (GitHub) y se guarda unas horas; **⟳ Actualizar catálogo** lo vuelve a leer.
+- El catálogo se lee del código fuente de la web (GitHub) y se guarda unas horas; **Actualizar catálogo** lo vuelve a leer.
 - Para los **.rar** hace falta 7-Zip, unrar o bsdtar: Windows 10+ y macOS ya traen bsdtar (`tar`); en Linux, instala `libarchive-tools` o `7zip`.
 
 En la línea de órdenes: `marca2foundry.py codex [texto]` lista y busca, `codex --descargar <slug>` descarga y `codex --convertir <slug> [--para …]` convierte.
 
-**Actualizaciones** (en la misma página):
-- **Aplicación**: la versión instalada y la última publicada en GitHub (con sus novedades). **⬆ Actualizar la aplicación** la instala:
+**Actualizaciones** (en Ajustes):
+- **Aplicación**: la versión instalada y la última publicada en GitHub (con sus novedades). **Actualizar la aplicación** la instala:
   con el ejecutable descarga el de la última *Release* para tu sistema y lo sustituye al cerrarse (se vuelve a abrir solo); con una copia de git
   hace `git pull`; con el código descargado, copia el nuevo encima (guarda una copia de la versión anterior en `~/.marca2foundry/copia-app-*.zip`)
   y actualiza las dependencias. Después la aplicación se reinicia y la página se recarga sola. Los proyectos, la caché del OCR y la referencia
   del sistema están en otras carpetas y no se tocan. En la línea de órdenes: `marca2foundry.py actualizar --app`.
 - **Compendios del sistema**: la versión y el commit en uso y en GitHub, cuántas criaturas, conjuros, objetos y tablas tiene cada reglamento,
-  **⟳ Actualizar compendios** (o *Forzar*), qué cambió en la última actualización y **↻ Reenlazar todos los proyectos**.
+  **Actualizar compendios** (o *Volver a descargar*), qué cambió en la última actualización y **Revisar los enlaces de todos los proyectos**.
 
 Hay **ejecutables para Windows y macOS** que no necesitan instalar Python: descárgalos de la página de
 [*Releases*](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases) (en Windows llevan también Node y Tesseract; ver `empaquetado/README.md`).
@@ -115,13 +124,13 @@ reinicia Foundry, activa el módulo en tu mundo del sistema La Marca del Este y 
 
 ### Crear un mundo con la aventura cargada
 
-Con «🌍 Crear mundo» (en la lista de proyectos), el selector **Crear** del editor o `--mundo`, se genera un mundo de Foundry v13 listo para jugar:
+Con «Crear un mundo con la aventura» (en el menú «…» de cada proyecto), el selector **Crear** del editor o `--mundo`, se genera un mundo de Foundry v13 listo para jugar:
 sistema La Marca del Este, el **nombre del mundo es el de la aventura**, la **descripción** es la escrita en el editor (o, si está vacía, el resumen
 del Códex o el primer párrafo largo de la aventura) y la **imagen de fondo es la portada** (la elegida en el editor, la del Códex o la primera página
 del PDF). Dentro están ya los PNJ, objetos, diarios, escenas (con sus notas y en la barra de navegación) y tablas, en sus carpetas y con los enlaces
 entre ellos apuntando a los documentos del mundo; los enlaces a los compendios del sistema se conservan. Tiene un usuario «Gamemaster» sin contraseña.
 
-Para instalarlo, «⤓ Instalar en Foundry» o descomprime el `.zip` en `Data/worlds/` (queda `Data/worlds/marca-…/world.json`). Si ya existe un mundo con
+Para instalarlo, «Instalar en Foundry» o descomprime el `.zip` en `Data/worlds/` (queda `Data/worlds/marca-…/world.json`). Si ya existe un mundo con
 ese id, se guarda antes como copia (`…-copia-FECHA`): reconstruir un mundo **no** conserva lo jugado en él. Con «Módulo y mundo» se descarga un `.zip`
 con los dos.
 
@@ -130,7 +139,7 @@ con los dos.
 Cada aventura que se construye se añade también (o se actualiza, si ya estaba) a un **módulo único**, *La Marca del Este: biblioteca de aventuras*
 (`marca-biblioteca`; para Crónicas, `marca-biblioteca-cronicas`). Cada compendio tiene una carpeta por aventura, y el compendio *Aventuras* un documento
 importable por aventura. Cada cambio sube la versión del módulo, así que basta con sustituirlo en Foundry para tener las aventuras nuevas y mejoradas.
-Se guarda en `~/.marca2foundry/biblioteca/`. En la página de inicio, la tarjeta **Biblioteca de aventuras** permite descargarla, instalarla, quitar
+Se guarda en `~/.marca2foundry/biblioteca/`. La sección **Biblioteca** permite descargarla, instalarla, quitar
 aventuras, desactivar el añadido automático y **reconstruir todas las aventuras** con la versión actual de la herramienta y de los compendios.
 En consola: `python3 marca2foundry.py biblioteca [listar|quitar ID|compilar|instalar|auto on/off] [--cronicas]`.
 
@@ -170,6 +179,9 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
   «usar los valores del bestiario». La cabecera de cada ficha resume los dos (por ejemplo, `AEM CA 6 [13] · TS Guerrero 1` y `CR CA 15 · Físicas · 📖 Goblin`).
   **Elegir retrato y recorte del token…** abre la **galería con todas las imágenes del PDF** (las de la página de la ficha primero): eliges una
   y ajustas el círculo del token (arrastrar para moverlo, esquina o rueda del ratón para el tamaño). Al construir se recorta el token de 400×400.
+- **Buscar en toda la aventura** (**Ctrl+K**): fichas, objetos, tablas, tesoros, escenas y el texto del diario; Intro lleva al resultado.
+- **Deshacer** al quitar objetos, tablas, tesoros, páginas o bloques del diario. Si el proyecto ha cambiado fuera del editor, avisa antes de sobrescribirlo.
+- **Pines**: al colocar una clave se pasa a la siguiente que falta; la rueda acerca, arrastrar el fondo desplaza, las flechas mueven el pin elegido y Supr lo quita.
 - **Resumen**: además del recuento, una **revisión rápida** (tablas con huecos, mapas sin cuadrícula o sin pines, fichas sin retrato,
   objetos que no están en el compendio, valor de los tesoros) con un botón que lleva a cada cosa.
 - **Objetos**: buscador y filtros por tipo, una tarjeta por objeto con los campos **comunes** (nombre, tipo, carpeta, cantidad, coste, peso, icono,
@@ -296,3 +308,7 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 git clone https://github.com/elfonochasis/foundryvtt_marcadeleste
 python3 herramientas/generar_referencia.py foundryvtt_marcadeleste
 ```
+
+## Créditos de la interfaz
+
+Tipografía Grenze (Omnibus-Type, SIL Open Font License 1.1) e iconos Lucide (licencia ISC), incluidos en `m2f/_recursos.py`.

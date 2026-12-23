@@ -5,7 +5,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, biblioteca as bib
 from .pagina import PAGINA
-from .foundry import slug
+from .foundry import PERMISO, slug, VISIBILIDAD
 from .registro import Registro
 from .externos import binario
 
@@ -209,6 +209,8 @@ class Manejador(BaseHTTPRequestHandler):
                 return None if liga_web.get(self, partes, urllib.parse.parse_qs(u.query)) else self.send_error(404)
             if partes == ["api", "proyectos"]:
                 return self._json({"proyectos": self._proyectos(), "papelera": len(self._papelera())})
+            if partes == ["api", "ajustes"]:
+                return self._json({"visibilidad": bib.ajustes().get("visibilidad") or {}})
             if partes == ["api", "papelera"]:
                 return self._json(self._papelera())
             if partes == ["api", "trabajos"]:
@@ -385,6 +387,8 @@ class Manejador(BaseHTTPRequestHandler):
                     if r and not os.path.isdir(os.path.join(r, "modules")):
                         return self._json({"error": f"En «{r}» no hay ninguna carpeta «modules»: no parece la carpeta Data de Foundry."}, 400)
                     bib.guardar_ajustes({"foundry_data": r or None})
+                if isinstance(d.get("visibilidad"), dict):
+                    bib.guardar_ajustes({"visibilidad": {k: v for k, v in d["visibilidad"].items() if k in VISIBILIDAD and v in PERMISO}})
                 return self._json({"ok": True})
             if partes[:2] == ["api", "trabajos"] and len(partes) == 4:
                 t = TRABAJOS.get(urllib.parse.unquote(partes[3]))
@@ -557,6 +561,8 @@ class Manejador(BaseHTTPRequestHandler):
                 return laminas.subir(assets, datos, q.get("nombre", ["imagen"])[0])
             if accion == "editar":
                 return laminas.editar(assets, datos["archivo"], **{k: datos[k] for k in ("giro", "recorte", "brillo", "contraste", "gris", "invertir", "espejo", "nitidez") if k in datos})
+            if accion == "unir":
+                return laminas.unir(assets, datos["piezas"], datos.get("fondo") or "#ffffff")
             if accion == "cuadricula":
                 return laminas.cuadricula(assets, datos["archivo"], datos.get("casilla"))
             if accion == "muros":

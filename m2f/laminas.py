@@ -1,7 +1,7 @@
 """Herramientas de imagen del editor: páginas del PDF, recortes, giros, ajustes, imágenes propias, cuadrícula y propuesta de muros.
 
 Las imágenes que crea el usuario van a assets/propias/ (las del PDF no se tocan nunca, así que siempre se puede volver atrás)."""
-import io, os, re, time
+import io, math, os, re, time
 
 from PIL import Image, ImageEnhance, ImageOps
 
@@ -18,15 +18,15 @@ def ruta_segura(assets, rel):
     return r
 
 
-def _nueva(img, assets, nombre):
+def _nueva(img, assets, nombre, maximo=MAXIMO):
     """Guarda una imagen propia y su miniatura. → {archivo, min, ancho, alto}"""
     d = os.path.join(assets, PROPIAS)
     os.makedirs(os.path.join(d, "min"), exist_ok=True)
     base = re.sub(r"[^a-z0-9]+", "-", os.path.splitext(os.path.basename(nombre or "imagen"))[0].lower()).strip("-")[:40] or "imagen"
     base = re.sub(r"-e\d{8,}$", "", base)
     f = f"{base}-e{time.time_ns() // 1000000}.webp"
-    if max(img.size) > MAXIMO:
-        img.thumbnail((MAXIMO, MAXIMO), Image.LANCZOS)
+    if max(img.size) > maximo:
+        img.thumbnail((maximo, maximo), Image.LANCZOS)
     if img.mode not in ("RGB", "RGBA"):
         img = img.convert("RGBA" if "A" in img.mode or "transparency" in img.info else "RGB")
     img.save(os.path.join(d, f), "WEBP", quality=90, method=4)
@@ -274,3 +274,36 @@ def muros(assets, archivo, umbral=None, grosor=3, detalle=2.0, minimo=60, casill
                 if not any(max(abs(p - lim), abs(q - lim)) <= 4 for p, q, lim in ((x1, x2, 0), (x1, x2, w), (y1, y2, 0), (y1, y2, h))):     # el borde de la lámina no es un muro
                     seg.append([x1, y1, x2, y2])
     return {"umbral": umbral, "muros": [[round(float(x1) / w, 5), round(float(y1) / h, 5), round(float(x2) / w, 5), round(float(y2) / h, 5)] for x1, y1, x2, y2 in seg[:6000]]}
+
+
+MAX_UNION = 12000         # lado mayor de un mapa unido: más no lo cargan todas las tarjetas gráficas
+
+
+def unir(assets, piezas, fondo="#ffffff"):
+    """Junta varias imágenes en un solo mapa. Cada pieza: {archivo, x, y, ancho, alto, giro} en unidades cualesquiera; `ancho` y `alto` son los
+    de la pieza ya girada. Se dibujan en orden y al tamaño en que ninguna pierde detalle. → {archivo, min, ancho, alto}"""
+    if not 2 <= len(piezas) <= 40:
+        raise ValueError("Para unir hacen falta entre 2 y 40 imágenes")
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", fondo or ""):
+        raise ValueError("El color de fondo no es válido")
+    l = []
+    for q in piezas:
+        r = ruta_segura(assets, q["archivo"]); x, y, w, h = (float(q[k]) for k in ("x", "y", "ancho", "alto")); g = int(q.get("giro") or 0) % 360
+        if g % 90 or not all(math.isfinite(v) for v in (x, y, w, h)) or w <= 0 or h <= 0:
+            raise ValueError("La colocación de una pieza no es válida")
+        with Image.open(r) as im:
+            real = im.height if g % 180 else im.width
+        l.append((r, x, y, w, h, g, real))
+    x0, y0 = min(p[1] for p in l), min(p[2] for p in l); W, H = max(p[1] + p[3] for p in l) - x0, max(p[2] + p[4] for p in l) - y0
+    k = min(max(p[6] / p[3] for p in l), MAX_UNION / max(W, H))
+    if min(W, H) * k < 1:
+        raise ValueError("Las piezas están demasiado lejos unas de otras")
+    lienzo = Image.new("RGB", (max(1, round(W * k)), max(1, round(H * k))), fondo)
+    for r, x, y, w, h, g, _ in l:
+        with Image.open(r) as im:
+            im = im.convert("RGBA")
+            if g:
+                im = im.transpose({90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180, 270: Image.Transpose.ROTATE_90}[g])      # el giro es a la derecha
+            a, b = round((x - x0) * k), round((y - y0) * k); c, d = round((x + w - x0) * k), round((y + h - y0) * k)      # bordes redondeados: sin rendijas
+            im = im.resize((max(1, c - a), max(1, d - b)), Image.LANCZOS); lienzo.paste(im, (a, b), im)
+    return _nueva(lienzo, assets, "mapa-unido", MAX_UNION)

@@ -1,7 +1,7 @@
 """Proyecto (proyecto.json + assets/) → módulo de Foundry con compendios: diarios, PNJ y criaturas, objetos, tablas, escenas y una Aventura para importarlo todo."""
 import html, json, os, re, shutil
 from PIL import Image
-from .foundry import Modulo, compilar, empaquetar, esc, mkid
+from .foundry import Modulo, compilar, empaquetar, esc, mkid, visibilidad
 from .fichas import norm
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -115,6 +115,8 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     if juego != (pr.get("juego") or "aventuras") or juego == "cronicas":
         progreso(f"  construyendo para {cronicas.nombre_juego(juego)}")
     pr = cronicas.preparar(pr, ref, juego)
+    from .biblioteca import ajustes
+    pr["visibilidad"] = {**(ajustes().get("visibilidad") or {}), **(pr.get("visibilidad") or {})}
     M = Modulo(pr, ref)
     assets_src = os.path.join(carpeta_proyecto, "assets")
     ruta_assets = f"modules/{M.id}/assets"
@@ -350,7 +352,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
             idx_diario[i_pg] = len(paginas) + 1
             if pg.get("uid"):
                 uid_pagina[str(pg["uid"])] = len(paginas) + 1
-            paginas.append({"nombre": pg["nombre"], "html": "".join(partes), "nivel": pg.get("nivel"), "sin_titulo": pg.get("sin_titulo")})
+            paginas.append({"nombre": pg["nombre"], "html": "".join(partes), "nivel": pg.get("nivel"), "sin_titulo": pg.get("sin_titulo"), "ver": pg.get("ver")})
         else:
             for c in list(zonas_pag):
                 zonas_pag[c] = [z for z in zonas_pag[c] if z[0] != len(paginas) + 1]
@@ -365,7 +367,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
         for o in pr.get("objetos", []):
             if o.get("incluir", True) and o.get("_id"):
                 obj_uuid[o.get("clave") or norm(o["doc"]["name"])] = (M.uuid("objetos", "Item", o["_id"]), o["doc"]["name"])
-        paginas.append({"nombre": "Tesoros", "html": _pagina_tesoros(tesoros, M, obj_uuid)})
+        paginas.append({"nombre": "Tesoros", "html": _pagina_tesoros(tesoros, M, obj_uuid), "ver": "oculto" if visibilidad(pr, "diario") != "oculto" else None})      # aunque el diario se vea, los tesoros no
         # gemas, joyas y objetos de arte como objetos (con su valor), en la carpeta «Tesoros» del compendio de objetos
         for t in tesoros:
             for o in t["objetos"]:
@@ -392,7 +394,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
               + lista("PNJ", pnj, "actores", "Actor") + lista("Criaturas", cri, "actores", "Actor") + lista("Objetos", M.docs["objetos"], "objetos", "Item")
               + lista("Tablas aleatorias", M.docs["tablas"], "tablas", "RollTable") + lista("Mapas", M.docs["escenas"], "escenas", "Scene"))
     paginas.insert(0, {"nombre": "Contenido", "html": indice})
-    principal = M.diario(pr["titulo"], paginas, orden=0)
+    principal = M.diario(pr["titulo"], paginas, orden=0, ver=visibilidad(pr, "diario"))
     idx_diario.update(uid_pagina)      # los pines y las escenas nombran las páginas por su identificador (o por su índice, en proyectos antiguos)
     def a_pagina(m):
         k = uid_pagina.get(m.group(1))
@@ -413,14 +415,17 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                             "html": cronicas.pagina_notas([v["a"] for v in actores.values()], pr["juego_origen"], M.juego)})
     M.diario("Para el narrador", pag_narr, orden=500)
     # Diario de ilustraciones y mapas (para enseñar a los jugadores)
-    pi = [{"nombre": im["nombre"] if im["nombre"] else f"Imagen {k + 1}", "tipo": "image", "src": f"{ruta_assets}/{im['archivo']}", "leyenda": f"Pág. {im['pag']}" if im.get("pag") else ""}
+    pi = [{"nombre": im["nombre"] if im["nombre"] else f"Imagen {k + 1}", "tipo": "image", "src": f"{ruta_assets}/{im['archivo']}", "leyenda": f"Pág. {im['pag']}" if im.get("pag") else "", "ver": visibilidad(pr, "escenas", im) if im.get("tipo") == "mapa" else im.get("ver")}
           for k, im in enumerate(pr.get("imagenes", [])) if im.get("incluir", True)]
     if pi:
-        M.diario(f"{pr['titulo']}: ilustraciones y mapas", pi, orden=1000)
+        M.diario(f"{pr['titulo']}: ilustraciones y mapas", pi, orden=1000, ver=visibilidad(pr, "laminas"))
     from . import mundo
     rel = mundo.portada(carpeta_proyecto, pr, assets_src, progreso) if os.path.isdir(assets_src) else None
     if rel:
         portada = f"{ruta_assets}/{rel}"
+        if pr.get("escena_portada", True):
+            with Image.open(os.path.join(assets_src, rel)) as i:
+                M.escena_portada(portada, i.width, i.height, mundo.color_borde(i))
     pr["_portada_url"] = portada
     pr["_descripcion_html"] = mundo.html_descripcion(mundo.descripcion(pr), pr)
     M.aventura(portada or "icons/svg/book.svg", pr["_descripcion_html"] or "<p></p>")
@@ -518,14 +523,14 @@ ICONOS_PIN = {"libro": "icons/svg/book.svg", "puerta": "icons/svg/door-closed.sv
 
 
 def _token(sc, doc, tid, x, y, oculto=True):
-    from .foundry import STATS
+    from .foundry import NIVEL0, STATS
     pt = doc["prototypeToken"]
-    sc["tokens"].append({"_id": tid, "name": doc["name"], "actorId": doc["_id"], "actorLink": pt["actorLink"], "x": x, "y": y, "width": pt.get("width") or 1, "height": pt.get("height") or 1,
+    sc["tokens"].append({"_id": tid, "name": doc["name"], "actorId": doc["_id"], "actorLink": pt["actorLink"], "level": NIVEL0, "x": x, "y": y, "width": pt.get("width") or 1, "height": pt.get("height") or 1,
                          "texture": {"src": pt["texture"]["src"]}, "hidden": oculto, "disposition": pt["disposition"], "displayName": 20, "displayBars": 20,
                          "bar1": {"attribute": "hp"}, "flags": {}, "_stats": STATS, "_key": f"!scenes.tokens!{sc['_id']}.{tid}"})
 
 
-def _fichas_a_mano(sc, im, actores, padx, pady, ocupadas):
+def _fichas_a_mano(sc, im, actores, padx, pady, ocupadas, oculto=True):
     """Criaturas colocadas en el editor de mapas, centradas donde se pusieron. → índices de actor"""
     from .foundry import mkid
     g, puestos = sc["grid"]["size"], set()
@@ -540,7 +545,7 @@ def _fichas_a_mano(sc, im, actores, padx, pady, ocupadas):
         if (im.get("cuadricula") or {}).get("detectada"):
             x, y = round(x / g) * g, round(y / g) * g
         ocupadas.add((int(x // g), int(y // g)))
-        _token(sc, ac["doc"], mkid(sc["_id"], "ficha", k), round(x), round(y), f.get("oculto", True) is not False)
+        _token(sc, ac["doc"], mkid(sc["_id"], "ficha", k), round(x), round(y), oculto if f.get("oculto") is None else f["oculto"] is not False)
     return puestos
 
 
@@ -548,7 +553,7 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
     """Pone en cada escena una nota por zona numerada (enlazada a su página del diario) y, si en esa zona hay criaturas con ficha,
     sus tokens (ocultos) junto al pin."""
     from .foundry import mkid, STATS, origen_mapa
-    colocados, sin_pin = {}, {}
+    colocados, sin_pin = {}, {}; ocultas = visibilidad(pr, "fichas") == "oculto"
     pags = diario["pages"]
     for k, sc in escenas.items():
         im = pr["imagenes"][k]
@@ -556,7 +561,7 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
         W, H = sc["width"], sc["height"]
         padx, pady = origen_mapa(sc, im.get("cuadricula"))
         ocupadas = set()
-        a_mano = _fichas_a_mano(sc, im, actores, padx, pady, ocupadas)      # criaturas colocadas en el editor de mapas
+        a_mano = _fichas_a_mano(sc, im, actores, padx, pady, ocupadas, ocultas)      # criaturas colocadas en el editor de mapas
         vistas = set()
         # páginas del diario que se llaman como el plano («Base rastilona»)
         nombre_mapa = set(re.findall(r"[a-z]{5,}", norm(sc["name"]))) - {"mapa", "plano", "nivel", "planta"}
@@ -583,7 +588,8 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
             x, y = padx + z["x"] * W, pady + z["y"] * H
             nid = mkid(sc["_id"], "nota", z["clave"])
             texto = z.get("texto") or f"{z['clave']}{'?' if z.get('dudosa') and not z.get('manual') else ''}. {tit}"
-            sc["notes"].append({"_id": nid, "entryId": diario["_id"] if idx is not None else None, "pageId": pags[idx]["_id"] if idx is not None else None,
+            sc["notes"].append({"_id": nid, "entryId": diario["_id"],      # sin página también se enlaza al diario: Foundry enseña a todos los pines sin enlace
+                                 "pageId": pags[idx]["_id"] if idx is not None else None,
                                 "x": round(x), "y": round(y), "elevation": 0, "sort": 0,
                                 "texture": {"src": ICONOS_PIN.get(z.get("icono") or "libro", "icons/svg/book.svg"), "tint": z.get("color") or "#ffffff"},
                                 "iconSize": int(z.get("tam") or 40), "text": texto,
@@ -607,7 +613,7 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
                         break
                     dx, dy = celdas[n]; n += 1
                     ocupadas.add((cx + dx, cy + dy))
-                    _token(sc, doc, mkid(sc["_id"], "token", z["clave"], ai, j, len(sc["tokens"])), (cx + dx) * g, (cy + dy) * g)
+                    _token(sc, doc, mkid(sc["_id"], "token", z["clave"], ai, j, len(sc["tokens"])), (cx + dx) * g, (cy + dy) * g, ocultas)
                 colocados.setdefault(z["clave"], []).append(doc["name"])
     for clave, lista in encuentros.items():
         if clave not in colocados:

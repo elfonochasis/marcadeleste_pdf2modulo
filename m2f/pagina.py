@@ -20,7 +20,7 @@ body.arrastra::after{content:attr(data-suelta);text-align:center;position:fixed;
 .pro .marcar{position:absolute;left:8px;top:8px;width:20px;height:20px;opacity:0}.pro:hover .marcar,.pro .marcar:focus-visible,.eligiendo .marcar{opacity:1}
 #lote{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:30;background:var(--papel);border:1px solid var(--azul);border-radius:4px;box-shadow:var(--sombra);padding:10px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:calc(100vw - 32px)}
 .vacio{border:1px solid var(--linea);background:var(--papel);padding:34px;text-align:center;color:var(--tinta2)}.vacio h3{color:var(--tinta);margin-bottom:6px}
-#trabajos{display:grid;gap:10px;margin-bottom:20px}#trabajos:empty{display:none}.tra{background:var(--papel);border:1px solid var(--linea);border-left:6px solid var(--azul);border-radius:4px;padding:12px 16px}.tra.fin{border-left-color:var(--verde)}.tra.mal{border-left-color:var(--rojo)}
+#trabajos{display:grid;gap:10px;margin-bottom:20px}#trabajos:empty{display:none}.tra{background:var(--papel);border:1px solid var(--linea);border-radius:4px;padding:12px 16px}.tra.fin{border-color:var(--verde)}.tra.mal{border-color:var(--rojo)}
 .tra .c{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.tra h3{flex:1;min-width:180px}.tra .prog{margin:8px 0}.tra details{font-size:13.5px}.tra summary{cursor:pointer;color:var(--tinta2);overflow-wrap:anywhere}.log{font:12.5px/1.5 ui-monospace,Consolas,monospace;background:var(--papel2);border:1px solid var(--linea2);padding:8px 10px;max-height:220px;overflow:auto;white-space:pre-wrap;margin-top:6px}
 .filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}.filtros select{max-width:200px}.filtros label{font-size:14px;color:var(--tinta2);display:inline-flex;align-items:center;gap:6px}
 .cx{background:var(--papel);border:1px solid var(--linea);border-radius:4px;display:grid;grid-template-columns:128px minmax(0,1fr);min-height:214px;content-visibility:auto;contain-intrinsic-size:auto 230px}
@@ -208,6 +208,7 @@ async function diag() { const d = await api('/api/diagnostico'); if (d.error) re
   g('fd').innerHTML = d.foundry ? `Se instala en <b style="overflow-wrap:anywhere">${e(d.foundry)}</b>${d.foundry_elegida ? '' : ' (encontrada automáticamente)'}.` : 'No se ha encontrado la carpeta de datos de Foundry en este ordenador.'; g('fd').dataset.v = d.foundry || ''; }
 g('fd-b').onclick = async () => { const v = await dialogo({titulo: 'Carpeta de datos de Foundry', texto: 'La carpeta «Data», la que contiene «modules» y «worlds». Déjala vacía para buscarla automáticamente.', campo: {valor: g('fd').dataset.v}, aceptar: 'Guardar'}); if (v === null) return;
   const d = await post('/api/ajustes', JSON.stringify({foundry_data: v}), 'application/json'); avisar(d.error || 'Carpeta guardada.', {tipo: d.error ? 'mal' : 'bien'}); diag(); };
+api('/api/ajustes').then(d => { const v = d.visibilidad || {}; listaVer(g('aj-ver'), v, VER_BASE, async (k, x) => { if (x) v[k] = x; else delete v[k]; const r = await post('/api/ajustes', JSON.stringify({visibilidad: v}), 'application/json'); if (r.error) avisar(r.error, {tipo: 'mal'}); }); });
 const tema = g('tema'); tema.value = lee('tema', ''); tema.onchange = () => ponerTema(tema.value);
 g('b-tema').onclick = () => { const v = document.documentElement.dataset.tema === 'oscuro' ? 'claro' : 'oscuro'; ponerTema(v); tema.value = v; };
 g('cerrar').onclick = async () => { if (!await dialogo({titulo: 'Cerrar marca2foundry', texto: 'La página dejará de funcionar hasta que vuelvas a abrir el programa.', aceptar: 'Cerrar el programa'})) return; await post('/api/cerrar'); document.body.innerHTML = '<main><h1>marca2foundry se ha cerrado</h1><p>Ya puedes cerrar esta pestaña.</p></main>'; document.body.style.display = 'block'; };
@@ -297,6 +298,7 @@ _HTML = f"""
 <p class="sub">Un solo módulo de Foundry con todas tus aventuras, cada una en su carpeta. Al construir una, se añade o se actualiza aquí.</p><p><label><input type="checkbox" id="bib-auto"> Añadir cada aventura al construirla</label></p><div id="bib"></div></section>
 <section id="sec-ajustes" hidden><div class="cab"><h1>Ajustes</h1></div><div class="aj">
 <section><h2>Foundry</h2><div id="fd"></div><div class="acc"><button id="fd-b">{_ico('folder-open')} Cambiar la carpeta</button></div></section>
+<section><h2>Lo que ven los jugadores</h2><p>Con esto empieza cada aventura. En su editor se cambia para ella sola o para un solo elemento.</p><div id="aj-ver"></div></section>
 <section><h2>Aspecto</h2><label>Tema <select id="tema"><option value="">como el sistema</option><option value="claro">claro</option><option value="oscuro">oscuro</option></select></label></section>
 <section><h2>Aplicación</h2><div id="app"><small>Comprobando…</small></div></section>
 <section><h2>Compendios de La Marca del Este</h2><div id="sis"><small>Comprobando…</small></div></section>

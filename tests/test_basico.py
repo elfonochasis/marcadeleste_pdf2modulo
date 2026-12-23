@@ -667,6 +667,56 @@ class Lectura(unittest.TestCase):
         self.assertEqual(a({"titulo": "La cripta", "paginas_ocr": []}, "Compilación de aventuras")["titulo"], "La cripta")
 
 
+class Foundry14(unittest.TestCase):
+    """Escenas para la 14 y la 13, portada, mundo y lo que ven los jugadores."""
+    def modulo(self, **mas):
+        from m2f.foundry import Modulo
+        return Modulo({"titulo": "Prueba", "id_modulo": "marca-prueba", "juego": "aventuras", "diario": [], **mas}, {})
+
+    def test_escena_en_los_dos_formatos(self):
+        from m2f.foundry import NIVEL0, origen_mapa
+        cu = {"tam": 100, "escala": 1, "offset_x": 30, "offset_y": 0, "detectada": True}
+        d = self.modulo().escena({"archivo": "m.webp", "nombre": "Cripta", "ancho": 1000, "alto": 800, "cuadricula": cu}, "modules/x/assets")
+        n = d["levels"][0]; self.assertEqual((n["background"]["src"], n["_id"], d["initialLevel"], n["_key"]), (d["background"]["src"], NIVEL0, NIVEL0, f"!scenes.levels!{d['_id']}.{NIVEL0}"))
+        # Foundry pone la escena en margen − desplazamiento: ahí tiene que caer también el origen de pines y muros
+        self.assertEqual((d["shiftX"], d["background"]["offsetX"]), (30, 30)); self.assertEqual(origen_mapa(d, cu)[0], 100 - 30); self.assertEqual((origen_mapa(d, cu)[0] + 30) % 100, 0)
+
+    def test_visibilidad(self):
+        from m2f.foundry import visibilidad
+        self.assertEqual([visibilidad(p, "actores", x) for p, x in (({}, None), ({"visibilidad": {"actores": "visible"}}, {}), ({"visibilidad": {"actores": "visible"}}, {"ver": "oculto"}), ({}, {"ver": "nada"}))], ["oculto", "visible", "oculto", "oculto"])
+        pg = [{"nombre": "A", "html": ""}, {"nombre": "B", "html": "", "ver": "visible"}]; d = self.modulo().diario("D", pg)
+        self.assertEqual((d["ownership"]["default"], [x["ownership"]["default"] for x in d["pages"]]), (1, [0, 2]))      # se ve la página elegida y ninguna más
+        d = self.modulo().diario("D", [{"nombre": "A", "html": ""}], ver="visible"); self.assertEqual((d["ownership"]["default"], d["pages"][0]["ownership"]["default"]), (2, -1))
+
+    def test_mundo_y_portada(self):
+        from PIL import Image
+        from m2f import mundo
+        import pymupdf
+        with tempfile.TemporaryDirectory() as t:
+            M = self.modulo(); mod = os.path.join(t, "marca-prueba"); os.makedirs(os.path.join(t, "assets"))
+            M.escena({"archivo": "a.webp", "nombre": "Aldea", "ancho": 500, "alto": 500}, "modules/marca-prueba/assets"); M.escena_portada("modules/marca-prueba/assets/portada.webp", 2400, 3400, "#112233")
+            m = M.escribir(mod, None); d, _ = mundo.crear(mod, m, {"titulo": "Prueba", "diario": []}, compilar_datos=False, progreso=lambda *a: None)
+            es = [json.load(open(os.path.join(d, "src", "data", "scenes", f), encoding="utf-8")) for f in os.listdir(os.path.join(d, "src", "data", "scenes"))]
+            self.assertEqual([(e["name"], e["ownership"]["default"]) for e in es if e["active"]], [("Prueba", 2)]); self.assertEqual(len(es), 2)
+            self.assertFalse(os.path.exists(os.path.join(d, "src", "data", "users")))      # Foundry crea el Gamemaster sin contraseña
+            pdf = os.path.join(t, "a.pdf"); x = pymupdf.open(); p = x.new_page(width=400, height=560); p.draw_rect((40, 60, 300, 300), fill=(.8, .1, .1)); p.draw_circle((250, 420), 90, fill=(0, 0, .5)); x.save(pdf)
+            pix = p.get_pixmap(dpi=40); Image.frombytes("RGB", (pix.width, pix.height), pix.samples).save(os.path.join(t, "assets", "mini.webp"))
+            for elegida in (None, "mini.webp"):
+                mundo.portada(t, {"fuente": pdf, "portada": elegida}, os.path.join(t, "assets")); self.assertEqual(Image.open(os.path.join(t, "assets", "portada.webp")).width, mundo.ANCHO_PORTADA)
+            Image.new("RGB", (300, 100), "red").save(os.path.join(t, "assets", "otra.webp")); mundo.portada(t, {"fuente": pdf, "portada": "otra.webp"}, os.path.join(t, "assets")); self.assertEqual(Image.open(os.path.join(t, "assets", "portada.webp")).size, (300, 100))
+
+    def test_unir_imagenes(self):
+        from PIL import Image
+        from m2f import laminas
+        with tempfile.TemporaryDirectory() as t:
+            Image.new("RGB", (200, 100), "red").save(os.path.join(t, "a.png")); Image.new("RGB", (100, 200), "blue").save(os.path.join(t, "b.png"))
+            p = [{"archivo": "a.png", "x": 5, "y": 5, "ancho": 100, "alto": 50, "giro": 0}, {"archivo": "b.png", "x": 105, "y": 5, "ancho": 100, "alto": 50, "giro": 90}]
+            d = laminas.unir(t, p); self.assertEqual((d["ancho"], d["alto"]), (400, 100)); im = Image.open(os.path.join(t, d["archivo"])).convert("RGB")
+            self.assertGreater(im.getpixel((190, 50))[0], 200); self.assertGreater(im.getpixel((210, 50))[2], 200)
+            for mal in (p[:1], [p[0], {**p[1], "archivo": "../x"}], [p[0], {**p[1], "ancho": 0}], [p[0], {**p[1], "giro": 45}], [p[0], {**p[1], "x": float("nan")}]):
+                self.assertRaises(ValueError, laminas.unir, t, mal)
+
+
 class Laminas(unittest.TestCase):
     """Cuadrícula, muros y edición de imágenes sobre un mapa dibujado aquí mismo."""
     def setUp(self):

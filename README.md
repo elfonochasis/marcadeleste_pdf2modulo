@@ -1,7 +1,7 @@
 # marca2foundry
 
 Convierte una aventura en PDF de **Aventuras en la Marca del Este** o **Crónicas de la Marca** (las del [Codex de la Marca](https://codexdelamarca.com/))
-en un **módulo de Foundry VTT** (v13/v14) para el sistema [La Marca del Este](https://github.com/elfonochasis/foundryvtt_marcadeleste).
+en un **módulo de Foundry VTT** (versión 14, compatible con la 13) para el sistema [La Marca del Este](https://github.com/elfonochasis/foundryvtt_marcadeleste).
 
 El módulo trae estos compendios:
 
@@ -197,7 +197,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.5.0 && git push origin v2.5.0
+git tag v2.6.0 && git push origin v2.6.0
 ```
 
 ### Ejecutar sin compilar
@@ -249,11 +249,18 @@ reinicia Foundry, activa el módulo en tu mundo del sistema La Marca del Este y 
 
 ### Crear un mundo con la aventura cargada
 
-Con «Crear un mundo con la aventura» (en el menú «…» de cada proyecto), el selector **Crear** del editor o `--mundo`, se genera un mundo de Foundry v13 listo para jugar:
+Con «Crear un mundo con la aventura» (en el menú «…» de cada proyecto), el selector **Crear** del editor o `--mundo`, se genera un mundo de Foundry listo para jugar, en la 14 y en la 13:
 sistema La Marca del Este, el **nombre del mundo es el de la aventura**, la **descripción** es la escrita en el editor (o, si está vacía, el resumen
 del Códex o el primer párrafo largo de la aventura) y la **imagen de fondo es la portada** (la elegida en el editor, la del Códex o la primera página
 del PDF). Dentro están ya los PNJ, objetos, diarios, escenas (con sus notas y en la barra de navegación) y tablas, en sus carpetas y con los enlaces
-entre ellos apuntando a los documentos del mundo; los enlaces a los compendios del sistema se conservan. Tiene un usuario «Gamemaster» sin contraseña.
+entre ellos apuntando a los documentos del mundo; los enlaces a los compendios del sistema se conservan. Se entra como «Gamemaster»,
+sin contraseña: lo crea Foundry al abrir el mundo por primera vez. (Los mundos hechos con la 2.5 o anterior pueden pedirla: con Foundry cerrado, borra la
+carpeta `data/users` del mundo y vuelve a abrirlo).
+
+El mundo se abre en una **escena con la portada**, que se puede quitar en el Resumen del editor. La portada se saca del PDF a 2.400 px de ancho.
+
+**Foundry 14 y 13.** Las escenas llevan la imagen en los dos formatos: el nivel de escena que usa la 14 y el fondo de la 13. Los mundos nacen en el formato
+de la 13, así que la 14 avisa la primera vez de que va a migrarlos: acepta. Un mundo ya migrado a la 14 no vuelve a abrirse en la 13.
 
 Para instalarlo, «Instalar en Foundry» o descomprime el `.zip` en `Data/worlds/` (queda `Data/worlds/marca-…/world.json`). Si ya existe un mundo con
 ese id, se guarda antes como copia (`…-copia-FECHA`): reconstruir un mundo **no** conserva lo jugado en él. Con «Módulo y mundo» se descarga un `.zip`
@@ -351,6 +358,19 @@ Antes de construir se valida todo: los valores imposibles se corrigen y se avisa
 
 Los identificadores de los documentos son estables: reconstruir no rompe los enlaces. Si vuelves a extraer, el OCR no se repite (se guarda en `.cache_ocr`),
 y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con `--forzar`.
+
+### Lo que ven los jugadores
+
+Todo se crea **oculto a los jugadores**, salvo la escena de portada. En el Resumen del editor se elige para cada tipo (diario, ilustraciones, mapas, criaturas
+puestas en los mapas, fichas, objetos, tablas) si queda oculto, limitado o visible, y el **ojo** de cada fila lo cambia para un solo elemento o página. Lo que elijas en
+**Ajustes** vale para todas las aventuras que no digan otra cosa. La página de tesoros y «Para el narrador» no se enseñan nunca. En un módulo, un compendio
+se abre a los jugadores solo si todo lo que contiene es visible; los permisos se aplican al importar la aventura.
+
+### Unir varias imágenes en un mapa
+
+En **Mapas**, «Unir imágenes» junta las mitades de una lámina, las plantas de una torre o los trozos de un plano en una sola escena. Se colocan en fila, en
+columna, en rejilla o a mano (se pegan a los bordes), y se pueden girar y cambiar de tamaño. El mapa conserva los pines, muros, luces y criaturas de cada pieza
+y sale a la mejor resolución de las originales, hasta 12.000 px. «Separar las imágenes unidas» lo deshace.
 
 ## Aventuras y Crónicas: un módulo para cada reglamento
 

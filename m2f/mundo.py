@@ -6,7 +6,7 @@ a ser documentos del mundo, con los enlaces y las rutas de imágenes cambiados."
 import copy, glob, json, os, re, shutil, time
 from html import escape as esc
 
-from .foundry import mkid, STATS, SYS
+from .foundry import COMPAT, STATS, SYS
 
 COLECCION = {"actores": "actors", "objetos": "items", "diarios": "journal", "escenas": "scenes", "tablas": "tables"}
 
@@ -20,6 +20,8 @@ def portada(carpeta, pr, assets, progreso=print):
         return None
     destino = os.path.join(assets, "portada.webp")
     elegida = pr.get("portada")
+    if elegida == "portada.webp":
+        elegida = None
     origen = None
     if elegida and os.path.exists(os.path.join(assets, elegida)):
         origen = os.path.join(assets, elegida)
@@ -30,29 +32,54 @@ def portada(carpeta, pr, assets, progreso=print):
             origen = codex.portada(e) if e else None
         except Exception:  # noqa: BLE001
             origen = None
+    im = None
     if origen:
         try:
             im = Image.open(origen).convert("RGB")
-            im.thumbnail((1600, 1600))
-            im.save(destino, "WEBP", quality=85)
-            return "portada.webp"
         except Exception:  # noqa: BLE001
-            pass
-    if os.path.exists(destino) and not elegida and pr.get("_portada_de") == "pdf":
-        return "portada.webp"
+            im = None
+    # la del Códex o una extraída suele ser pequeña: si es la misma imagen que una de las primeras páginas del PDF, se saca de allí en grande
     fuente = pr.get("fuente")
-    if fuente and os.path.exists(fuente):
+    if fuente and os.path.exists(fuente) and (im is None or im.width < ANCHO_PORTADA):
         try:
             import pymupdf
             with pymupdf.open(fuente) as d:
-                pix = d[0].get_pixmap(dpi=110)
-                im = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-                im.save(destino, "WEBP", quality=85)
-            pr["_portada_de"] = "pdf"
-            return "portada.webp"
+                n = 0 if im is None else next((k for k in range(min(3, len(d))) if _parecidas(im, _pagina(d[k], 160))), None)
+                if n is not None:
+                    im = _pagina(d[n], ANCHO_PORTADA)
         except Exception as e:  # noqa: BLE001
             progreso(f"  ⚠ no se ha podido sacar la portada del PDF: {e}")
-    return None
+    if im is None:
+        return None
+    im.thumbnail((3840, 3840))
+    im.save(destino, "WEBP", quality=90, method=4)
+    return "portada.webp"
+
+
+ANCHO_PORTADA = 2400      # se ve a pantalla completa en la entrada del mundo
+
+
+def _pagina(pagina, ancho):
+    from PIL import Image
+    import pymupdf
+    z = ancho / pagina.rect.width
+    pix = pagina.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False)
+    return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+
+
+def _parecidas(a, b):
+    """¿Son la misma imagen a distinto tamaño? (misma proporción y grises muy correlacionados)"""
+    import numpy as np
+    if abs(a.width / a.height - b.width / b.height) > 0.06 * (a.width / a.height):
+        return False
+    x, y = (np.asarray(i.convert("L").resize((32, 44)), dtype=float).ravel() for i in (a, b))
+    return x.std() > 1 and y.std() > 1 and float(np.corrcoef(x, y)[0, 1]) > 0.9
+
+
+def color_borde(im):
+    """Color medio del borde de una imagen, oscurecido: rodea la portada en la escena sin que se note el corte."""
+    p = im.convert("RGB").resize((24, 24)); l = [p.getpixel((x, y)) for x in range(24) for y in range(24) if x in (0, 23) or y in (0, 23)]
+    return "#%02x%02x%02x" % tuple(round(sum(c[k] for c in l) / len(l) * 0.55) for k in range(3))
 
 
 def descripcion(pr):
@@ -99,8 +126,7 @@ def crear(modulo, manifest, pr, ref=None, progreso=print, compilar_datos=True, z
     os.makedirs(os.path.join(destino, "src", "data"))
     if os.path.isdir(os.path.join(modulo, "assets")):
         shutil.copytree(os.path.join(modulo, "assets"), os.path.join(destino, "assets"))
-    carpetas, cuenta = [], {}
-    primera_escena = None
+    carpetas, cuenta, escenas = [], {}, []
     for pack, col in COLECCION.items():
         d = os.path.join(modulo, "src", "packs", pack)
         if not os.path.isdir(d):
@@ -112,11 +138,7 @@ def crear(modulo, manifest, pr, ref=None, progreso=print, compilar_datos=True, z
             if doc.get("_key", "").startswith("!folders!"):
                 carpetas.append(doc); continue
             if pack == "escenas":
-                doc["navigation"] = True
-                if primera_escena is None:
-                    primera_escena = doc["_id"]; doc["active"] = True
-            # en un mundo, los documentos los ve el director de juego; los jugadores, lo que se les muestre
-            doc["ownership"] = {"default": 0}
+                doc["navigation"] = True; escenas.append(doc)
             with open(os.path.join(destino, "src", "data", col, os.path.basename(f)), "w", encoding="utf-8") as g:
                 json.dump(doc, g, ensure_ascii=False)
             cuenta[col] = cuenta.get(col, 0) + 1
@@ -125,17 +147,19 @@ def crear(modulo, manifest, pr, ref=None, progreso=print, compilar_datos=True, z
         for c in carpetas:
             with open(os.path.join(destino, "src", "data", "folders", f"{c['_id']}.json"), "w", encoding="utf-8") as g:
                 json.dump(c, g, ensure_ascii=False)
-    # el director de juego (Foundry pide una contraseña al entrar si se le pone una)
-    gm = mkid(wid, "usuario", "gm")
-    os.makedirs(os.path.join(destino, "src", "data", "users"), exist_ok=True)
-    with open(os.path.join(destino, "src", "data", "users", "gamemaster.json"), "w", encoding="utf-8") as g:
-        json.dump({"_id": gm, "name": "Gamemaster", "role": 4, "password": "", "passwordSalt": "", "avatar": None, "character": None,
-                   "color": "#8a2a22", "pronouns": "", "hotbar": {}, "permissions": {}, "flags": {}, "_stats": STATS, "_key": f"!users!{gm}"}, g)
+    # la escena con la que se abre el mundo: la portada o, sin ella, la primera
+    if escenas:
+        ini = next((d for d in escenas if (d["flags"].get("marca2foundry") or {}).get("inicial")), escenas[0]); ini["active"] = True
+        ruta = next(f for f in glob.glob(os.path.join(destino, "src", "data", "scenes", "*.json")) if f.endswith(f".{ini['_id']}.json"))
+        with open(ruta, "w", encoding="utf-8") as g:
+            json.dump(ini, g, ensure_ascii=False)
+    # No se escribe ningún usuario: Foundry crea «Gamemaster» sin contraseña al abrir un mundo que no tiene director de juego. Uno escrito aquí
+    # con la contraseña vacía no podría entrar, porque Foundry guarda cifrada hasta la contraseña vacía y no coincidiría.
     s = (ref or {}).get("sistema") or {}
     fondo = f"worlds/{wid}/assets/portada.webp" if os.path.exists(os.path.join(destino, "assets", "portada.webp")) else None
     mundo = {"id": wid, "title": pr["titulo"], "description": html_descripcion(descripcion(pr), pr) or manifest.get("description", ""),
-             "system": SYS, "systemVersion": s.get("version") or "0.15.0", "coreVersion": "13.341",
-             "compatibility": {"minimum": "13", "verified": "14"}, "authors": manifest.get("authors", []),
+             "system": SYS, "systemVersion": s.get("version") or "0.15.0", "coreVersion": STATS["coreVersion"],
+             "compatibility": COMPAT, "authors": manifest.get("authors", []),
              "background": fondo, "joinTheme": "default", "nextSession": None, "resetKeys": False, "safeMode": False, "version": manifest.get("version", "1.0.0"),
              "flags": {"marca2foundry": {"juego": (manifest.get("flags") or {}).get("marca2foundry", {}).get("juego"), "modulo": mid,
                                          "creado": time.strftime("%Y-%m-%d %H:%M")}}}

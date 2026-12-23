@@ -7,7 +7,7 @@ Hay una biblioteca para Aventuras en la Marca del Este y otra para Crónicas de 
 import glob, json, os, re, shutil, time
 from html import escape as esc
 
-from .foundry import mkid, STATS, SYS
+from .foundry import COMPAT, mkid, STATS, SYS
 
 CARPETA = os.path.join(os.path.expanduser("~"), ".marca2foundry", "biblioteca")
 AJUSTES = os.path.join(os.path.expanduser("~"), ".marca2foundry", "ajustes.json")
@@ -134,13 +134,13 @@ def _escribir(base, juego, ind):
         d = os.path.join(base, "src", "packs", pack)
         if os.path.isdir(d) and any(os.listdir(d)):
             packs.append({"name": pack, "label": etiqueta, "type": tipo, "path": f"packs/{pack}", "system": SYS,
-                          "ownership": {"PLAYER": "NONE" if pack in ("aventura", "diarios", "actores", "escenas", "tablas") else "OBSERVER", "ASSISTANT": "OWNER"}})
+                          "ownership": {"PLAYER": "NONE", "ASSISTANT": "OWNER"}})
             usados.append(pack)
     lista = "".join(f"<li>{esc(a['titulo'])}</li>" for a in sorted(ind["aventuras"].values(), key=lambda a: a["titulo"]))
     manifest = {"id": bid, "title": TITULO.get(juego, TITULO["aventuras"]),
                 "description": f"<p>Todas las aventuras convertidas con marca2foundry, cada una en su carpeta de cada compendio "
                                f"(o completa desde el compendio «Aventuras»).</p><ul>{lista}</ul>",
-                "version": ind["version"], "authors": [{"name": "marca2foundry"}], "compatibility": {"minimum": "13", "verified": "14"},
+                "version": ind["version"], "authors": [{"name": "marca2foundry"}], "compatibility": COMPAT,
                 "relationships": {"systems": [{"id": SYS, "type": "system", "compatibility": {"minimum": "0.15.0"}}]},
                 "packs": packs, "packFolders": [{"name": TITULO.get(juego, TITULO["aventuras"]), "sorting": "m", "color": "#8a2a22", "packs": usados}],
                 "flags": {"marca2foundry": {"juego": juego, "biblioteca": True}}}

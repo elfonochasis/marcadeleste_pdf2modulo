@@ -16,7 +16,8 @@ CSS = r"""
 *{box-sizing:border-box}html{scrollbar-color:var(--linea) transparent}
 body{font:15px/1.5 var(--texto);margin:0;background:var(--fondo);color:var(--tinta)}
 h1,h2,h3{font-family:var(--titulo);font-weight:600;line-height:1.15;margin:0;letter-spacing:.002em}h1{font-size:32px}h2{font-size:25px}h3{font-size:21px}
-a{color:var(--azul)}small{color:var(--tinta2);font-size:13px}[hidden]{display:none!important}
+h1,h2,h3{text-wrap:balance}p{text-wrap:pretty}::selection{background:var(--luz);color:#17232d}
+a{color:var(--azul);text-underline-offset:.15em}small{color:var(--tinta2);font-size:13px}[hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--azul);outline-offset:2px}
 .i{display:inline-block;width:1.1em;height:1.1em;vertical-align:-.2em;background:currentColor;-webkit-mask:var(--m) center/contain no-repeat;mask:var(--m) center/contain no-repeat;flex:none}
 button,a.b{font:inherit;font-size:14px;line-height:1.3;color:var(--tinta);background:var(--papel);border:1px solid var(--linea);border-radius:4px;padding:6px 11px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
@@ -40,14 +41,16 @@ input[type=checkbox]{accent-color:var(--azul);width:16px;height:16px;vertical-al
 /* avisos, menús y diálogos */
 #avisos{position:fixed;right:18px;bottom:18px;z-index:60;display:flex;flex-direction:column;gap:8px;align-items:flex-end;max-width:min(460px,calc(100vw - 36px))}
 body:has(#lote:not([hidden])) #avisos{bottom:88px}
-.aviso{background:var(--tinta);color:var(--fondo);border-radius:4px;padding:10px 12px;box-shadow:var(--sombra);display:flex;gap:10px;align-items:flex-start;font-size:14px;border-left:5px solid var(--luz)}
-.aviso.mal{border-left-color:#e0544c}.aviso.bien{border-left-color:#46a86f}.aviso>div{white-space:pre-line;overflow-wrap:anywhere;max-height:40vh;overflow:auto}.aviso button,.aviso a.b{background:none;border-color:currentColor;color:inherit;padding:2px 9px;font-size:13px;margin:6px 6px 0 0}
+.aviso{background:var(--tinta);color:var(--fondo);border-radius:4px;padding:10px 12px;box-shadow:var(--sombra);display:flex;gap:10px;align-items:flex-start;font-size:14px;border:1px solid transparent}.aviso::before{content:"";flex:none;width:9px;height:9px;margin-top:6px;border-radius:50%;background:var(--luz)}
+.aviso.mal::before{background:#e0544c}.aviso.bien::before{background:#46a86f}.aviso>div{white-space:pre-line;overflow-wrap:anywhere;max-height:40vh;overflow:auto}.aviso button,.aviso a.b{background:none;border-color:currentColor;color:inherit;padding:2px 9px;font-size:13px;margin:6px 6px 0 0}
 .aviso button.x{border:0;padding:2px;margin:0}.aviso button:hover,.aviso a.b:hover{color:var(--luz);border-color:var(--luz)}
 dialog{border:1px solid var(--linea);border-radius:5px;background:var(--papel);color:var(--tinta);box-shadow:var(--sombra);padding:0;width:min(520px,calc(100vw - 32px));max-height:86vh}dialog::backdrop{background:#0b1f3088}
 dialog>form,dialog>.cd{padding:20px 22px}dialog h3{margin:0 0 8px}dialog p{margin:0 0 12px;white-space:pre-line}dialog .pie{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}dialog input[type=text]{width:100%}
 .menu-f{position:fixed;z-index:50;background:var(--papel);border:1px solid var(--linea);border-radius:4px;box-shadow:var(--sombra);padding:5px;min-width:220px;max-width:340px}
 .menu-f button,.menu-f a.b{display:flex;width:100%;border:0;background:none;padding:7px 10px;text-align:left;white-space:normal}.menu-f button:hover,.menu-f button:focus-visible,.menu-f a.b:hover,.menu-f a.b:focus-visible{background:var(--azul-f);outline:0}.menu-f hr{border:0;border-top:1px solid var(--linea2);margin:5px 0}
 .prog{height:6px;background:var(--linea2);overflow:hidden}.prog i{display:block;height:100%;background:var(--azul);transition:width .4s}.prog.ind i{width:35%!important;animation:vaiven 1.4s ease-in-out infinite alternate}@keyframes vaiven{from{margin-left:0}to{margin-left:65%}}
+.lver{display:grid;border:1px solid var(--linea);border-radius:4px;background:var(--papel)}.lver label{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 12px;font-size:14px}.lver label+label{border-top:1px solid var(--linea2)}.lver span{flex:1}.lver select{min-width:112px}
+@media (hover:none){.marcar,.im .marcar,.pro .marcar,#d-lista li button,.libro button{opacity:1!important}button{min-height:36px}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:3s!important;transition:none!important}}
 """.replace("__FUENTE__", FUENTE) + _ICONOS_CSS
 
@@ -115,4 +118,12 @@ async function instalarEn(url) {
   }
   avisar(d.error ? 'No se ha podido instalar: ' + d.error : `Instalado en ${d.ruta}.\nReinicia Foundry para verlo.`, {tipo: d.error ? 'mal' : 'bien', ms: d.error ? 12000 : 7000}); return d;
 }
+
+// ---------- lo que ven los jugadores (editor y Ajustes)
+const VER = {oculto: 'Oculto', limitado: 'Limitado', visible: 'Visible'}, VER_ICO = {oculto: 'eye-off', limitado: 'lock', visible: 'eye'};
+const VER_TIPOS = [['portada', 'Escena de portada'], ['diario', 'Diario de la aventura', 1], ['laminas', 'Ilustraciones'], ['escenas', 'Mapas'], ['fichas', 'Criaturas puestas en los mapas'], ['actores', 'Fichas de PNJ y criaturas', 1], ['objetos', 'Objetos', 1], ['tablas', 'Tablas']];
+const VER_BASE = {portada: 'visible', diario: 'oculto', laminas: 'oculto', escenas: 'oculto', fichas: 'oculto', actores: 'oculto', objetos: 'oculto', tablas: 'oculto'};
+// una lista por tipo; `base` es lo que vale si no se elige nada
+function listaVer(cont, val, base, cambia) { cont.className = 'lver'; cont.innerHTML = VER_TIPOS.map(([k, n, lim]) => `<label><span>${n}</span><select data-vt="${k}">${Object.entries(VER).filter(([v]) => v !== 'limitado' || lim).map(([v, t]) => `<option value="${v}" ${(val[k] || base[k]) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('');
+  cont.onchange = (ev) => { const k = ev.target.dataset.vt; if (!k) return; cambia(k, ev.target.value === base[k] ? null : ev.target.value); }; }
 """

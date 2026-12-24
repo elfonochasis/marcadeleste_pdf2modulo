@@ -2,7 +2,7 @@
 Todo vive en «.competicion», dentro de la carpeta de proyectos, para no mezclarse con los módulos de Foundry."""
 import io, json, os, re, shutil, threading, time, traceback, urllib.parse
 
-from . import liga, liga_doc, liga_param as lp, extraer as ex, informe, laminas, sistema
+from . import almacen, liga, liga_doc, liga_param as lp, extraer as ex, informe, laminas, sistema
 from .foundry import slug
 from .registro import Registro
 
@@ -40,7 +40,7 @@ def lista(base):
                 x = {"id": d, "titulo": f["titulo"], "codigo": c["codigo"], "rama": liga.RAMAS[f["rama"]][0], "rango": f["rango"], "version": f["version"], "errores": len(c["errores"]), "pendientes": len(c["pendientes"]),
                      "pasos": [p["estado"] for p in c["pasos"]], "duracion": f["duracion"], "nivel": c["presupuesto"]["nivel_diseno"], "fecha": st.st_mtime}
             except Exception:  # noqa: BLE001  (una ficha estropeada no impide ver las demás)
-                traceback.print_exc(); x = None
+                almacen.anotar_error("lista de fichas"); x = None
             _CACHE[j] = (clave, x)
         if _CACHE[j][1]:
             out.append(_CACHE[j][1])
@@ -71,8 +71,7 @@ def desde_proyecto(base, c, rama, rango):
             shutil.copy2(pdf, os.path.join(d, os.path.basename(pdf))); pr["fuente"] = os.path.join(d, os.path.basename(pdf))
         cx = pr.get("codex") or {}
         crear_ficha(d, pr, rama, rango, entrada_codex(cx.get("slug")))
-        with open(os.path.join(d, "proyecto.json"), "w", encoding="utf-8") as g:
-            json.dump(pr, g, ensure_ascii=False)
+        almacen.escribir(os.path.join(d, "proyecto.json"), pr)
     except BaseException:
         shutil.rmtree(d, ignore_errors=True); raise
     return fid
@@ -121,8 +120,7 @@ def lanzar(base, fid, titulo, opciones, pdf=None, preparar=None, codex=None):
                 if mas and mas.get("codex"):
                     from .codex import arreglar_titulo
                     arreglar_titulo(pr, mas["codex"].get("titulo"))
-                with open(rp, "w", encoding="utf-8") as g:
-                    json.dump(pr, g, ensure_ascii=False)
+                almacen.escribir(rp, pr)
                 f = crear_ficha(d, pr, opciones.get("rama"), opciones.get("rango"), codex)
                 salida(f"Borrador listo: {len(f['encuentros'])} encuentros clave, {len(f['lotes'])} lotes y {len(f['ambiguedades'])} ambigüedades por decidir")
             estado["fase"] = "Listo"
@@ -250,9 +248,7 @@ def publicar(c, f, version, nota, fecha=None):
     cambios = sin_publicar(c, f); f["version"] = version
     f.setdefault("versiones", []).append({"version": version, "fecha": fecha or time.strftime("%Y-%m-%d"), "nota": (nota or "").strip()[:600], "cambios": (cambios or [])[:40]})
     d = os.path.join(c, "versiones"); os.makedirs(d, exist_ok=True); ruta = os.path.join(d, version + ".json")
-    with open(ruta + ".tmp", "w", encoding="utf-8") as g:
-        json.dump(f, g, ensure_ascii=False, indent=1)
-    os.replace(ruta + ".tmp", ruta); liga.guardar(c, f)
+    almacen.escribir(ruta, f, indent=1); liga.guardar(c, f)
     return f
 
 
@@ -288,9 +284,7 @@ def post(man, partes, q, largo):
     base = man.servidor_carpeta; uno = lambda k, d="": q.get(k, [d])[0]  # noqa: E731
     r = liga.carpeta_base(base)
     if partes[2:] == ["parametros"]:
-        d = json.loads(man.rfile.read(largo).decode("utf-8"))
-        if not isinstance(d, dict):
-            man._json({"error": "El archivo no contiene parámetros"}, 400); return True
+        d = man._datos(1 << 20)
         P = lp.completos(lp.guardar_generales(d)); man._json({"valores": P, "problemas": lp.problemas(P), "fuera": lp.fuera_de_norma(P)}); return True
     if partes[2:] == ["crear"]:
         os.makedirs(r, exist_ok=True)
@@ -309,17 +303,12 @@ def post(man, partes, q, largo):
             lanzar(base, fid, e["titulo"], ops, preparar=preparar_codex(e, d, {}), codex=e)
             man._json({"id": fid}); return True
         nombre = os.path.basename(uno("nombre", "aventura.pdf").replace("\\", "/"))
-        if largo > 600 * 1024 * 1024:
-            man._json({"error": "El PDF es demasiado grande (máx. 600 MB)"}, 413); return True
         fid = libre(base, os.path.splitext(nombre)[0]); d = os.path.join(r, fid); os.makedirs(d)
         pdf = os.path.join(d, re.sub(r"[^\w\-. ]+", "_", nombre).strip() or "aventura.pdf")
-        with open(pdf, "wb") as g:
-            falta = largo
-            while falta > 0:
-                t = man.rfile.read(min(1 << 20, falta))
-                if not t:
-                    break
-                g.write(t); falta -= len(t)
+        try:
+            man._recibir(pdf, 600 << 20, "El PDF")
+        except BaseException:
+            shutil.rmtree(d, ignore_errors=True); raise
         with open(pdf, "rb") as g:
             bien = g.read(5) == b"%PDF-"
         if not bien:
@@ -338,7 +327,7 @@ def post(man, partes, q, largo):
         man._json({"error": "No se encuentra la ficha"}, 404); return True
     j = os.path.join(c, "ficha.json")
     if que in ("guardar", "accion"):
-        f = liga.validar_estructura(json.loads(man.rfile.read(largo).decode("utf-8")))
+        f = liga.validar_estructura(man._datos(50 << 20))
         if uno("base") and not q.get("forzar") and informe.marca(j) != uno("base"):
             man._json({"error": "La ficha ha cambiado en el disco desde que la abriste", "conflicto": True}, 409); return True
         if que == "accion":
@@ -364,7 +353,7 @@ def post(man, partes, q, largo):
         liga.guardar(c, f)
         man._json({**respuesta(c, f), **({"ficha": f} if que == "accion" else {})}); return True
     if que == "publicar":
-        d = json.loads(man.rfile.read(largo).decode("utf-8") or "{}"); f = liga.leer(c)
+        d = man._datos(1 << 20); f = liga.leer(c)
         if liga.calcular(f)["errores"]:
             man._json({"error": "La ficha todavía incumple alguna regla: corrígela antes de publicar"}, 409); return True
         try:
@@ -379,7 +368,7 @@ def post(man, partes, q, largo):
         f = {**f, "versiones": liga.leer(c)["versiones"]}; liga.guardar(c, f); man._json({**respuesta(c, f), "ficha": f}); return True
     if que == "dividir":
         try:
-            man._json({"ids": dividir(base, c, json.loads(man.rfile.read(largo).decode("utf-8")))})
+            man._json({"ids": dividir(base, c, man._datos(1 << 20, list))})
         except (ValueError, TypeError) as e:
             man._json({"error": str(e)}, 400)
         return True

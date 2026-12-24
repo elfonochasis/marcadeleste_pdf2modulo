@@ -32,6 +32,15 @@ def portada(carpeta, pr, assets, progreso=print):
             origen = codex.portada(e) if e else None
         except Exception:  # noqa: BLE001
             origen = None
+    # la misma portada de la última vez no se vuelve a sacar: leer la página del PDF en grande tarda unos segundos
+    fuente = pr.get("fuente"); sello = os.path.join(carpeta, ".portada.json")
+    clave = json.dumps([3] + [[r, os.stat(r).st_mtime_ns, os.stat(r).st_size] if r and os.path.isfile(r) else None for r in (origen, fuente)])
+    try:
+        with open(sello, encoding="utf-8") as g:
+            if g.read() == f"{clave}|{os.stat(destino).st_size}":
+                return "portada.webp"
+    except OSError:
+        pass
     im = None
     if origen:
         try:
@@ -39,7 +48,6 @@ def portada(carpeta, pr, assets, progreso=print):
         except Exception:  # noqa: BLE001
             im = None
     # la del Códex o una extraída suele ser pequeña: si es la misma imagen que una de las primeras páginas del PDF, se saca de allí en grande
-    fuente = pr.get("fuente")
     if fuente and os.path.exists(fuente) and (im is None or im.width < ANCHO_PORTADA):
         try:
             import pymupdf
@@ -52,7 +60,9 @@ def portada(carpeta, pr, assets, progreso=print):
     if im is None:
         return None
     im.thumbnail((3840, 3840))
-    im.save(destino, "WEBP", quality=90, method=4)
+    im.save(destino + ".tmp", "WEBP", quality=90, method=4); os.replace(destino + ".tmp", destino)
+    with open(sello, "w", encoding="utf-8") as g:
+        g.write(f"{clave}|{os.stat(destino).st_size}")
     return "portada.webp"
 
 
@@ -189,6 +199,9 @@ def instalar(destino, data):
     if os.path.exists(final):
         # un mundo ya jugado no se pisa: se guarda una copia
         copia = final + time.strftime("-copia-%Y%m%d-%H%M%S")
-        shutil.move(final, copia)
-    shutil.copytree(destino, final, ignore=shutil.ignore_patterns("src"))
-    return final
+        try:
+            os.rename(final, copia)
+        except OSError as e:
+            raise RuntimeError(f"No se puede sustituir el mundo «{wid}»: Foundry lo tiene abierto. Cierra Foundry e inténtalo otra vez. No se ha cambiado nada.") from e
+    from .almacen import reemplazar_carpeta
+    return reemplazar_carpeta(destino, final)

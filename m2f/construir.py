@@ -100,12 +100,14 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
         if len(zips) >= 2:
             import zipfile
             conjunto = os.path.join(os.path.dirname(zips[0]), re.sub(r"-(cronicas|aventuras)$", "", os.path.basename(hechos[0][0])) + "-ambos.zip")
-            with zipfile.ZipFile(conjunto, "w", zipfile.ZIP_STORED) as z:
+            with zipfile.ZipFile(conjunto + ".tmp", "w", zipfile.ZIP_STORED) as z:
                 for x in zips:
                     z.write(x, ("mundo-" if os.sep + "mundo" + os.sep in x else "") + os.path.basename(x))
+            os.replace(conjunto + ".tmp", conjunto)
         _apuntar(carpeta_proyecto, [d for d, _ in hechos], conjunto)
         return [d for d, _ in hechos], conjunto
-    validacion = validar(pr, carpeta_proyecto)
+    from .sanear import proyecto as sanear
+    validacion = validar(sanear(pr), carpeta_proyecto)
     for aviso in validacion:
         progreso(f"  ⚠ {aviso}")
     from .sistema import cargar_referencia
@@ -452,8 +454,9 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
             if crear == "ambos" and zip_ruta and zm:
                 import zipfile
                 junto = destino.rstrip("/") + "-modulo-y-mundo.zip"
-                with zipfile.ZipFile(junto, "w", zipfile.ZIP_STORED) as z:
+                with zipfile.ZipFile(junto + ".tmp", "w", zipfile.ZIP_STORED) as z:
                     z.write(zip_ruta, os.path.basename(zip_ruta)); z.write(zm, "mundo-" + os.path.basename(zm))
+                os.replace(junto + ".tmp", junto)
                 zip_ruta = junto
         from . import biblioteca as bib
         if biblioteca if biblioteca is not None else bib.automatica():
@@ -498,10 +501,8 @@ def instalar_modulo(destino, data):
     if not os.path.isdir(mods):
         raise RuntimeError(f"{mods} no existe. Indica la carpeta Data de Foundry (la que contiene «modules»).")
     final = os.path.join(mods, os.path.basename(os.path.normpath(destino)))
-    if os.path.exists(final):
-        shutil.rmtree(final)
-    shutil.copytree(destino, final, ignore=shutil.ignore_patterns("src"))
-    return final
+    from .almacen import reemplazar_carpeta
+    return reemplazar_carpeta(destino, final)
 
 
 def _num_criaturas(n):

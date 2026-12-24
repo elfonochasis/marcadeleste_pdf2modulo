@@ -20,9 +20,12 @@ def validar(pr, carpeta):
     if graves:
         raise ProyectoInvalido("; ".join(graves))
     pr["titulo"] = str(pr["titulo"]).strip() or "Aventura"
-    if not ID_MODULO.match(pr["id_modulo"]):
-        nuevo = re.sub(r"[^a-z0-9\-]+", "-", pr["id_modulo"].lower()).strip("-") or "marca-aventura"
+    pr["id_modulo"] = str(pr["id_modulo"])
+    if not ID_MODULO.fullmatch(pr["id_modulo"]) or len(pr["id_modulo"]) > 64:
+        nuevo = re.sub(r"[^a-z0-9\-]+", "-", pr["id_modulo"].lower())[:52].strip("-") or "marca-aventura"
         av(f"id_modulo «{pr['id_modulo']}» no es válido para Foundry: se usa «{nuevo}»"); pr["id_modulo"] = nuevo
+    if pr["id_modulo"] in ("assets", "mundo", "extras"):         # el módulo se crea en una carpeta con su id, y esas ya son del proyecto
+        pr["id_modulo"] = "marca-" + pr["id_modulo"]; av(f"ese identificador está reservado: se usa «{pr['id_modulo']}»")
     if pr.get("juego") not in ("aventuras", "cronicas"):
         av(f"juego «{pr.get('juego')}» desconocido: se usa «aventuras»"); pr["juego"] = "aventuras"
     for k in ("actores", "objetos", "tablas", "imagenes"):
@@ -99,7 +102,10 @@ def validar(pr, carpeta):
         im.setdefault("incluir", True)
         if im.get("tipo") not in ("mapa", "ilustracion"):
             av(f"imagen {im.get('archivo')}: tipo «{im.get('tipo')}» no válido; se usa «ilustracion»"); im["tipo"] = "ilustracion"
-        if im["incluir"] and not os.path.exists(os.path.join(carpeta, "assets", im.get("archivo", ""))):
+        im["archivo"] = str(im.get("archivo") or "")
+        if ".." in im["archivo"].replace("\\", "/").split("/") or os.path.isabs(im["archivo"]):
+            av(f"imagen {im['archivo']}: está fuera del proyecto; se omite"); im["incluir"] = False
+        if im["incluir"] and not os.path.isfile(os.path.join(carpeta, "assets", im["archivo"])):
             av(f"imagen {im.get('archivo')}: no está en assets/; se omite"); im["incluir"] = False
         im["nombre"] = str(im.get("nombre") or im.get("archivo") or "Imagen")[:120]
 

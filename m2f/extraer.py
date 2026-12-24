@@ -320,8 +320,8 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
         except Exception:  # noqa: BLE001
             pass
     ruta = os.path.join(salida, "proyecto.json")
-    with open(ruta, "w", encoding="utf-8") as f:
-        json.dump(proyecto, f, ensure_ascii=False, indent=1)
+    from .almacen import escribir
+    escribir(ruta, proyecto, indent=1)
     with open(os.path.join(salida, ".huella"), "w") as f:
         f.write(huella(ruta))
     reg.guardar()

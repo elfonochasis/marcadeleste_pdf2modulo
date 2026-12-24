@@ -49,6 +49,7 @@ dialog>form,dialog>.cd{padding:20px 22px}dialog h3{margin:0 0 8px}dialog p{margi
 .menu-f{position:fixed;z-index:50;background:var(--papel);border:1px solid var(--linea);border-radius:4px;box-shadow:var(--sombra);padding:5px;min-width:220px;max-width:340px}
 .menu-f button,.menu-f a.b{display:flex;width:100%;border:0;background:none;padding:7px 10px;text-align:left;white-space:normal}.menu-f button:hover,.menu-f button:focus-visible,.menu-f a.b:hover,.menu-f a.b:focus-visible{background:var(--azul-f);outline:0}.menu-f hr{border:0;border-top:1px solid var(--linea2);margin:5px 0}
 .prog{height:6px;background:var(--linea2);overflow:hidden}.prog i{display:block;height:100%;background:var(--azul);transition:width .4s}.prog.ind i{width:35%!important;animation:vaiven 1.4s ease-in-out infinite alternate}@keyframes vaiven{from{margin-left:0}to{margin-left:65%}}
+.avs{margin:0;padding-left:20px;max-height:50vh;overflow:auto}.avs li{margin:4px 0;overflow-wrap:anywhere}dialog.copias{max-width:min(680px,calc(100vw - 24px));width:680px}.copias li button{flex:none}.copias ul{list-style:none;padding:0;margin:0 0 14px;max-height:min(420px,55vh);overflow:auto;border:1px solid var(--linea2)}.copias li{display:flex;gap:12px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--linea2)}.copias li:last-child{border:0}.copias li span{flex:1}.copias small{display:block}
 .lver{display:grid;border:1px solid var(--linea);border-radius:4px;background:var(--papel)}.lver label{display:flex;align-items:center;gap:12px;padding:6px 8px 6px 12px;font-size:14px}.lver label+label{border-top:1px solid var(--linea2)}.lver span{flex:1}.lver select{min-width:112px}
 @media (hover:none){.marcar,.im .marcar,.pro .marcar,#d-lista li button,.libro button{opacity:1!important}button{min-height:36px}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:3s!important;transition:none!important}}
@@ -106,7 +107,23 @@ async function api(url, {metodo = 'GET', cuerpo, tipo} = {}) {
     try { return await r.json(); } catch (_) { return {error: `Respuesta no válida (${r.status})`}; }
   } catch (_) { if (!_caido) avisar('No hay conexión con marca2foundry. Si has cerrado el programa, vuelve a abrirlo.', {tipo: 'mal'}); _caido = true; return {error: 'El programa no responde', caido: true}; }
 }
-const post = (url, cuerpo, tipo) => api(url, {metodo: 'POST', cuerpo, tipo});
+// si el programa está con otro trabajo, se espera el turno y se dice a qué se espera
+async function post(url, cuerpo, tipo) {
+  let d = await api(url, {metodo: 'POST', cuerpo, tipo}), quitar, no = false;
+  while (d.ocupado && !no) { quitar = quitar || avisar(`Empezará cuando termine «${d.ocupado}».`, {ms: 0, acciones: [['No esperar', () => { no = true; }]]}); await new Promise(r => setTimeout(r, 1200)); if (!no) d = await api(url, {metodo: 'POST', cuerpo, tipo}); }
+  quitar?.(); return no ? {error: 'No se ha hecho: has decidido no esperar.', cancelado: true} : d;
+}
+const web = (u) => /^https?:\/\//i.test(u || '') ? u : '#';      // enlaces que vienen de fuera: solo páginas web
+const verAvisos = (l) => dialogo({titulo: l.length === 1 ? 'Un aviso al construir' : `${l.length} avisos al construir`, texto: 'El módulo está hecho. Esto se ha corregido o se ha dejado fuera:', html: `<ul class="avs">${l.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`, cancelar: '', aceptar: 'Cerrar'});
+const cuando = (t) => new Date(t * 1000).toLocaleString('es', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'});
+const tamano = (n) => n > 1 << 30 ? (n / (1 << 30)).toFixed(1).replace('.', ',') + ' GB' : n > 1 << 20 ? Math.round(n / (1 << 20)) + ' MB' : n ? Math.max(1, Math.round(n / 1024)) + ' KB' : 'nada';
+// copias anteriores de un proyecto: `hecho` se llama después de recuperar una
+async function copiasDe(id, titulo, hecho) {
+  const l = await api('/api/historial/' + encodeURIComponent(id)); if (l.error) return avisar(l.error, {tipo: 'mal'});
+  const d = document.createElement('dialog'); d.className = 'copias'; d.innerHTML = `<div class="cd"><h3>Copias anteriores de «${esc(titulo)}»</h3><p>Se guarda una al empezar a hacer cambios, como mucho cada cinco minutos, y se conservan las 25 últimas.</p><ul>${l.map(x => `<li><span><b>${cuando(x.fecha)}</b><small>${esc(x.motivo[0].toUpperCase() + x.motivo.slice(1))}. ${[[x.fichas, 'ficha'], [x.objetos, 'objeto'], [x.mapas, 'mapa'], [x.pines, 'pin', 'pines'], [x.paginas, 'página']].map(([n, u, v]) => `${n} ${n === 1 ? u : v || u + 's'}`).join(', ')}</small></span><button data-c="${esc(x.id)}">${ico('undo-2')} Volver a esta</button></li>`).join('') || '<li>Todavía no hay ninguna. La primera se guardará con tu próximo cambio.</li>'}</ul><div class="pie"><button class="cerrar">Cerrar</button></div></div>`;
+  document.body.appendChild(d); d.onclose = () => d.remove(); d.querySelector('.cerrar').onclick = () => d.close(); d.showModal();
+  d.querySelectorAll('[data-c]').forEach(b => b.onclick = async () => { const r = await ocupado(b, 'Recuperando…', () => post(`/api/historial/${encodeURIComponent(id)}/${b.dataset.c}`)); if (r.error) return avisar(r.error, {tipo: 'mal'}); d.close(); hecho(r); });
+}
 async function ocupado(b, texto, f) { const h = b.innerHTML; b.disabled = true; b.classList.add('ocupado'); if (texto) b.textContent = texto; try { return await f(); } finally { b.disabled = false; b.classList.remove('ocupado'); b.innerHTML = h; } }
 // instalar en Foundry: usa la carpeta guardada (o la detectada) y solo la pide si no la encuentra
 async function instalarEn(url) {

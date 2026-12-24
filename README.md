@@ -197,7 +197,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.6.0 && git push origin v2.6.0
+git tag v2.7.0 && git push origin v2.7.0
 ```
 
 ### Ejecutar sin compilar
@@ -358,6 +358,22 @@ Antes de construir se valida todo: los valores imposibles se corrigen y se avisa
 
 Los identificadores de los documentos son estables: reconstruir no rompe los enlaces. Si vuelves a extraer, el OCR no se repite (se guarda en `.cache_ocr`),
 y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con `--forzar`.
+
+### Copias, duplicados y otro ordenador
+
+- **Copias anteriores** (menú «…» o Resumen del editor): el proyecto se guarda aparte al empezar a cambiarlo, como mucho cada cinco minutos, y antes de volver a
+  extraer el PDF. Se conservan las 25 últimas y volver a una guarda también lo que había.
+- Un proyecto **dañado** sigue en la lista, con el botón «Recuperar la última copia».
+- **Duplicar** crea otro proyecto con su propio identificador, para probar cambios sin tocar el original ni su módulo.
+- **Guardar una copia para otro ordenador** descarga un `.zip` (con el PDF, si quieres). Suéltalo en la página de inicio del otro ordenador para abrirlo.
+- **Ajustes → Espacio en el disco** dice cuánto ocupa todo y borra vistas previas, imágenes sin usar, descargas y papelera.
+- **Ajustes → Si algo falla** descarga un informe con los últimos errores (están en `~/.marca2foundry/errores.log`), sin tu nombre de usuario ni el texto de las aventuras.
+
+### Seguridad
+
+El programa solo escucha en tu ordenador (`127.0.0.1`) y solo obedece a su propia página: ni otra web abierta en el navegador ni otro programa web local, como Foundry,
+pueden darle órdenes. El texto de los PDF, lo que pegas y los proyectos de otras personas se limpian de código antes de mostrarlos y de construir el módulo. De los `.zip` solo se sacan
+los archivos esperados. Las actualizaciones del ejecutable se comprueban con la huella que publica GitHub.
 
 ### Lo que ven los jugadores
 

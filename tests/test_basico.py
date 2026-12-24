@@ -1,5 +1,5 @@
 """Pruebas de regresión de los analizadores (sin PDF). Ejecuta: python3 -m unittest discover tests"""
-import contextlib, io, json, os, re, sys, tempfile, unittest
+import contextlib, io, json, os, re, sys, tempfile, time, unittest
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RAIZ)
 from m2f import fichas, tablas, objetos, validar
@@ -569,6 +569,30 @@ class Interfaz(unittest.TestCase):
             t = e.read()
             return e.code, json.loads(t) if t.startswith(b"{") else None
 
+    def test_peticiones_ajenas_o_rotas(self):
+        yo = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        for cab in ({"Origin": "http://localhost:30000"}, {"Origin": "null"}, {"Origin": "https://malo.com"}, {"Host": "malo.com"}, {"Sec-Fetch-Site": "cross-site"}, {"Sec-Fetch-Site": "same-site"}):
+            self.assertEqual(self.pide("/api/proyectos", None, **cab)[0], 403, cab)
+        self.assertEqual(self.pide("/api/proyectos", None, Origin=yo)[0], 200)
+        for ruta, cuerpo, codigo in (("/api/ajustes", b"{", 400), ("/api/ajustes", b"[]", 400), ("/api/ajustes", b"\xff", 400), ("/api/espacio", b'{"que": "/"}', 400), ("/api/importar", b"hola", 400),
+                                     ("/api/biblioteca/quitar/aventuras/..%2f..", b"", 404), ("/api/biblioteca/quitar/..%2f/x", b"", 404)):
+            self.assertEqual(self.pide(ruta, cuerpo)[0], codigo, ruta)
+        self.assertEqual(self.pide("/api/ajustes", b"x", **{"Content-Length": "-1"})[0], 400)
+
+    def test_proyecto_estropeado_se_recupera(self):
+        r = self.proyecto("roto"); from m2f import almacen; almacen.guardar_proyecto(os.path.dirname(r), {"titulo": "Entero", "actores": [], "diario": []})
+        with open(r, "w") as f:
+            f.write("{")
+        p = next(x for x in self.pide("/api/proyectos")[1]["proyectos"] if x["id"] == "roto"); self.assertTrue(p["estropeado"])
+        self.assertEqual(self.pide("/api/historial/roto/ultima", b"")[0], 200); self.assertFalse(next(x for x in self.pide("/api/proyectos")[1]["proyectos"] if x["id"] == "roto").get("estropeado"))
+
+    def test_ocupado(self):
+        from m2f import interfaz
+        self.proyecto("cola")
+        with interfaz.CANDADO:
+            c, d = self.pide("/api/construir/cola", b"")
+        self.assertEqual((c, d["ocupado"]), (409, "otro trabajo"))
+
     def proyecto(self, pid):
         c = os.path.join(self.tmp.name, pid); os.makedirs(c, exist_ok=True)
         with open(os.path.join(c, "proyecto.json"), "w") as f:
@@ -665,6 +689,78 @@ class Lectura(unittest.TestCase):
         from m2f.codex import arreglar_titulo as a
         self.assertEqual(a({"titulo": "La Luz Oe€ Valon", "paginas_ocr": [1], "id_modulo": "marca-la-luz-oe-valon"}, "La Luz de Valion")["titulo"], "La Luz de Valion")
         self.assertEqual(a({"titulo": "La cripta", "paginas_ocr": []}, "Compilación de aventuras")["titulo"], "La cripta")
+
+
+class Almacen(unittest.TestCase):
+    """Copias, paquetes, limpieza del HTML y sustitución de carpetas."""
+    def base(self, t, **mas):
+        from m2f import almacen
+        c = os.path.join(t, "uno"); os.makedirs(os.path.join(c, "assets", "propias")); pr = {"titulo": "Uno", "id_modulo": "marca-uno", "actores": [], "diario": [], "fuente": "", **mas}
+        almacen.guardar_proyecto(c, pr); return c, pr
+
+    def test_historial(self):
+        from m2f import almacen
+        with tempfile.TemporaryDirectory() as t:
+            c, pr = self.base(t); self.assertEqual(almacen.historial(c), [])
+            almacen.guardar_proyecto(c, {**pr, "titulo": "Dos"}); almacen.guardar_proyecto(c, {**pr, "titulo": "Tres"})
+            h = almacen.historial(c); self.assertEqual([x["titulo"] for x in h], ["Uno"])                 # los guardados seguidos comparten copia
+            almacen.volver_a(c, h[0]["id"]); self.assertEqual(almacen.leer(os.path.join(c, "proyecto.json"))["titulo"], "Uno"); self.assertEqual(almacen.historial(c)[0]["titulo"], "Tres")
+            for mal in ("../proyecto.json", "nada", ""):
+                self.assertRaises(ValueError, almacen.volver_a, c, mal)
+            with open(os.path.join(c, "proyecto.json"), "w") as f:
+                f.write('{"titulo": ')
+            almacen.volver_a(c, "ultima"); self.assertEqual(almacen.leer(os.path.join(c, "proyecto.json"))["titulo"], "Tres")
+            for k in range(30):
+                almacen.apuntar_copia(c, "extraer"); time.sleep(.002)
+            self.assertEqual(len(almacen._copias(c)), almacen.COPIAS)
+
+    def test_escribir_no_deja_a_medias(self):
+        from m2f import almacen
+        with tempfile.TemporaryDirectory() as t:
+            r = os.path.join(t, "a.json"); almacen.escribir(r, {"a": 1})
+            self.assertRaises(TypeError, almacen.escribir, r, {"a": object()}); self.assertEqual((almacen.leer(r), os.listdir(t)), ({"a": 1}, ["a.json"]))
+
+    def test_exportar_importar(self):
+        import zipfile
+        from PIL import Image
+        from m2f import almacen
+        from m2f.foundry import slug
+        with tempfile.TemporaryDirectory() as t:
+            c, pr = self.base(t, descripcion='<img src=x onerror="malo()">Hola'); Image.new("RGB", (9, 9)).save(os.path.join(c, "assets", "a.webp")); z = os.path.join(t, "z.zip"); almacen.exportar(c, z)
+            pid, _ = almacen.importar(t, z, slug); q = almacen.leer(os.path.join(t, pid, "proyecto.json"))
+            self.assertTrue(os.path.exists(os.path.join(t, pid, "assets", "a.webp"))); self.assertNotIn("onerror", q["descripcion"]); self.assertNotEqual(q["id_modulo"], "marca-uno")
+            d = almacen.leer(os.path.join(t, almacen.duplicar(t, c), "proyecto.json")); self.assertNotEqual(d["id_modulo"], "marca-uno")
+            def paquete(p, **mas):
+                with zipfile.ZipFile(z, "w") as g:
+                    for k, v in {"proyecto.json": json.dumps(p), **mas}.items():
+                        g.writestr(k, v)
+            paquete(pr, **{"../fuera.webp": "x", "assets/../../fuera.webp": "x", "assets/x.exe": "x", "malo.sh": "x"}); pid, _ = almacen.importar(t, z, slug)
+            self.assertFalse(os.path.exists(os.path.join(t, "fuera.webp"))); self.assertEqual(sorted(os.listdir(os.path.join(t, pid))), ["assets", "proyecto.json"]); self.assertEqual(os.listdir(os.path.join(t, pid, "assets")), [])
+            for mal in ({"titulo": "x"}, [1], {**pr, "imagenes": [{"archivo": "../../secreto.webp"}]}, {**pr, "portada": "/etc/passwd"}):
+                paquete(mal); self.assertRaises(ValueError, almacen.importar, t, z, slug)
+            self.assertFalse([x for x in os.listdir(t) if x.startswith(".")])
+
+    def test_sanear(self):
+        from m2f.sanear import limpiar, proyecto
+        for bien in ("Hola <b>mundo</b> &amp; 3 < 4", '<p class="leer">x</p><a href="https://a.es">y</a>', "@UUID[Actor.x]{Goblin}", "<table><tr><td>1</td></tr></table>"):
+            self.assertEqual(limpiar(bien), bien)
+        for mal in ('<img src=x onerror=a()>', "<script>a()</script>", '<a href="javascript:a()">x</a>', '<a href="java&#115;cript:a()">x</a>', "<svg onload=a()>", "<iframe src=//x></iframe>", '<img src="x"/onerror=a()>', "<scr<script>ipt>a()</script>", '<p style="x">y</p>'):
+            r = limpiar(mal).lower(); self.assertFalse(re.search(r"<script|<svg|<iframe|<[^>]*\son\w+=|<[^>]*script:|style=", r), (mal, r))
+        self.assertEqual(proyecto({"a": [{"b": "<b onclick=x>c</b>"}], "n": 3}), {"a": [{"b": "<b>c</b>"}], "n": 3})
+
+    def test_reemplazar_carpeta(self):
+        from m2f import almacen
+        with tempfile.TemporaryDirectory() as t:
+            for n, x in (("nuevo", "2"), ("mods/m", "1")):
+                os.makedirs(os.path.join(t, n)); open(os.path.join(t, n, x), "w").close()
+            almacen.reemplazar_carpeta(os.path.join(t, "nuevo"), os.path.join(t, "mods", "m")); self.assertEqual((os.listdir(os.path.join(t, "mods")), os.listdir(os.path.join(t, "mods", "m"))), (["m"], ["2"]))
+            self.assertRaises(OSError, almacen.reemplazar_carpeta, os.path.join(t, "no-existe"), os.path.join(t, "mods", "m")); self.assertEqual(os.listdir(os.path.join(t, "mods", "m")), ["2"])
+
+    def test_biblioteca_no_sale_de_su_carpeta(self):
+        from m2f import biblioteca as bib
+        with tempfile.TemporaryDirectory() as t:
+            for mal in ("..", "../..", "", "a/b", "."):
+                self.assertRaises(ValueError, bib._quitar_archivos, t, mal)
 
 
 class Foundry14(unittest.TestCase):

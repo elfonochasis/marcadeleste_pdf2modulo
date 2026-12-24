@@ -170,7 +170,7 @@ function panelSistema(a, j) {
 const botPag = (n) => n ? (window.M2F_PROYECTO && window.M2F_PDF ? `<button class="verp" data-verp="${n}" title="Ver la página ${n} del PDF"><i class="i i-book-open" aria-hidden="true"></i> ${n}</button>` : `<small>pág. ${n}</small>`) : '';
 // el ojo de cada fila: lo suyo o, si no se ha tocado, lo de su tipo
 const VBASE = {...VER_BASE, ...(window.M2F_VER || {})}; P.visibilidad ??= {};
-const verDe = (x, t) => x.ver || P.visibilidad[t] || VBASE[t], VER_L = {actores: () => P.actores, objetos: () => P.objetos, tablas: () => P.tablas, laminas: () => P.imagenes, escenas: () => P.imagenes, diario: () => P.diario};
+const verDe = (x, t) => [x.ver, P.visibilidad[t], VBASE[t]].find(v => VER[v]) || 'oculto', VER_L = {actores: () => P.actores, objetos: () => P.objetos, tablas: () => P.tablas, laminas: () => P.imagenes, escenas: () => P.imagenes, diario: () => P.diario};
 const botVer = (x, t, i) => { const v = verDe(x, t); return `<button class="ojo ${v}" data-ojo="${t}:${i}" title="Jugadores: ${VER[v].toLowerCase()}${x.ver ? '' : ', como el resto'}" aria-label="Lo que ven los jugadores: ${VER[v].toLowerCase()}" aria-haspopup="menu">${ico(VER_ICO[v])}</button>`; };
 function menuVer(b, x, t, hecho) { const lim = VER_TIPOS.find(q => q[0] === t)[2], gen = P.visibilidad[t] || VBASE[t], pon = (v) => () => { if (v) x.ver = v; else delete x.ver; sucio(); hecho(); };
   menu(b, [[x.ver ? 'undo-2' : 'check', `Como el resto (${VER[gen].toLowerCase()})`, pon(null)], '-', ...Object.entries(VER).filter(([v]) => v !== 'limitado' || lim).map(([v, n]) => [x.ver === v ? 'check' : VER_ICO[v], v === 'limitado' ? 'Limitado: nombre e imagen' : n + ' a los jugadores', pon(v)])]); }
@@ -538,12 +538,12 @@ alAbrir('img', pintarImagenes);
 let pintarPortada = () => {};
 // resumen: presentación, lo que conviene revisar y fichas en cada reglamento
 (() => {
-  r.innerHTML = `${P.codex ? `<p class="ficha">Del <a href="${e(P.codex.url)}" target="_blank" rel="noopener">Códex de la Marca</a>: <b>${e(P.codex.titulo)}</b>. Se ha convertido «${e(P.codex.pdf || '')}», descargado el ${e(P.codex.fecha || '')}.${(P.codex.otros || []).length ? ` Los otros PDF del paquete están en la carpeta «extras» del proyecto: ${P.codex.otros.map(e).join(', ')}.` : ''}</p>` : ''}
+  r.innerHTML = `${P.codex ? `<p class="ficha">Del <a href="${e(web(P.codex.url))}" target="_blank" rel="noopener">Códex de la Marca</a>: <b>${e(P.codex.titulo)}</b>. Se ha convertido «${e(P.codex.pdf || '')}», descargado el ${e(P.codex.fecha || '')}.${(P.codex.otros || []).length ? ` Los otros PDF del paquete están en la carpeta «extras» del proyecto: ${P.codex.otros.map(e).join(', ')}.` : ''}</p>` : ''}
     ${SERV ? '' : '<p class="avisos">Has abierto el editor como archivo. «Guardar» descarga un proyecto.json: ponlo en la carpeta del proyecto, en lugar del anterior, y ejecuta <code>python3 marca2foundry.py construir &lt;carpeta&gt;</code>.</p>'}
     <div class="res2"><div><h3>Presentación</h3><div class="prs"><div><div id="pp"></div><button class="p" id="pp-elegir">${ico('image')} Elegir</button> <button class="p" id="pp-auto" title="La del Códex o la primera página del PDF">Automática</button></div>
       <div id="pp-c"><label>Descripción<textarea id="pp-desc" rows="8" placeholder="Si la dejas vacía se usa ${P.codex ? 'el resumen del Códex' : 'el primer párrafo largo de la aventura'}."></textarea></label></div></div>
       <label class="k-l"><input type="checkbox" id="pp-esc"> Crear una escena con la portada<small>En un mundo es la que se abre al empezar.</small></label>
-      <h3>Lo que ven los jugadores</h3><p class="ficha">Se aplica a todo lo de cada tipo. Para cambiar un solo elemento, usa el ojo de su fila.</p><div id="pver"></div><div id="fr"></div></div><div><h3>Por revisar</h3><ul class="revision"></ul><h3>Teclas</h3><p class="ficha"><kbd>Ctrl</kbd> <kbd>K</kbd> busca en toda la aventura. <kbd>Ctrl</kbd> <kbd>S</kbd> guarda. <kbd>/</kbd> filtra la lista abierta. <kbd>Alt</kbd> <kbd>1</kbd> a <kbd>8</kbd> cambia de parte. Los cambios sin guardar se conservan en el navegador.</p></div></div>
+      <h3>Lo que ven los jugadores</h3><p class="ficha">Se aplica a todo lo de cada tipo. Para cambiar un solo elemento, usa el ojo de su fila.</p><div id="pver"></div><div id="fr"></div></div><div><h3>Por revisar</h3><ul class="revision"></ul><div id="p-copias" hidden><h3>Copias anteriores</h3><p class="ficha">El proyecto se guarda aparte cada vez que empiezas a cambiarlo. Puedes volver a como estaba.</p><button id="b-copias">${ico('history')} Ver las copias</button></div><h3>Teclas</h3><p class="ficha"><kbd>Ctrl</kbd> <kbd>K</kbd> busca en toda la aventura. <kbd>Ctrl</kbd> <kbd>S</kbd> guarda. <kbd>/</kbd> filtra la lista abierta. <kbd>Alt</kbd> <kbd>1</kbd> a <kbd>8</kbd> cambia de parte. Los cambios sin guardar se conservan en el navegador.</p></div></div>
     ${(P.avisos || []).length ? `<h3>Avisos de la extracción</h3><ul class="avisos">${P.avisos.map(a => `<li><b>${e(a.etapa)}</b>: ${e(a.mensaje)}</li>`).join('')}</ul>` : ''}`;
   const li = g$('l-id'); li.hidden = false; g$('pp-c').appendChild(li);
   const pinta = () => { g$('pp').style.backgroundImage = P.portada ? `url("assets/${P.portada}")` : SERV ? `url("/api/portada/${encodeURIComponent(window.M2F_PROYECTO)}")` : (P.galeria && P.galeria[0] ? `url("assets/${P.galeria[0].min}")` : 'none'); };
@@ -610,10 +610,15 @@ async function guardar(callado) {
   if (d.error) { aviso('No se ha guardado: ' + d.error, 12000, {tipo: 'mal'}); return false; }
   window.M2F_BASE = d.base; hecho(); if (callado !== true) aviso('Guardado', 1800, {tipo: 'bien'}); return true;
 }
+async function verCopias() {
+  if (SUCIO && !await guardar(true)) return;
+  copiasDe(window.M2F_PROYECTO, P.titulo, () => { try { localStorage.removeItem(CLAVE_BORRADOR); } catch (_) {} SUCIO = false; location.reload(); });
+}
+if (SERV) { g$('p-copias').hidden = false; g$('b-copias').onclick = verCopias; }
 async function construir() {
   const b = g$('bconstruir'); if (b.disabled || !await guardar(true)) return; const id = encodeURIComponent(window.M2F_PROYECTO);
   const d = await ocupado(b, P.crear === 'mundo' ? 'Creando el mundo…' : 'Construyendo…', () => post('/api/construir/' + id)); etiqConstruir(); if (d.error) { aviso(d.error, 12000, {tipo: 'mal'}); return; }
-  aviso(P.crear === 'mundo' ? 'Mundo creado.' : P.crear === 'ambos' ? 'Módulo y mundo listos.' : P.construir_para === 'ambos' ? 'Los dos módulos están listos.' : 'Módulo listo.', 15000, {tipo: 'bien', acciones: [['Instalar en Foundry', () => instalarEn('/api/instalar/' + id)], ['Descargar .zip', () => location.href = '/api/descargar/' + id]]});
+  aviso(P.crear === 'mundo' ? 'Mundo creado.' : P.crear === 'ambos' ? 'Módulo y mundo listos.' : P.construir_para === 'ambos' ? 'Los dos módulos están listos.' : 'Módulo listo.', 15000, {tipo: 'bien', acciones: [...(d.avisos?.length ? [[d.avisos.length === 1 ? '1 aviso' : d.avisos.length + ' avisos', () => verAvisos(d.avisos)]] : []), ['Instalar en Foundry', () => instalarEn('/api/instalar/' + id)], ['Descargar .zip', () => location.href = '/api/descargar/' + id]]});
 }
 </script></html>"""
 
@@ -647,9 +652,8 @@ def asegurar_galeria(carpeta, pr, progreso=lambda *a, **k: None):
         progreso(f"  ⚠ no se ha podido crear la galería de imágenes: {e}")
         return pr
     ruta = os.path.join(carpeta, "proyecto.json")
-    with open(ruta + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(pr, f, ensure_ascii=False, indent=1)
-    os.replace(ruta + ".tmp", ruta)
+    from .almacen import escribir
+    escribir(ruta, pr, indent=1)
     return pr
 
 
@@ -663,7 +667,8 @@ def generar(carpeta, servidor_id=None):
         resumen_bestiarios(pr, cargar_referencia())
     except Exception:  # noqa: BLE001  (sin referencia el editor funciona igual)
         pass
-    datos = json.dumps(pr, ensure_ascii=False).replace("</", "<\\/")
+    from .sanear import proyecto as sanear
+    datos = json.dumps(sanear(pr), ensure_ascii=False).replace("<", "\\u003c")      # ni «</script» ni «<!--» pueden cortar la página
     pagina = PLANTILLA.replace("__TITULO__", html.escape(pr["titulo"])).replace("__ED_CSS__", ed_imagenes.CSS + ed_mapas.CSS + ed_unir.CSS + ed_diario.CSS).replace("__ED_HTML__", _ico(ed_mapas.HTML + ed_imagenes.HTML + ed_unir.HTML)).replace("__ED_JS__", ed_imagenes.JS + ed_mapas.JS + ed_unir.JS + ed_diario.JS).replace("__TEMA__", JS_TEMA).replace("__BASE__", CSS).replace("__JS__", JS).replace("__DATOS__", datos)
     if servidor_id:
         pagina = pagina.replace("<script id=\"datos\"", f"<script>window.M2F_PROYECTO = {json.dumps(servidor_id)}; window.M2F_PDF = {json.dumps(bool(pdf_de(carpeta, pr)))}; window.M2F_VER = {json.dumps(ajustes().get('visibilidad') or {})}; window.M2F_BASE = '{marca(os.path.join(carpeta, 'proyecto.json'))}';</script><script id=\"datos\"", 1)

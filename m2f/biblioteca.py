@@ -25,10 +25,10 @@ def ajustes():
 
 
 def guardar_ajustes(cambios):
-    a = {**ajustes(), **cambios}
-    os.makedirs(os.path.dirname(AJUSTES), exist_ok=True)
-    with open(AJUSTES, "w", encoding="utf-8") as f:
-        json.dump(a, f, ensure_ascii=False, indent=1)
+    from .almacen import escribir, CANDADO
+    with CANDADO:
+        a = {**ajustes(), **cambios}
+        os.makedirs(os.path.dirname(AJUSTES), exist_ok=True); escribir(AJUSTES, a, indent=1)
     return a
 
 
@@ -118,6 +118,8 @@ def quitar(juego, mid):
 
 
 def _quitar_archivos(base, mid):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_\-]*", mid or ""):      # el id forma la ruta que se borra
+        raise ValueError(f"«{mid}» no es el id de una aventura")
     for pack in PACKS:
         shutil.rmtree(os.path.join(base, "src", "packs", pack, mid), ignore_errors=True)
     shutil.rmtree(os.path.join(base, "assets", mid), ignore_errors=True)
@@ -127,8 +129,8 @@ def _escribir(base, juego, ind):
     bid = id_biblioteca(juego)
     ind["version"] = _version_siguiente(ind.get("version"))
     os.makedirs(base, exist_ok=True)
-    with open(os.path.join(base, "indice.json"), "w", encoding="utf-8") as f:
-        json.dump(ind, f, ensure_ascii=False, indent=1)
+    from .almacen import escribir
+    escribir(os.path.join(base, "indice.json"), ind, indent=1)
     packs, usados = [], []
     for pack, (tipo, etiqueta) in PACKS.items():
         d = os.path.join(base, "src", "packs", pack)

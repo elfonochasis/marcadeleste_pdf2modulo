@@ -3,7 +3,7 @@ conversión) y comprueba que cumpla las reglas. Es un flujo aparte: no toca los 
 
 La herramienta cuenta, reparte y calcula; lo que exige criterio (hitos, decisiones, respuestas) se propone marcado con `prop` para que una
 persona lo revise. Nada se da por publicable mientras quede algo sin revisar."""
-import html, json, math, os, random, re, time
+import html, json, math, os, random, re, shutil, time
 from functools import lru_cache
 
 from . import liga_lee as ll, liga_param as lp
@@ -1142,12 +1142,12 @@ def leer(c):
 
 
 def guardar(c, f):
-    r = os.path.join(c, "ficha.json"); tmp = r + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as g:
-        json.dump(f, g, ensure_ascii=False, indent=1)
-    if os.path.exists(r):
-        os.replace(r, r + ".bak")
-    os.replace(tmp, r)
+    from .almacen import escribir, CANDADO
+    r = os.path.join(c, "ficha.json")
+    with CANDADO:
+        if os.path.exists(r):
+            shutil.copy2(r, r + ".bak")
+        escribir(r, f, indent=1)
 
 
 def validar_estructura(f):

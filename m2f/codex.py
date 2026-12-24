@@ -133,9 +133,8 @@ def leer_cache():
 
 def _guardar_cache(c):
     os.makedirs(CARPETA, exist_ok=True)
-    with open(_ruta_catalogo() + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(c, f, ensure_ascii=False)
-    os.replace(_ruta_catalogo() + ".tmp", _ruta_catalogo())
+    from .almacen import escribir
+    escribir(_ruta_catalogo(), c)
 
 
 def _por_api(cache, progreso):
@@ -265,6 +264,8 @@ def descargar(e, progreso=lambda *a, **k: None, timeout=300):
         return ruta
     errores = []
     for u in urls:
+        if not re.match(r"https?://", u, re.I):          # el enlace viene del catálogo: nunca un archivo de este ordenador
+            errores.append("el enlace no es de una web"); continue
         try:
             progreso(f"Descargando {nombre} de {urllib.parse.urlparse(u).netloc}…")
             req = urllib.request.Request(u, headers=AGENTE)
@@ -278,6 +279,8 @@ def descargar(e, progreso=lambda *a, **k: None, timeout=300):
                     if total and hecho - ultimo > (4 << 20):
                         ultimo = hecho
                         progreso(f"…{hecho >> 20} de {total >> 20} MB", end="\r")
+            if total and hecho != total:
+                raise RuntimeError(f"la descarga se ha cortado ({hecho >> 20} de {total >> 20} MB)")
             if not _tipo(ruta + ".part"):
                 raise RuntimeError("lo descargado no es un PDF, ZIP ni RAR (¿una página de aviso?)")
             os.replace(ruta + ".part", ruta)
@@ -325,11 +328,13 @@ def abrir_paquete(ruta, progreso=lambda *a, **k: None):
     t = _tipo(ruta)
     if t == "pdf":
         return [_info_pdf(ruta)]
-    dest = os.path.splitext(ruta)[0] + "_archivos"
-    if not os.path.isdir(dest) or not os.listdir(dest):
-        os.makedirs(dest, exist_ok=True)
+    final = dest = os.path.splitext(ruta)[0] + "_archivos"
+    if not os.path.isdir(final) or not os.listdir(final):
+        dest = final + ".part"; shutil.rmtree(dest, ignore_errors=True); os.makedirs(dest)      # si se corta a medias, la próxima vez se empieza de nuevo
         if t == "zip":
             with zipfile.ZipFile(ruta) as z:
+                if sum(m.file_size for m in z.infolist()) > 4 << 30:
+                    raise RuntimeError("El .zip ocupa más de 4 GB descomprimido: no se abre")
                 for m in z.infolist():
                     n = os.path.normpath(m.filename)
                     if n.startswith("..") or os.path.isabs(n):
@@ -352,7 +357,8 @@ def abrir_paquete(ruta, progreso=lambda *a, **k: None):
                 raise RuntimeError("No se ha podido descomprimir el .rar: " + (r.stderr or r.stdout).strip()[-200:])
         else:
             raise RuntimeError("Formato de archivo desconocido")
-    pdfs = [_info_pdf(os.path.join(d, f)) for d, _, fs in os.walk(dest) for f in fs if f.lower().endswith(".pdf")]
+        shutil.rmtree(final, ignore_errors=True); os.rename(dest, final)
+    pdfs = [_info_pdf(os.path.join(d, f)) for d, _, fs in os.walk(final) for f in fs if f.lower().endswith(".pdf") and not os.path.islink(os.path.join(d, f))]
     secundario = re.compile(r"mapa|map\b|maps|pregenerad|hoja|ficha|handout|portada|cover|ayuda|resumen|cartel|tablero", re.I)
     pdfs.sort(key=lambda p: (bool(secundario.search(os.path.basename(p["ruta"]))), -(p["paginas"] or 0), -p["tam"]))
     return pdfs

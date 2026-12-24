@@ -484,12 +484,13 @@ def compilar(destino, raiz_herramienta, origen=None, salida=None):
 
 
 def empaquetar(destino, zip_ruta):
-    with zipfile.ZipFile(zip_ruta, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(zip_ruta + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
         raiz = os.path.basename(destino.rstrip("/"))
         for base, dirs, files in os.walk(destino):
             if os.path.relpath(base, destino).startswith("src"):
                 continue
             for f in files:
                 full = os.path.join(base, f)
-                z.write(full, os.path.join(raiz, os.path.relpath(full, destino)))
+                z.write(full, os.path.join(raiz, os.path.relpath(full, destino)), zipfile.ZIP_STORED if f.endswith((".webp", ".png", ".jpg")) else None)      # las imágenes ya van comprimidas
+    os.replace(zip_ruta + ".tmp", zip_ruta)
     return zip_ruta

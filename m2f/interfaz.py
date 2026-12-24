@@ -1,9 +1,9 @@
 """Interfaz gráfica: una página local (http://127.0.0.1) donde se arrastra el PDF, se sigue el progreso, se revisa en el editor
 y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; no expone nada fuera del propio ordenador."""
-import contextlib, json, os, re, shutil, threading, time, traceback, urllib.parse, webbrowser
+import contextlib, json, os, re, shutil, sys, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, biblioteca as bib
+from . import almacen, extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, biblioteca as bib
 from .pagina import PAGINA
 from .foundry import PERMISO, slug, VISIBILIDAD
 from .registro import Registro
@@ -27,20 +27,33 @@ def _version_app(forzar=False):
     return _CACHE_VERSION["datos"]
 
 
-def _guardar_proyecto(c, pr):
-    ruta = os.path.join(c, "proyecto.json")
-    if os.path.exists(ruta):
-        shutil.copy2(ruta, ruta + ".bak")
-    with open(ruta + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(pr, f, ensure_ascii=False, indent=1)
-    os.replace(ruta + ".tmp", ruta)
+class Peticion(Exception):
+    """La petición no se puede atender: se contesta con el mensaje y el código, sin anotarlo como un fallo del programa."""
+    def __init__(self, texto, codigo=400, **mas):
+        super().__init__(texto); self.codigo = codigo; self.mas = mas
+
+
+@contextlib.contextmanager
+def _en_turno():
+    """Para lo que se hace mientras el navegador espera: si hay otro trabajo en marcha se dice cuál y la página lo vuelve a intentar."""
+    if not CANDADO.acquire(timeout=0.8):
+        t = next((t for t in list(TRABAJOS.values()) if not t.get("terminado") and t.get("fase") != "En cola"), None)
+        raise Peticion("Está ocupado con otro trabajo", 409, ocupado=(t or {}).get("titulo") or "otro trabajo")
+    try:
+        yield
+    finally:
+        CANDADO.release()
+
+
+def _titulo_zip(t):
+    return slug(t or "proyecto", 60) + "-proyecto.zip"
 
 
 def _reenlazar(c):
     with open(os.path.join(c, "proyecto.json"), encoding="utf-8") as f:
         pr = json.load(f)
     res = enriquecer.reenlazar(pr, sistema.cargar_referencia())
-    _guardar_proyecto(c, pr)
+    almacen.guardar_proyecto(c, pr, "enlaces")
     return {**res, "titulo": pr.get("titulo"), "referencia": pr.get("referencia")}
 
 
@@ -144,29 +157,102 @@ def _vendor(prog):
     return None
 
 
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; "
+       "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+
+def _pagina_error(titulo, texto, boton=""):
+    from html import escape
+    from .estilo import CSS, JS_TEMA
+    return (f'<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(titulo)}</title><script>{JS_TEMA}</script>'
+            f'<style>{CSS}main{{max-width:560px;margin:12vh auto;padding:0 20px}}main p{{margin:12px 0 20px;white-space:pre-wrap}}</style></head><body><main><h1>{escape(titulo)}</h1><p>{escape(texto)}</p>{boton}<a class="b" href="/">Volver a los proyectos</a></main></body></html>')
+
+
+class Servidor(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):      # el navegador ha cerrado la conexión: no es un error
+            almacen.anotar_error("servidor")
+
+
 class Manejador(BaseHTTPRequestHandler):
     servidor_carpeta = None
+    timeout = 120            # una conexión parada no se queda un hilo para siempre
+    server_version, sys_version = "marca2foundry", ""
 
     def log_message(self, *a):
         pass
 
     def _permitido(self):
-        """Solo se atiende a esta misma página: otra web abierta en el navegador no puede dar órdenes al programa."""
+        """Solo se atiende a esta misma página: ni otra web abierta en el navegador ni otro programa web de este ordenador pueden dar órdenes."""
         def local(h):
             return (urllib.parse.urlparse("//" + h).hostname or "") in ("127.0.0.1", "localhost", "::1")
-        origen = self.headers.get("Origin")
-        if local(self.headers.get("Host") or "") and (not origen or (origen != "null" and local(urllib.parse.urlparse(origen).netloc))):
+        origen, host = self.headers.get("Origin"), self.headers.get("Host") or ""
+        ajena = self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site") and not (self.command == "GET" and self.headers.get("Sec-Fetch-Mode") == "navigate" and not self.path.startswith("/api/"))
+        if local(host) and not ajena and (not origen or urllib.parse.urlparse(origen).netloc == host):
             return True
-        self.send_error(403); return False
+        self.close_connection = True; self.send_error(403); return False
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff"); self.send_header("X-Frame-Options", "DENY"); self.send_header("Referrer-Policy", "no-referrer"); self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        super().end_headers()
+
+    def _largo(self):
+        t = (self.headers.get("Content-Length") or "0").strip()
+        if not re.fullmatch(r"\d{1,12}", t):
+            self.close_connection = True; raise Peticion("Petición no válida")
+        return int(t)
+
+    def _datos(self, maximo=200 << 20, tipo=dict):
+        """El JSON de la petición, comprobado."""
+        n = self._largo()
+        if n > maximo:
+            self.close_connection = True; raise Peticion("Los datos son demasiado grandes", 413)
+        try:
+            d = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError) as e:
+            raise Peticion("Los datos recibidos no se entienden") from e
+        if not isinstance(d, tipo):
+            raise Peticion("Los datos recibidos no son los esperados")
+        return d
+
+    def _recibir(self, ruta, maximo, que):
+        """Guarda en el disco el archivo que se sube, y comprueba que ha llegado entero."""
+        n = self._largo()
+        if n > maximo:
+            self.close_connection = True; raise Peticion(f"{que} es demasiado grande (máx. {maximo >> 20} MB)", 413)
+        if shutil.disk_usage(os.path.dirname(ruta)).free < n + (200 << 20):
+            self.close_connection = True; raise Peticion("No queda sitio en el disco. Libera espacio en Ajustes o en el ordenador.", 507)
+        falta = n
+        with open(ruta, "wb") as f:
+            while falta > 0:
+                t = self.rfile.read(min(1 << 20, falta))
+                if not t:
+                    break
+                f.write(t); falta -= len(t)
+        if falta or not n:
+            raise Peticion("El archivo no ha llegado entero. Vuelve a subirlo.")
+
+    def _fallo(self, e):
+        """Contesta a un error: los previstos, con su mensaje; los demás se anotan en el registro."""
+        if isinstance(e, Peticion):
+            return self._json({"error": str(e), **e.mas}, e.codigo)
+        almacen.anotar_error(f"{self.command} {self.path.split('?')[0]}")
+        try:
+            return self._json({"error": str(e) or type(e).__name__}, 500)
+        except OSError:
+            pass
 
     def _json(self, datos, codigo=200):
         cuerpo = json.dumps(datos, ensure_ascii=False).encode("utf-8")
         self.send_response(codigo); self.send_header("Content-Type", "application/json; charset=utf-8"); self.send_header("Content-Length", str(len(cuerpo)))
         self.end_headers(); self.wfile.write(cuerpo)
 
-    def _html(self, texto):
+    def _html(self, texto, codigo=200):
         cuerpo = texto.encode("utf-8")
-        self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(cuerpo)))
+        self.send_response(codigo); self.send_header("Content-Type", "text/html; charset=utf-8"); self.send_header("Content-Length", str(len(cuerpo)))
+        self.send_header("Content-Security-Policy", CSP); self.send_header("Cache-Control", "no-store")
         self.end_headers(); self.wfile.write(cuerpo)
 
     def _archivo(self, ruta, tipo=None, descarga=None):
@@ -211,11 +297,33 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._json({"proyectos": self._proyectos(), "papelera": len(self._papelera())})
             if partes == ["api", "ajustes"]:
                 return self._json({"visibilidad": bib.ajustes().get("visibilidad") or {}})
+            if partes == ["api", "espacio"]:
+                return self._json(almacen.espacio(self.servidor_carpeta, codex.CARPETA))
+            if partes == ["api", "informe"]:
+                d = _diagnostico(); import platform
+                t = almacen.informe([f"marca2foundry {aplicacion.version_actual()} ({aplicacion.modo()})", f"{platform.platform()}, Python {platform.python_version()}", time.strftime("%Y-%m-%d %H:%M"), ""]
+                                    + [("sí  " if r["ok"] else "NO  ") + r["texto"] for r in d["requisitos"]]).encode("utf-8")
+                self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8"); self.send_header("Content-Length", str(len(t)))
+                self.send_header("Content-Disposition", 'attachment; filename="informe-marca2foundry.txt"'); self.end_headers(); self.wfile.write(t); return
+            if partes[:2] == ["api", "historial"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                return self._json(almacen.historial(c) if c else {"error": "proyecto no encontrado"}, 200 if c else 404)
+            if partes[:2] == ["api", "exportar"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                if not c or not os.path.exists(os.path.join(c, "proyecto.json")):
+                    return self.send_error(404)
+                pr = _leer(os.path.join(c, "proyecto.json")); z = os.path.join(self.servidor_carpeta, f".exporta-{threading.get_ident()}.zip")
+                try:
+                    almacen.exportar(c, z, informe.pdf_de(c, pr) if urllib.parse.parse_qs(u.query).get("pdf") else None)
+                    return self._archivo(z, descarga=_titulo_zip(pr.get("titulo")))
+                finally:
+                    if os.path.exists(z):
+                        os.remove(z)
             if partes == ["api", "papelera"]:
                 return self._json(self._papelera())
             if partes == ["api", "trabajos"]:
                 return self._json([{"id": k, **{x: t.get(x) for x in ("fase", "terminado", "error", "duracion", "progreso", "inicio", "liga")}, "titulo": t.get("titulo") or k,
-                                    "proyecto": not t.get("liga") and bool(self._carpeta(k)), "mensajes": t["mensajes"][-200:]} for k, t in sorted(TRABAJOS.items(), key=lambda x: -x[1]["inicio"])])
+                                    "proyecto": not t.get("liga") and bool(self._carpeta(k)), "mensajes": t["mensajes"][-200:]} for k, t in sorted(list(TRABAJOS.items()), key=lambda x: -x[1]["inicio"])])
             if partes[:2] == ["api", "portada"] and len(partes) == 3:
                 c = self._carpeta(partes[2])
                 m = _portada_proyecto(c) if c and os.path.exists(os.path.join(c, "proyecto.json")) else None
@@ -239,7 +347,7 @@ class Manejador(BaseHTTPRequestHandler):
                     x["descargado"] = os.path.isdir(d) and any(not f.endswith(".part") for f in os.listdir(d))
                     x["nueva"] = x["slug"] in (c.get("nuevas") or []) or (bool(c.get("visto")) and (x.get("fecha") or "") > time.strftime("%Y-%m-%d", time.localtime(c["visto"])))
                 return self._json({"entradas": c.get("entradas", []), "origen": c.get("origen"), "error": c.get("error"), "t": c.get("t"),
-                                   "rar": bool(codex.herramienta_rar()), "trabajos": {k: v.get("terminado") for k, v in TRABAJOS.items()}})
+                                   "rar": bool(codex.herramienta_rar()), "trabajos": {k: v.get("terminado") for k, v in list(TRABAJOS.items())}})
             if partes[0] == "api" and partes[1:3] == ["codex", "portada"] and len(partes) == 4:
                 ident = urllib.parse.unquote(partes[3])
                 e = next((x for x in codex.leer_cache().get("entradas", []) if x["slug"] == ident), None)
@@ -253,7 +361,7 @@ class Manejador(BaseHTTPRequestHandler):
                 return
             if partes[0] == "api" and partes[1:2] == ["biblioteca"] and len(partes) == 2:
                 return self._json(bib.estado())
-            if partes[0] == "api" and partes[1:3] == ["biblioteca", "zip"] and len(partes) == 4:
+            if partes[0] == "api" and partes[1:3] == ["biblioteca", "zip"] and len(partes) == 4 and partes[3] in bib.TITULO:
                 z = bib.carpeta(partes[3]) + ".zip"
                 if not os.path.exists(z):
                     return self._json({"error": "La biblioteca todavía no tiene aventuras"}, 404)
@@ -290,12 +398,16 @@ class Manejador(BaseHTTPRequestHandler):
                     return self.send_error(404)
             if partes[0] == "editor" and len(partes) >= 2:
                 c = self._carpeta(partes[1])
-                if not c:
-                    return self.send_error(404)
+                if not c or not os.path.exists(os.path.join(c, "proyecto.json")):
+                    return self._html(_pagina_error("Este proyecto ya no está", "Puede que se haya movido a la papelera o que se haya cambiado el nombre de su carpeta."), 404) if len(partes) == 2 else self.send_error(404)
                 if len(partes) == 2:
                     if not u.path.endswith("/"):
                         self.send_response(301); self.send_header("Location", f"/editor/{partes[1]}/"); self.end_headers(); return
-                    return self._html(informe.generar(c, servidor_id=partes[1]))
+                    try:
+                        return self._html(informe.generar(c, servidor_id=partes[1]))
+                    except (ValueError, KeyError, TypeError, AttributeError):
+                        almacen.anotar_error("abrir el editor")
+                        return self._html(_pagina_error("No se puede abrir el proyecto", "Su archivo «proyecto.json» está dañado o le faltan datos. Vuelve a los proyectos y elige «Recuperar la última copia»."), 500)
                 if partes[2] == "assets":
                     ruta = os.path.normpath(os.path.join(c, "assets", *partes[3:]))
                     if not ruta.startswith(os.path.join(c, "assets") + os.sep):
@@ -311,34 +423,25 @@ class Manejador(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:  # noqa: BLE001
-            traceback.print_exc()
-            return self._json({"error": str(e) or type(e).__name__}, 500)
+            return self._fallo(e)
 
     # ------------------------------------------------------------ POST
     def do_POST(self):
         if not self._permitido():
             return
         u = urllib.parse.urlparse(self.path); partes = [p for p in u.path.split("/") if p]; q = urllib.parse.parse_qs(u.query)
-        largo = int(self.headers.get("Content-Length") or 0)
         try:
+            largo = self._largo()
             if partes[:2] == ["api", "liga"]:
                 return None if liga_web.post(self, partes, q, largo) else self.send_error(404)
             if partes[:2] == ["api", "subir"]:
-                if largo > 600 * 1024 * 1024:
-                    return self._json({"error": "El PDF es demasiado grande (máx. 600 MB)"}, 413)
-                nombre = os.path.basename(q.get("nombre", ["aventura.pdf"])[0])
+                nombre = os.path.basename(q.get("nombre", ["aventura.pdf"])[0].replace("\\", "/"))
                 pid = slug(os.path.splitext(nombre)[0], 50)
                 carpeta = os.path.join(self.servidor_carpeta, pid)
                 seguro = re.sub(r"[^\w\-. ]+", "_", nombre).strip() or "aventura.pdf"
                 recibido = os.path.join(self.servidor_carpeta, f".subida-{pid}-{threading.get_ident()}")
                 try:
-                    with open(recibido, "wb") as f:
-                        restante = largo
-                        while restante > 0:
-                            trozo = self.rfile.read(min(1 << 20, restante))
-                            if not trozo:
-                                break
-                            f.write(trozo); restante -= len(trozo)
+                    self._recibir(recibido, 600 << 20, "El PDF")
                     with open(recibido, "rb") as f:
                         if f.read(5) != b"%PDF-":
                             return self._json({"error": f"«{nombre}» no es un PDF válido"}, 400)
@@ -365,21 +468,54 @@ class Manejador(BaseHTTPRequestHandler):
                 c = self._carpeta(partes[2])
                 if not c:
                     return self._json({"error": "proyecto no encontrado"}, 404)
-                datos = json.loads(self.rfile.read(largo).decode("utf-8"))
-                if not isinstance(datos, dict) or not isinstance(datos.get("actores"), list) or not isinstance(datos.get("diario"), list):
+                datos = self._datos()
+                if not isinstance(datos.get("actores"), list) or not isinstance(datos.get("diario"), list):
                     return self._json({"error": "Los datos recibidos no son un proyecto"}, 400)
                 base, pj = q.get("base", [""])[0], os.path.join(c, "proyecto.json")
-                if base and not q.get("forzar") and os.path.exists(pj) and informe.marca(pj) != base:
-                    return self._json({"error": "El proyecto ha cambiado en el disco desde que abriste el editor", "conflicto": True}, 409)
-                _guardar_proyecto(c, datos)
-                return self._json({"ok": True, "base": informe.marca(pj)})
+                with almacen.CANDADO:             # comprobar y guardar, sin que otra pestaña se cuele en medio
+                    if base and not q.get("forzar") and os.path.exists(pj) and informe.marca(pj) != base:
+                        return self._json({"error": "El proyecto ha cambiado en el disco desde que abriste el editor", "conflicto": True}, 409)
+                    almacen.guardar_proyecto(c, datos)
+                    return self._json({"ok": True, "base": informe.marca(pj)})
+            if partes == ["api", "importar"]:
+                z = os.path.join(self.servidor_carpeta, f".subida-{threading.get_ident()}.zip")
+                try:
+                    self._recibir(z, 1500 << 20, "El .zip"); pid, titulo = almacen.importar(self.servidor_carpeta, z, slug)
+                except ValueError as e:
+                    raise Peticion(str(e)) from e
+                finally:
+                    if os.path.exists(z):
+                        os.remove(z)
+                return self._json({"id": pid, "titulo": titulo})
+            if partes[:2] == ["api", "duplicar"] and len(partes) == 3:
+                c = self._carpeta(partes[2])
+                if not c:
+                    raise Peticion("proyecto no encontrado", 404)
+                return self._json({"id": almacen.duplicar(self.servidor_carpeta, c)})
+            if partes[:2] == ["api", "historial"] and len(partes) == 4:
+                c = self._carpeta(partes[2])
+                if not c:
+                    raise Peticion("proyecto no encontrado", 404)
+                if partes[2] in TRABAJOS and not TRABAJOS[partes[2]].get("terminado"):
+                    raise Peticion("El proyecto se está convirtiendo", 409)
+                try:
+                    return self._json({"ok": True, "titulo": almacen.volver_a(c, partes[3]).get("titulo")})
+                except ValueError as e:
+                    raise Peticion(str(e), 404) from e
+            if partes == ["api", "espacio"]:
+                que = self._datos(1 << 16).get("que")
+                if que not in ("vistas", "propias", "papelera", "codex"):
+                    raise Peticion("No se sabe qué hay que borrar")
+                if que != "papelera" and any(not t.get("terminado") for t in list(TRABAJOS.values())):
+                    raise Peticion("Hay una conversión en marcha: espera a que termine", 409)
+                return self._json({"liberado": almacen.liberar(self.servidor_carpeta, codex.CARPETA, que), **almacen.espacio(self.servidor_carpeta, codex.CARPETA)})
             if partes[:2] == ["api", "imagen"] and len(partes) == 4:
                 c = self._carpeta(partes[2])
                 if not c:
                     return self._json({"error": "proyecto no encontrado"}, 404)
                 return self._json(self._imagen(c, partes[3], q, largo))
             if partes == ["api", "ajustes"]:
-                d = json.loads(self.rfile.read(largo).decode("utf-8"))
+                d = self._datos(1 << 20)
                 if "foundry_data" in d:
                     r = str(d["foundry_data"]).strip().strip('"')
                     if r and not os.path.isdir(os.path.join(r, "modules")) and os.path.isdir(os.path.join(r, "Data", "modules")):
@@ -398,7 +534,7 @@ class Manejador(BaseHTTPRequestHandler):
                     TRABAJOS.pop(urllib.parse.unquote(partes[3]), None)
                 return self._json({"ok": True})
             if partes == ["api", "construir_varios"]:
-                ids = json.loads(self.rfile.read(largo).decode("utf-8")).get("ids", [])
+                ids = self._datos(1 << 20).get("ids") or []
                 ps = [p for p in self._proyectos() if p["id"] in ids]
                 return self._json({"id": _construir_varios(ps, "construir-varios", f"Construir {len(ps)} aventuras")} if ps else {"error": "No hay proyectos que construir"})
             if partes[:2] == ["api", "reextraer"] and len(partes) == 3:
@@ -431,10 +567,15 @@ class Manejador(BaseHTTPRequestHandler):
                 if not c:
                     return self._json({"error": "proyecto no encontrado"}, 404)
                 crear = q.get("crear", [None])[0]
-                with CANDADO:
-                    destino, z = co.construir(c, progreso=lambda *a, **k: None, crear=crear if crear in ("modulo", "mundo", "ambos") else None)
+                avisos = []
+                def apunta(*a, **k):
+                    t = " ".join(map(str, a)).strip()
+                    if t.startswith("⚠") and t[1:].strip() not in avisos:
+                        avisos.append(t[1:].strip())
+                with _en_turno():
+                    destino, z = co.construir(c, progreso=apunta, crear=crear if crear in ("modulo", "mundo", "ambos") else None)
                 nombres = [os.path.basename(x) for x in (destino if isinstance(destino, list) else [destino])]
-                return self._json({"ok": True, "modulo": ", ".join(nombres), "zip": os.path.basename(z or ""),
+                return self._json({"ok": True, "modulo": ", ".join(nombres), "avisos": avisos[:200], "zip": os.path.basename(z or ""),
                                    "crear": crear or _leer(os.path.join(c, "proyecto.json")).get("crear") or "modulo"})
             if partes[:2] == ["api", "instalar"] and len(partes) == 3:
                 c = self._carpeta(partes[2])
@@ -451,12 +592,12 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "ruta": ", ".join(hechos)})
             if partes[:2] == ["api", "actualizar"]:
                 msgs = []
-                with CANDADO:
+                with _en_turno():
                     hecho, _ = sistema.actualizar(forzar=bool(q.get("forzar")), progreso=lambda *a, **k: msgs.append(" ".join(map(str, a)).strip()))
                 return self._json({"mensajes": msgs, "actualizado": hecho})
             if partes[:2] == ["api", "actualizar_app"]:
                 msgs = []
-                if any(not t.get("terminado") for t in TRABAJOS.values()):
+                if any(not t.get("terminado") for t in list(TRABAJOS.values())):
                     return self._json({"ok": False, "mensaje": "Hay una extracción en marcha: espera a que termine."})
                 with CANDADO:
                     r = aplicacion.actualizar(progreso=lambda *a, **k: msgs.append(" ".join(map(str, a)).strip()))
@@ -470,11 +611,11 @@ class Manejador(BaseHTTPRequestHandler):
                 c = self._carpeta(partes[2])
                 if not c:
                     return self._json({"error": "proyecto no encontrado"}, 404)
-                with CANDADO:
+                with _en_turno():
                     return self._json(_reenlazar(c))
             if partes[:2] == ["api", "reenlazar_todos"]:
                 out = []
-                with CANDADO:
+                with _en_turno():
                     for p in self._proyectos():
                         try:
                             out.append(_reenlazar(p["carpeta"]))
@@ -531,31 +672,42 @@ class Manejador(BaseHTTPRequestHandler):
                 bib.guardar_ajustes({"biblioteca_automatica": q.get("automatica", ["1"])[0] == "1"})
                 return self._json(bib.estado())
             if partes[:2] == ["api", "biblioteca"] and partes[2:3] == ["quitar"] and len(partes) == 5:
-                with CANDADO:
-                    bib.quitar(partes[3], urllib.parse.unquote(partes[4]))
+                mid = urllib.parse.unquote(partes[4])
+                if partes[3] not in bib.TITULO or mid not in bib.indice(partes[3])["aventuras"]:
+                    raise Peticion("Esa aventura no está en la biblioteca", 404)
+                with _en_turno():
+                    bib.quitar(partes[3], mid)
                 return self._json(bib.estado())
-            if partes[:2] == ["api", "biblioteca"] and partes[2:3] == ["instalar"] and len(partes) == 4:
+            if partes[:2] == ["api", "biblioteca"] and partes[2:3] == ["instalar"] and len(partes) == 4 and partes[3] in bib.TITULO:
                 ruta, falta = _destino_foundry(q)
                 return self._json(falta, 404) if falta else self._json({"ok": True, "ruta": bib.instalar(partes[3], ruta)})
             if partes[:2] == ["api", "biblioteca"] and partes[2:3] == ["reconstruir"]:
                 return self._json({"id": _construir_varios(self._proyectos(), "biblioteca", "Reconstruir todas las aventuras", True)})
             if partes[:2] == ["api", "cerrar"]:
-                threading.Timer(0.5, lambda: os._exit(0)).start()
+                vivos = [t.get("titulo") for t in list(TRABAJOS.values()) if not t.get("terminado")]
+                if vivos and not q.get("forzar"):
+                    raise Peticion(f"Todavía se está trabajando en «{vivos[0]}»", 409, vivos=len(vivos))
+                def salir():
+                    time.sleep(0.4); almacen.CANDADO.acquire(timeout=10); CANDADO.acquire(timeout=0 if vivos else 20); os._exit(0)      # nunca a mitad de un guardado
+                threading.Thread(target=salir, daemon=True).start()
                 return self._json({"ok": True})
             self.send_error(404)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
         except Exception as e:  # noqa: BLE001
-            traceback.print_exc()
-            return self._json({"error": str(e)}, 500)
+            return self._fallo(e)
 
     # ------------------------------------------------------------ imágenes del editor
     def _imagen(self, c, accion, q, largo):
         assets = os.path.join(c, "assets"); os.makedirs(assets, exist_ok=True)
         if accion == "subir":
             if largo > 80 * 1024 * 1024:
-                return {"error": "La imagen es demasiado grande (máx. 80 MB)"}
+                self.close_connection = True; raise Peticion("La imagen es demasiado grande (máx. 80 MB)", 413)
             datos = self.rfile.read(largo)
+            if len(datos) != largo:
+                raise Peticion("La imagen no ha llegado entera. Vuelve a subirla.")
         else:
-            datos = json.loads(self.rfile.read(largo).decode("utf-8"))
+            datos = self._datos(8 << 20)
         try:
             if accion == "subir":
                 return laminas.subir(assets, datos, q.get("nombre", ["imagen"])[0])
@@ -624,8 +776,8 @@ class Manejador(BaseHTTPRequestHandler):
                      "para": {"cronicas": "Crónicas", "ambos": "los dos reglamentos", "aventuras": "Aventuras"}.get(p.get("construir_para") or p.get("juego") or "aventuras"),
                      "referencia": f"{ref_p.get('version', '')} {ref_p.get('commit', '')}".strip(), "codex": p.get("codex"), "codigo": p.get("codigo"),
                      "mapas": sum(1 for i in p.get("imagenes", []) if i.get("tipo") == "mapa"), "fuente": bool(informe.pdf_de(c, p)), "fecha": st.st_mtime}
-            except Exception:  # noqa: BLE001  (un proyecto estropeado no impide ver los demás)
-                r = None
+            except Exception:  # noqa: BLE001  (un proyecto estropeado no impide ver los demás, pero se dice para poder recuperarlo)
+                r = {"id": d, "titulo": d, "carpeta": c, "actores": 0, "objetos": 0, "mapas": 0, "para": "", "referencia": "", "codex": None, "codigo": None, "fuente": False, "fecha": st.st_mtime, "estropeado": True}
             _CACHE_PROY[c] = (clave, r)
         return _CACHE_PROY[c][1]
 
@@ -636,11 +788,11 @@ class Manejador(BaseHTTPRequestHandler):
             c = os.path.join(base, d); pj = os.path.join(c, "proyecto.json")
             if d.startswith(".") or not os.path.exists(pj):
                 continue
-            r = self._resumen(d, c, pj)
-            if not r:
+            try:
+                r = self._resumen(d, c, pj); z = self._zip(c); u = self._ultima(c) or {}
+                out.append({**r, "zip": bool(z), "pendiente": bool(z) and r["fecha"] > os.path.getmtime(z) + 1, "tipo": "mundo" if u.get("solo_mundo") else "modulo"})
+            except OSError:                       # se está moviendo o borrando ahora mismo
                 continue
-            z = self._zip(c); u = self._ultima(c) or {}
-            out.append({**r, "zip": bool(z), "pendiente": bool(z) and r["fecha"] > os.path.getmtime(z) + 1, "tipo": "mundo" if u.get("solo_mundo") else "modulo"})
         return sorted(out, key=lambda p: -p["fecha"])
 
     def _papelera(self):
@@ -686,7 +838,7 @@ def _lanzar(pid, pdf, carpeta, opciones, preparar=None, extra=None, titulo=None)
                 datos_extra.update(mas or {})
             anterior = os.path.join(carpeta, "proyecto.json")
             if os.path.exists(anterior):    # se rehace desde cero: lo corregido en el editor se guarda aparte
-                shutil.copy2(anterior, os.path.join(carpeta, "proyecto-anterior.json"))
+                shutil.copy2(anterior, os.path.join(carpeta, "proyecto-anterior.json")); almacen.apuntar_copia(carpeta, "extraer")
             with _turno(estado, "Extrayendo"):
                 ex.extraer(ruta_pdf, carpeta, juego=opciones["juego"], ocr=opciones["ocr"], imagenes_on=opciones["imagenes_on"],
                            ref=sistema.cargar_referencia(), progreso=reg, forzar=True)
@@ -696,8 +848,7 @@ def _lanzar(pid, pdf, carpeta, opciones, preparar=None, extra=None, titulo=None)
                     if opciones.get("para"):
                         pj["construir_para"] = opciones["para"]
                     pj.update(datos_extra); codex.arreglar_titulo(pj, (datos_extra.get("codex") or {}).get("titulo"))
-                    with open(rp, "w", encoding="utf-8") as f:
-                        json.dump(pj, f, ensure_ascii=False, indent=1)
+                    almacen.escribir(rp, pj, indent=1)
                 informe.generar(carpeta)
                 estado["fase"] = "Construyendo el módulo"; estado["progreso"] = None
                 co.construir(carpeta, progreso=salida, para=opciones.get("para"))
@@ -707,6 +858,10 @@ def _lanzar(pid, pdf, carpeta, opciones, preparar=None, extra=None, titulo=None)
         except Exception as e:  # noqa: BLE001
             estado["error"] = str(e).splitlines()[0] if str(e) else type(e).__name__
             reg.lineas.append(traceback.format_exc()); reg.guardar()
+            if not isinstance(e, ex.ErrorPDF):
+                almacen.anotar_error(f"convertir {titulo or pid}")
+        if estado["error"] and not os.path.exists(os.path.join(carpeta, "proyecto.json")):
+            shutil.rmtree(carpeta, ignore_errors=True)      # una primera conversión que no sale no deja una carpeta suelta con el PDF
         estado["terminado"] = True
         estado["duracion"] = round(time.time() - estado["inicio"])
     estado["hilo"] = threading.Thread(target=trabajo, daemon=True); estado["hilo"].start()
@@ -796,7 +951,7 @@ def lanzar(carpeta=None, puerto=8765, abrir=True):
     srv = None
     for p in range(puerto, puerto + 20):
         try:
-            srv = ThreadingHTTPServer(("127.0.0.1", p), Manejador); break
+            srv = Servidor(("127.0.0.1", p), Manejador); break
         except OSError:
             continue
     if not srv:

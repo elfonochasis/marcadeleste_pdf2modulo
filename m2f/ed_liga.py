@@ -261,7 +261,7 @@ addEventListener('hashchange', () => ir(location.hash.slice(1))); botones(); ir(
 def pagina(c, fid):
     from . import liga_web
     f = liga.leer(c); i = lambda n: f'<i class="i i-{n}" aria-hidden="true"></i>'  # noqa: E731
-    seguro = lambda x: json.dumps(x, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")  # noqa: E731
+    seguro = lambda x: json.dumps(x, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")  # noqa: E731
     calculo = liga_web.respuesta(c, f)["calculo"]
     datos = f"let F = {seguro(f)}, C = {seguro(calculo)}, BASE = {json.dumps(informe.marca(os.path.join(c, 'ficha.json')))}; const ID = {seguro(fid)}, GRUPOS = {seguro(lp.esquema(True))}, DOCS = {seguro(liga_doc.DOCS)}; let HAY = {'true' if liga_doc.imagen_portada(c) else 'false'};"
     return (f'<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Competición</title><link rel="icon" href="/favicon.svg"><script>{JS_TEMA}</script><style>{CSS}{ed_param.CSS}{_CSS}</style></head><body>'

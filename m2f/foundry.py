@@ -335,7 +335,8 @@ class Modulo:
 
     def escena_portada(self, src, ancho, alto, fondo):
         """Escena de bienvenida: la portada sin cuadrícula, sin niebla y sin visión. En un mundo es la escena activa."""
-        _id = mkid(self.id, "escena", "portada")
+        _id = mkid(self.id, "escena", "portada"); k = min(1.0, 1500 / alto)       # la escena mide menos que la imagen: cabe entera en la pantalla y sigue nítida al acercarse
+        ancho, alto = round(ancho * k), round(alto * k)
         doc = {"_id": _id, "name": self.pr["titulo"], "active": False, "navigation": True, "navOrder": 0, "navName": "", "thumb": src,
                "background": {"src": src, "fit": "fill", "anchorX": 0.5, "anchorY": 0.5, "offsetX": 0, "offsetY": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "tint": "#ffffff", "alphaThreshold": 0},
                "width": ancho, "height": alto, "padding": 0, "backgroundColor": fondo, "grid": {"type": 0, "size": 100, "style": "solidLines", "thickness": 1, "color": "#000000", "alpha": 0, "distance": 1.5, "units": "m"},
@@ -460,9 +461,17 @@ class Modulo:
             manifest["description"] = self.pr["_descripcion_html"] + manifest["description"]
         if self.pr.get("_portada_url") and self.pr["_portada_url"].startswith("modules/"):
             manifest["media"] = [{"type": "cover", "url": self.pr["_portada_url"]}]
+        manifest["styles"] = [estilos(destino)]
         with open(os.path.join(destino, "module.json"), "w", encoding="utf-8") as f:
             json.dump(manifest, f, ensure_ascii=False, indent=2)
         return manifest
+
+
+def estilos(destino):
+    """Copia la hoja de estilo de los diarios en el módulo, el mundo o la biblioteca. → ruta para el manifiesto"""
+    from .sistema import RAIZ
+    os.makedirs(os.path.join(destino, "styles"), exist_ok=True); shutil.copy2(os.path.join(RAIZ, "data", "diario.css"), os.path.join(destino, "styles", "diario.css"))
+    return "styles/diario.css"
 
 
 def compilar(destino, raiz_herramienta, origen=None, salida=None):

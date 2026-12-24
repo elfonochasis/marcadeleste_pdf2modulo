@@ -3,7 +3,7 @@
 El mundo usa el sistema La Marca del Este; su nombre es el de la aventura, su descripción la de la aventura y su imagen de fondo
 la portada. Se crea a partir del módulo ya escrito: los mismos documentos (actores, objetos, diarios, escenas y tablas) pasan
 a ser documentos del mundo, con los enlaces y las rutas de imágenes cambiados."""
-import copy, glob, json, os, re, shutil, time
+import copy, glob, json, os, re, shutil, threading, time
 from html import escape as esc
 
 from .foundry import COMPAT, STATS, SYS
@@ -12,61 +12,79 @@ COLECCION = {"actores": "actors", "objetos": "items", "diarios": "journal", "esc
 
 
 # ---------------------------------------------------------------- portada y descripción
-def portada(carpeta, pr, assets, progreso=print):
-    """Ruta (relativa a assets) de la portada: la elegida en el editor, la del Códex o la primera página del PDF."""
-    try:
-        from PIL import Image
-    except ImportError:
-        return None
-    destino = os.path.join(assets, "portada.webp")
+LADO_PORTADA = 4096      # el máximo que admite cualquier tarjeta gráfica como textura
+
+
+def _origen_portada(assets, pr):
+    """Imagen de la que sale la portada (la elegida en el editor o la del Códex), o None si es la primera página del PDF."""
     elegida = pr.get("portada")
-    if elegida == "portada.webp":
-        elegida = None
-    origen = None
-    if elegida and os.path.exists(os.path.join(assets, elegida)):
-        origen = os.path.join(assets, elegida)
-    elif pr.get("codex"):
+    if elegida and elegida != "portada.webp" and os.path.exists(os.path.join(assets, elegida)):
+        return os.path.join(assets, elegida)
+    if pr.get("codex"):
         try:
             from . import codex
             e = next((x for x in codex.leer_cache().get("entradas", []) if x["slug"] == pr["codex"].get("slug")), None)
-            origen = codex.portada(e) if e else None
+            return codex.portada(e) if e else None
         except Exception:  # noqa: BLE001
-            origen = None
-    # la misma portada de la última vez no se vuelve a sacar: leer la página del PDF en grande tarda unos segundos
-    fuente = pr.get("fuente"); sello = os.path.join(carpeta, ".portada.json")
-    clave = json.dumps([3] + [[r, os.stat(r).st_mtime_ns, os.stat(r).st_size] if r and os.path.isfile(r) else None for r in (origen, fuente)])
-    try:
-        with open(sello, encoding="utf-8") as g:
-            if g.read() == f"{clave}|{os.stat(destino).st_size}":
-                return "portada.webp"
-    except OSError:
-        pass
-    im = None
+            pass
+    return None
+
+
+def imagen_portada(assets, pr, progreso=print, lado=LADO_PORTADA):
+    """La portada con la resolución que tenga de verdad (sin ampliar)."""
+    from PIL import Image
+    from .nitidez import pagina_natural
+    origen, fuente, im = _origen_portada(assets, pr), pr.get("fuente"), None
     if origen:
         try:
             im = Image.open(origen).convert("RGB")
         except Exception:  # noqa: BLE001
             im = None
-    # la del Códex o una extraída suele ser pequeña: si es la misma imagen que una de las primeras páginas del PDF, se saca de allí en grande
-    if fuente and os.path.exists(fuente) and (im is None or im.width < ANCHO_PORTADA):
+    # la del Códex o una extraída suele ser pequeña: si es la misma que una de las primeras páginas del PDF, se saca de allí
+    if fuente and os.path.exists(fuente) and (im is None or max(im.size) < lado):
         try:
             import pymupdf
             with pymupdf.open(fuente) as d:
                 n = 0 if im is None else next((k for k in range(min(3, len(d))) if _parecidas(im, _pagina(d[k], 160))), None)
                 if n is not None:
-                    im = _pagina(d[n], ANCHO_PORTADA)
+                    p = pagina_natural(d[n], lado); im = p if im is None or p.width > im.width else im
         except Exception as e:  # noqa: BLE001
             progreso(f"  ⚠ no se ha podido sacar la portada del PDF: {e}")
-    if im is None:
+    return im
+
+
+_CANDADO = threading.Lock()
+
+
+def portada(carpeta, pr, assets, progreso=print):
+    """Ruta (relativa a assets) de la portada: la elegida en el editor, la del Códex o la primera página del PDF, ampliada con nitidez si es pequeña."""
+    try:
+        import PIL  # noqa: F401
+        from . import nitidez
+    except ImportError:
         return None
-    im.thumbnail((3840, 3840))
-    im.save(destino + ".tmp", "WEBP", quality=90, method=4); os.replace(destino + ".tmp", destino)
-    with open(sello, "w", encoding="utf-8") as g:
-        g.write(f"{clave}|{os.stat(destino).st_size}")
+    destino, sello = os.path.join(assets, "portada.webp"), os.path.join(carpeta, ".portada.json")
+    with _CANDADO:                                    # al terminar la extracción se prepara en segundo plano: si aún está en ello, se espera
+        clave = json.dumps([4] + [[r, os.stat(r).st_mtime_ns, os.stat(r).st_size] if r and os.path.isfile(r) else None for r in (_origen_portada(assets, pr), pr.get("fuente"))])
+        try:
+            with open(sello, encoding="utf-8") as g:
+                if g.read() == f"{clave}|{os.stat(destino).st_size}":
+                    return "portada.webp"
+        except OSError:
+            pass
+        im = imagen_portada(assets, pr, progreso)
+        if im is None:
+            return None
+        antes = im.size
+        if max(antes) < LADO_PORTADA * 0.8:
+            progreso("  mejorando la resolución de la portada (uno o dos minutos, solo la primera vez)…")
+        im = nitidez.a_tamano(im, LADO_PORTADA)
+        if im.size != antes:
+            progreso(f"  portada: de {antes[0]} × {antes[1]} a {im.width} × {im.height} px")
+        im.save(destino + ".tmp", "WEBP", quality=91, method=4); os.replace(destino + ".tmp", destino)
+        with open(sello, "w", encoding="utf-8") as g:
+            g.write(f"{clave}|{os.stat(destino).st_size}")
     return "portada.webp"
-
-
-ANCHO_PORTADA = 2400      # se ve a pantalla completa en la entrada del mundo
 
 
 def _pagina(pagina, ancho):
@@ -173,6 +191,8 @@ def crear(modulo, manifest, pr, ref=None, progreso=print, compilar_datos=True, z
              "background": fondo, "joinTheme": "default", "nextSession": None, "resetKeys": False, "safeMode": False, "version": manifest.get("version", "1.0.0"),
              "flags": {"marca2foundry": {"juego": (manifest.get("flags") or {}).get("marca2foundry", {}).get("juego"), "modulo": mid,
                                          "creado": time.strftime("%Y-%m-%d %H:%M")}}}
+    from .foundry import estilos
+    mundo["styles"] = [estilos(destino)]
     with open(os.path.join(destino, "world.json"), "w", encoding="utf-8") as g:
         json.dump(mundo, g, ensure_ascii=False, indent=2)
     progreso(f"Mundo «{wid}»: " + ", ".join(f"{n} {k}" for k, n in cuenta.items()) + (", con portada de fondo" if fondo else ""))

@@ -32,20 +32,54 @@ class Enlazador:
             rx = re.compile(r"(?<![\wÁÉÍÓÚáéíóúñÑ@\[{])(" + re.escape(v) + r")(?![\wÁÉÍÓÚáéíóúñÑ}\]])", re.I)
             self.entradas.append((rx, uuid))
 
+    def alias(self, nombre, uuid):
+        """El nombre de pila de un PNJ («Yassir», de «Yassir ibn Madani»), solo con mayúscula."""
+        self.entradas.append((re.compile(r"(?<![\w@\[{])(" + re.escape(nombre) + r")(?![\w}\]])"), uuid))
+
     def aplicar(self, html_txt, hechos):
-        trozos = re.split(r"(<[^>]+>|@UUID\[[^\]]+\]\{[^}]*\})", html_txt)
-        for k, t in enumerate(trozos):
-            if not t or t.startswith("<") or t.startswith("@UUID"):
+        # los impares son etiquetas y enlaces: no se tocan, y un enlace nuevo pasa a ser uno de ellos (su dirección lleva el nombre del módulo)
+        trozos = re.split(r"(<[^>]+>|@UUID\[[^\]]+\]\{[^}]*\}|@@PAG.*?@@)", html_txt)
+        for rx, uuid in self.entradas:
+            if uuid in hechos:
                 continue
-            for rx, uuid in self.entradas:
-                if uuid in hechos:
-                    continue
-                m = rx.search(t)
+            for k in range(0, len(trozos), 2):
+                m = rx.search(trozos[k]) if trozos[k] else None
                 if m:
-                    t = t[:m.start()] + f"@UUID[{uuid}]{{{m.group(1)}}}" + t[m.end():]
+                    t = trozos[k]; trozos[k:k + 1] = [t[:m.start()], f"@UUID[{uuid}]{{{m.group(1)}}}", t[m.end():]]
                     hechos.add(uuid)
-            trozos[k] = t
+                    break
         return "".join(trozos)
+
+
+DADOS = re.compile(r"(?<![\w/\[+\-])(\d{0,2}d(?:2|3|4|6|8|10|12|20|100))(?:\s?([+\-−])\s?(\d{1,3}))?(?![\w/])", re.I)
+
+
+def tirables(h):
+    """Los dados del texto se tiran con un clic: «1d6 + 1» → [[/r 1d6+1]]."""
+    def uno(m):
+        t = m.group(1).lower(); f = ("1" + t if t[0] == "d" else t) + (("-" if m.group(2) in "-−" else "+") + m.group(3) if m.group(3) else "")
+        return f"[[/r {f}]]{{{f}}}"
+    trozos = re.split(r"(<[^>]+>|@UUID\[[^\]]+\]\{[^}]*\}|@@PAG.*?@@|\[\[.*?\]\](?:\{[^}]*\})?)", h)
+    return "".join(t if k % 2 else DADOS.sub(uno, t) for k, t in enumerate(trozos))
+
+
+def _ficha_html(a, texto, numero):
+    """Ficha de una criatura en el diario: nombre con enlace, valores en una tabla y ataques que se tiran. Debajo, lo que decía el módulo."""
+    n = f" × {esc(str(numero))}" if numero and str(numero) != "1" else ""
+    cab = f"<p class=\"marca-nombre\">@UUID[{a['uuid']}]{{{esc(a['name'])}}}{n}</p>"; doc = a.get("doc")
+    if not doc:
+        return f"<section class=\"marca-ficha\">{cab}<p class=\"marca-original\"><em>{esc(texto)}</em></p></section>"
+    s = doc["system"]; ac, hd = s.get("ac") or {}, s.get("hd") or {}; dg = str(hd.get("count") or "½")
+    dg += (f"d{hd['faces']}" if hd.get("faces") not in (None, 8) else "") + (f"{hd['bonus']:+d}" if hd.get("bonus") else "")
+    ba = s.get("ba")
+    val = [("CA", f"{ac.get('value')}" + (f" [{ac['alt']}]" if ac.get("alt") not in (None, "") else "")), ("DG", dg), ("PG", (s.get("hp") or {}).get("max")), ("BA", f"{ba:+d}" if isinstance(ba, int) else ba),
+           ("Mov.", s.get("movementText") or s.get("movement")), ("TS", s.get("saveText")), ("Moral", s.get("morale")), ("PX", s.get("xp"))]
+    val = [(k, re.sub(r"\s*metros?\b", " m", str(v))[:22]) for k, v in val if v not in (None, "")]
+    tabla = "<table><thead><tr>" + "".join(f"<th>{k}</th>" for k, _ in val) + "</tr></thead><tbody><tr>" + "".join(f"<td>{esc(v)}</td>" for _, v in val) + "</tr></tbody></table>"
+    at = [f"{esc(i['name'])} {tirables(esc(i['system'].get('damage') or ''))}".strip() for i in doc.get("items") or [] if i.get("type") == "weapon" and (i.get("flags") or {}) == {}]
+    ataques = f"<p><strong>Ataques:</strong> {', '.join(at)}.</p>" if at else ""
+    otros = "".join(f"<p><strong>{k}:</strong> {tirables(esc(str(v)))}.</p>" for k, v in (("Tesoro", s.get("treasure")), ("Alineamiento", s.get("alignment"))) if v and not re.fullmatch(r"(?i)\s*(?:ningun[oa]|nada|[—-]+)\s*", str(v)))
+    return f"<section class=\"marca-ficha\">{cab}{tabla}{ataques}{otros}" + (f"<p class=\"marca-original\"><em>{esc(texto)}</em></p>" if texto else "") + "</section>"
 
 
 def _miniaturas(assets, imgs):
@@ -67,8 +101,8 @@ def _miniaturas(assets, imgs):
 def _tabla_html(t):
     cab = "".join(f"<th>{esc(c)}</th>" for c in t["columnas"])
     filas = "".join("<tr><td>" + (f"{f['rango'][0]}" if f["rango"][0] == f["rango"][1] else f"{f['rango'][0]}–{f['rango'][1]}") + "</td>" +
-                    "".join(f"<td>{esc(c)}</td>" for c in f["celdas"]) + "</tr>" for f in t["filas"])
-    return f"<table><thead><tr><th>{esc(t['dado'])}</th>{cab}</tr></thead><tbody>{filas}</tbody></table>"
+                    "".join(f"<td>{tirables(esc(c))}</td>" for c in f["celdas"]) + "</tr>" for f in t["filas"])
+    return f"<table class=\"marca-tabla marca-dado\"><thead><tr><th>{esc(t['dado'])}</th>{cab}</tr></thead><tbody>{filas}</tbody></table>"
 
 
 def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True, autor="", progreso=print, instalar=None, para=None,
@@ -153,6 +187,14 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
             progreso(f"  ⚠ actor «{a.get('datos', {}).get('nombre')}» omitido: {e}"); continue
         actores[k] = {"name": doc["name"], "uuid": M.uuid("actores", "Actor", doc["_id"]), "_id": doc["_id"], "doc": doc, "a": a}
         enl.anadir(doc["name"], actores[k]["uuid"])
+    pilas = {}
+    for x in actores.values():
+        ws = x["name"].split()
+        if x["a"].get("carpeta") == "PNJ" and len(ws) > 1 and len(ws[0]) > 3 and ws[0][0].isupper() and ws[1].split("-")[0].lower() not in ("de", "del", "la") and (x["a"].get("sin_ficha") or re.match(r"(?:bin|ibn|bent|al-?\w*|von|[A-ZÁÉÍÓÚÑ])", ws[1])):
+            pilas.setdefault(ws[0], set()).add(x["uuid"])
+    for n, us in pilas.items():
+        if len(us) == 1 and not any(n in x["name"].split() and x["uuid"] not in us for x in actores.values()):
+            enl.alias(n, next(iter(us)))
     # Objetos
     for o in pr.get("objetos", []):
         if not o.get("incluir", True):
@@ -276,7 +318,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
             if t in ("p", "leer", "li", "nota") and not re.sub(r"<[^>]+>|&nbsp;|\s", "", b.get("html") or ""):
                 continue      # párrafo vacío (borrado en el editor)
             if t == "p":
-                partes.append(f"<p>{enl.aplicar(b['html'], hechos)}</p>")
+                partes.append(f"<p>{tirables(enl.aplicar(b['html'], hechos))}</p>")
             elif t == "leer":
                 if partes and partes[-1].endswith("</blockquote>"):
                     partes[-1] = partes[-1][:-len("</blockquote>")] + f"<p>{b['html']}</p></blockquote>"
@@ -285,18 +327,18 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
             elif t == "li":
                 h = re.sub(r"^\s*(?:[•●▪■◦\-–—]\s*)", "", b["html"])
                 if partes and partes[-1].endswith("</ul>"):
-                    partes[-1] = partes[-1][:-5] + f"<li>{enl.aplicar(h, hechos)}</li></ul>"
+                    partes[-1] = partes[-1][:-5] + f"<li>{tirables(enl.aplicar(h, hechos))}</li></ul>"
                 else:
-                    partes.append(f"<ul><li>{enl.aplicar(h, hechos)}</li></ul>")
+                    partes.append(f"<ul><li>{tirables(enl.aplicar(h, hechos))}</li></ul>")
             elif t == "nota":        # solo la ve el director de juego: sección secreta de Foundry
                 partes.append(f"<section class=\"secret\" id=\"secret-{mkid(M.id, 'nota', i_pg, len(partes))}\"><p>{enl.aplicar(b['html'], hechos)}</p></section>")
             elif t == "hr":
                 partes.append("<hr>")
             elif t == "cuadro":
-                filas = [[enl.aplicar(refs(c), hechos) for c in f] for f in b.get("filas") or []]
+                filas = [[tirables(enl.aplicar(refs(c), hechos)) for c in f] for f in b.get("filas") or []]
                 if filas:
                     cab = "<thead><tr>" + "".join(f"<th>{c}</th>" for c in filas[0]) + "</tr></thead>" if b.get("cabecera", True) else ""
-                    partes.append(f"<table>{cab}<tbody>" + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in f) + "</tr>" for f in filas[1 if cab else 0:]) + "</tbody></table>")
+                    partes.append(f"<table class=\"marca-tabla\">{cab}<tbody>" + "".join("<tr>" + "".join(f"<td>{c}</td>" for c in f) + "</tr>" for f in filas[1 if cab else 0:]) + "</tbody></table>")
             elif t == "h":
                 partes.append(f"<h{b['nivel']}>{esc(b['texto'])}</h{b['nivel']}>")
             elif t == "ficha":
@@ -321,7 +363,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                             texto = cronicas.texto_ficha_aventuras(texto, cronicas.efectivos(ori, "aventuras"))
                             if ori.get("_conversion") == "bestiario":
                                 texto += " [valores del bestiario de Aventuras en la ficha]"
-                    partes.append(f"<section class=\"marca-ficha\"><p><strong>@UUID[{a['uuid']}]{{{esc(a['name'])}}}{' × ' + esc(str(b['numero'])) if b.get('numero') and str(b['numero']) != '1' else ''}</strong></p><p><em>{esc(texto)}</em></p></section>")
+                    partes.append(_ficha_html(a, texto, b.get("numero")))
                 else:
                     partes.append(f"<p><em>{esc(b['texto'])}</em></p>")
             elif t == "tabla":
@@ -330,7 +372,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                     partes.append(_tabla_html(th))
                 docs = tablas_por_grupo.get(b["grupo"], [])
                 if docs:
-                    partes.append("<p>Tirar: " + ", ".join(f"@UUID[{M.uuid('tablas', 'RollTable', d['_id'])}]{{{esc(d['name'])}}}" for d in docs) + "</p>")
+                    partes.append("<p class=\"marca-tirar\">Tirar en: " + ", ".join(f"@UUID[{M.uuid('tablas', 'RollTable', d['_id'])}]{{{esc(d['name'])}}}" for d in docs) + "</p>")
             elif t == "img":
                 im = pr["imagenes"][b["imagen"]]
                 if not im.get("incluir", True):
@@ -342,7 +384,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                 pie = f"<figcaption>{esc(b['pie'])}</figcaption>" if b.get("pie") else ""
                 ancho = max(10, min(100, int(b.get("ancho") or 100))); lado = b.get("lado")
                 if ancho == 100 and not pie:
-                    partes.append(f"<p><img src=\"{src}\" alt=\"{esc(im['nombre'])}\" style=\"max-width:100%\"></p>")
+                    partes.append(f"<figure class=\"marca-lamina\"><img src=\"{src}\" alt=\"{esc(im['nombre'])}\"></figure>")
                 else:
                     pos = {"izquierda": "float:left;margin:0 1em .5em 0", "derecha": "float:right;margin:0 0 .5em 1em"}.get(lado, "margin:.5em auto")
                     partes.append(f"<figure style=\"width:{ancho}%;{pos}\"><img src=\"{src}\" alt=\"{esc(im['nombre'])}\" style=\"width:100%\">{pie}</figure>")
@@ -388,13 +430,16 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
         if not docs:
             return ""
         return f"<h2>{titulo}</h2><ul>" + "".join(f"<li>@UUID[{M.uuid(pack, tipo, d['_id'])}]{{{esc(d['name'])}}}</li>" for d in sorted(docs, key=lambda d: d["name"])) + "</ul>"
+    del_sistema = sorted({(x["name"], x["uuid"]) for x in actores.values() if not x["doc"]})
     pnj = [d for d in M.docs["actores"] if d["prototypeToken"]["actorLink"]]
     cri = [d for d in M.docs["actores"] if not d["prototypeToken"]["actorLink"]]
     indice = (f"<p><strong>{esc(pr['titulo'])}</strong>{(' (' + esc(pr['codigo']) + ')') if pr.get('codigo') else ''}. "
               f"Compendio generado a partir del PDF para {'Crónicas de la Marca' if M.juego == 'cronicas' else 'Aventuras en la Marca del Este'}. "
               "Revisa las fichas: los datos se han leído automáticamente del texto del módulo.</p>"
-              + lista("PNJ", pnj, "actores", "Actor") + lista("Criaturas", cri, "actores", "Actor") + lista("Objetos", M.docs["objetos"], "objetos", "Item")
+              + lista("PNJ", pnj, "actores", "Actor") + lista("Criaturas", cri, "actores", "Actor")
+              + ("<h2>Criaturas de los compendios del sistema</h2><ul>" + "".join(f"<li>@UUID[{u}]{{{esc(n)}}}</li>" for n, u in del_sistema) + "</ul>" if del_sistema else "") + lista("Objetos", M.docs["objetos"], "objetos", "Item")
               + lista("Tablas aleatorias", M.docs["tablas"], "tablas", "RollTable") + lista("Mapas", M.docs["escenas"], "escenas", "Scene"))
+    indice = f"<div class=\"marca-indice\">{indice}</div>"
     paginas.insert(0, {"nombre": "Contenido", "html": indice})
     principal = M.diario(pr["titulo"], paginas, orden=0, ver=visibilidad(pr, "diario"))
     idx_diario.update(uid_pagina)      # los pines y las escenas nombran las páginas por su identificador (o por su índice, en proyectos antiguos)

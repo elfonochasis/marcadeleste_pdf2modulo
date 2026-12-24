@@ -5,6 +5,8 @@ import io, math, os, re, time
 
 from PIL import Image, ImageEnhance, ImageOps
 
+from .nitidez import a_tamano, suavizar
+
 PROPIAS = "propias"
 MAXIMO = 6000
 
@@ -75,6 +77,16 @@ def editar(assets, archivo, giro=0, recorte=None, brillo=1, contraste=1, gris=Fa
     return _nueva(rgb, assets, archivo)
 
 
+def nitida(assets, archivo):
+    """La misma imagen al doble de tamaño (hasta 4096 px), ampliada con la red de nitidez."""
+    with Image.open(ruta_segura(assets, archivo)) as o:
+        img = o.convert("RGBA" if o.mode in ("RGBA", "LA", "PA") else "RGB")
+    M = max(img.size)
+    if M >= 3000:
+        raise ValueError("La imagen ya tiene mucha resolución: no hace falta ampliarla")
+    return _nueva(a_tamano(img, min(4096, max(2 * M, 1024))), assets, archivo)
+
+
 # ---------------------------------------------------------------- páginas del PDF
 def pagina(pdf, n, cache, ancho=1100):
     """Página `n` (desde 1) del PDF como imagen, en caché. → ruta"""
@@ -88,7 +100,7 @@ def pagina(pdf, n, cache, ancho=1100):
         if not 1 <= n <= len(d):
             raise ValueError(f"El PDF tiene {len(d)} páginas")
         p = d[n - 1]; k = ancho / p.rect.width
-        pix = p.get_pixmap(matrix=pymupdf.Matrix(k, k), alpha=False)
+        pix = suavizar(p).get_pixmap(matrix=pymupdf.Matrix(k, k), alpha=False)
         img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     tmp = f"{f}.{os.getpid()}-{time.time_ns()}"
     img.save(tmp, "WEBP", quality=82, method=2); os.replace(tmp, f)
@@ -107,7 +119,7 @@ def recorte_pagina(pdf, n, recorte, assets, ppp=220):
         if clip.width < 8 or clip.height < 8:
             raise ValueError("El recorte es demasiado pequeño")
         k = min(max(72, min(400, float(ppp))) / 72, MAXIMO / max(clip.width, clip.height))
-        pix = p.get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip, alpha=False)
+        pix = suavizar(p).get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip, alpha=False)
         img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
     return _nueva(img, assets, f"pagina-{n:03d}")
 

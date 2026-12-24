@@ -81,11 +81,17 @@ function tarjetaImagen(x, k) {
   pinta(); f.querySelector('.marcar').onchange = (ev) => { ev.stopPropagation(); ev.target.checked ? I_.sel.add(k) : I_.sel.delete(k); pinta(); filtrarImg(); };
   f.querySelector('.v').onclick = (ev) => { if (I_.sel.size && (ev.shiftKey || ev.ctrlKey || ev.metaKey)) { I_.sel.has(k) ? I_.sel.delete(k) : I_.sel.add(k); pinta(); filtrarImg(); return; } const l = [...ti2.querySelectorAll('.g1 .im:not([hidden])')].map(q => +q.dataset.k); abrirVisor(l.map(j => P.imagenes[j]), l.indexOf(k)); };
   f.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { x.tipo = b.dataset.t; if (x.tipo === 'mapa') x.incluir = true; sucio(); pinta(); contarMapas(); });
-  f.querySelector('[data-a=mas]').onclick = (ev) => menu(ev.currentTarget, [x.tipo === 'mapa' && ['map', 'Editar el mapa: pines, muros y luces', () => editarMapa(x, pinta)], SERV && ['crop', 'Recortar, girar o ajustar', () => editarImagen(x, () => pintarImagenes())], x.original && ['undo-2', 'Volver a la imagen original', () => { volverOriginal(x); pintarImagenes(); }], '-',
+  f.querySelector('[data-a=mas]').onclick = (ev) => menu(ev.currentTarget, [x.tipo === 'mapa' && ['map', 'Editar el mapa: pines, muros y luces', () => editarMapa(x, pinta)], SERV && ['crop', 'Recortar, girar o ajustar', () => editarImagen(x, () => pintarImagenes())], SERV && Math.max(x.ancho || 0, x.alto || 0) < 3000 && ['wand-sparkles', 'Duplicar la resolución', () => ampliarImagen(x)], x.original && ['undo-2', 'Volver a la imagen original', () => { volverOriginal(x); pintarImagenes(); }], '-',
     ['scroll-text', 'Insertar en el diario…', () => insertarEnDiario([k])], ['users', 'Usar como retrato de…', () => elegirDe('¿De quién es este retrato?', P.actores.map((a, i) => ({t: a.datos.nombre, s: a.carpeta, img: a.token || a.retrato, v: i})), (i) => { const a = P.actores[i]; elegirRetrato(Object.assign(a, {retrato: x.archivo, recorte: null}), () => { sucio(); if (pintada('act')) { ta.querySelectorAll('details.actor').forEach(d => d.remove()); pintarActores(); } pinta(); }); })],
     x.tipo !== 'mapa' && [VER_ICO[verDe(x, 'laminas')], `Jugadores: ${VER[verDe(x, 'laminas')].toLowerCase()}…`, () => menuVer(f.querySelector('[data-a=mas]'), x, 'laminas', pinta)],
     ['star', 'Usar como portada', () => { P.portada = x.archivo; sucio(); pintarPortada(); pinta(); aviso('Es la portada del módulo y del mundo.'); }], '-', ['ban', x.incluir === false ? 'Volver a incluirla en el módulo' : 'Excluirla del módulo', () => { x.incluir = x.incluir === false; sucio(); pinta(); contarMapas(); }]]);
   return f;
+}
+async function ampliarImagen(x) {
+  aviso(`Mejorando «${x.nombre}»… Puede tardar un minuto; puedes seguir trabajando.`, 0); const d = await imgApi('nitida', {archivo: x.archivo}); if (d.error) return aviso(d.error, 9000, {tipo: 'mal'});
+  const k = d.ancho / (x.ancho || d.ancho), c = x.cuadricula; if (!x.original) x.original = Object.fromEntries(CAPAS.map(n => [n, copia(x[n])]).filter(([, v]) => v !== undefined)); Object.assign(x, {archivo: d.archivo, ancho: d.ancho, alto: d.alto});
+  if (c) { ['casilla_px', 'offset_x', 'offset_y'].forEach(n => { if (c[n] !== undefined) c[n] *= k; }); if (c.escala) c.escala /= k; }
+  sucio(); pintarImagenes(); aviso(`«${x.nombre}» mide ahora ${d.ancho} × ${d.alto} px.`, 5000, {tipo: 'bien'});
 }
 function loteImg(a) { const l = [...I_.sel]; if (a === 'todas') { ti2.querySelectorAll('.g1 .im:not([hidden])').forEach(f => I_.sel.add(+f.dataset.k)); pintarImagenes(); return; }
   if (a === 'unir') { I_.sel.clear(); pintarImagenes(); return unirImagenes(l); }

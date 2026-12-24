@@ -30,7 +30,8 @@ CLAVES = [
 ABREV_SIN_DOS_PUNTOS = {"CA", "DG", "Dg", "MV", "Mov", "BA", "Ba", "TS", "ML", "AL", "VT", "PX", "ATQ", "Daño"}
 _ALT = "|".join(f"(?P<{k}>{r})" for k, r in CLAVES)
 RE_CLAVE = re.compile(rf"(?:(?<=^)|(?<=[\s;,.(\[/]))(?:{_ALT})(?=\s*[:.]?\s*[\-+\w\d(\[«\"—–])", re.U)
-INICIO = re.compile(r"(?:^|[\s;,(])(?:CA|Clase de armadura)\s*:?\s*-?\d", re.U)
+INICIO = re.compile(r"(?:^|[\s;,(])(?:CA|Clase de armadura)\s*(?::?\s*-?\d|:\s*(?:ningun[oa]|nula|[—–-]+)\s*[;,.])", re.U)
+CARACT_LARGA = re.compile(r"\b(Fuerza|Destreza|Constituci[oó]n|Inteligencia|Sabidur[ií]a|Carisma)\s*:?\s*(\d{1,2})\b(?=\s*(?:\(?[+\-−]\d|Fuerza|Destreza|Constit|Intelig|Sabidur|Carisma|$))", re.I)
 CARACT = re.compile(r"\b(FUE|DES|CON|INT|SAB|CAR)\s*:?\s*(\d{1,2})\b(?:\s*\(([+\-−]?\d)\))?(?:\s*/\s*(\d{1,2})\s*\(([+\-−]?\d)\))?")
 DADO = re.compile(r"(\d*)\s*[dD]\s*(\d+)(?:\s*([+\-−‐‑‒–—])\s*(\d+))?")
 CLASES_TS = [
@@ -95,7 +96,18 @@ def trocear(texto):
     return out
 
 
+def _ordenar(t):
+    """«CA 15; 4DG(8)/2; PV; Ataque: o golpetazo 1d10» → «CA 15; DG 4d8; Ataque: golpetazo 1d10»: las fichas al estilo de otros juegos clásicos."""
+    if re.search(r"\bDG\s*:|\bDG\s+\d|Dados? de golpe", t, re.I):
+        return t
+    t = re.sub(r"(?<![\wd])(\d{1,2})\s*DG(?!\s*:|\s+\d)\s*(?:\((\d{1,2})\))?\s*(?:/\s*([+\-]?\d+))?", lambda m: f"DG {m.group(1)}" + (f"d{m.group(2)}" if m.group(2) in CARAS else "") + (m.group(3) if m.group(3) and m.group(3)[0] in "+-" else ""), t)
+    t = re.sub(r"\bPV\s*;", "", t)
+    return re.sub(r"\b([Aa]taques?|[Ss]alvaci[oó]n)\b(?=[: ])", lambda m: m.group(1)[:1].upper() + m.group(1)[1:], re.sub(r"(Ataques?:)\s*o\s+", r"\1 ", t)) if re.search(r"\bDG \d+d\d+", t) else t
+
+
 def _ca(v):
+    if re.match(r"\s*(?:ningun|nula|[—–-]+\s*$)", v or "", re.I):
+        return 10, 9                       # limos y similares: siempre se les acierta
     m = re.search(r"(-?\d+)\s*(?:\[\s*(-?\d+)\s*\])?", v or "")
     if not m:
         return None, None
@@ -185,7 +197,7 @@ def _ataques(atq, dano, ba):
     atq2 = re.sub(r"\(([^()]*)\)", lambda m: " " + m.group(1) + " " if not DADO.search(m.group(1)) else "", atq)
     nombres = [x.strip(" .") for x in re.split(r"\s*/\s*|,\s*|\s+o\s+|\s+y\s+|\s+\+\s+", atq2) if x.strip(" .")]
     nombres = [re.sub(r"^\d+\s*(?:x|×)?\s*", "", n).strip() for n in nombres]
-    nombres = [n for n in nombres if n and not re.fullmatch(r"\d+", n) and not re.fullmatch(r"(?:especial|ver abajo|por arma|seg[uú]n arma)", n, re.I)]
+    nombres = [n for n in nombres if n and not re.fullmatch(r"\d+", n) and not (len(nombres) > 1 and re.fullmatch(r"ataques?", n, re.I)) and not re.fullmatch(r"(?:especial|ver abajo|por arma|seg[uú]n arma)", n, re.I)]
     dados = DADO.findall(dano) or DADO.findall(atq)
     # «Daño: garra 1d6, mordisco 1d8»
     pares = re.findall(r"(?:^|(?<=[\s,;/]))([A-Za-zÁÉÍÓÚáéíóúñ][\wáéíóúñ ]{2,30}?)\s+(\d*[dD]\d+(?:\s*[+\-−]\s*\d+)?)", re.sub(r"\([^)]*\)", " ", dano))
@@ -252,11 +264,12 @@ def _nombre_y_numero(t):
 
 
 def es_inicio(texto):
-    return bool(INICIO.search(texto[:200])) and len(trocear(texto)) >= 3
+    return bool(INICIO.search(texto[:200])) and len(trocear(_ordenar(texto))) >= 3
 
 
 def analizar(texto, nombre="", previo=""):
     """Texto de la ficha (desde la CA) → dict con los datos del actor. `previo`: texto anterior (características, descripción)."""
+    texto = _ordenar(texto)
     c = trocear(texto)
     if "ca" not in c or not ({"dg", "atq", "dano", "px", "ts"} & set(c)):
         return None
@@ -279,6 +292,9 @@ def analizar(texto, nombre="", previo=""):
         clase, nivel, cat, _ = _ts(f"{mcl.group(1)} {mcl.group(2) or mcl.group(3)}", nivel)
     mov_t = c.get("mov", "")
     car = {k.lower(): int(v) for k, v, *_ in CARACT.findall(previo + " " + texto)}
+    if not car:
+        car = {norm(k)[:3]: int(v) for k, v in CARACT_LARGA.findall(previo + " " + texto)}
+        car = car if len(car) >= 4 else {}
     d = {
         "nombre": nom, "numero": num or c.get("num", ""),
         "ca": ca, "ca_asc": ca_asc, "dg": n, "caras": caras, "dg_bonus": bon, "pg": pg,
@@ -472,6 +488,9 @@ def extraer(parrafos, secciones_de, conocidos=None):
         if not re.search(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]{3}", nombre) or re.match(r"⟦", nombre or ""):
             nombre = secciones_de(i) or "Criatura"
         nombre = NIVEL_FINAL.sub("", nombre).strip() or nombre
+        mc = re.match(r"(?i)las (?:caracter[ií]sticas|estad[ií]sticas) (?:de|del)\s+(?:el\s+|la\s+)?(\S.{2,38}?)\s+son\b", nombre); sec = secciones_de(i) or ""
+        if mc and norm(mc.group(1)) in norm(sec) and len(sec) < 45:      # el título lleva el nombre completo: «Istanel el Erudito»
+            nombre = sec
         previo = " ".join(bloque_prev) + " " + antes
         es_ocr = any(l.ocr for l in p.lineas)
         nombre = _corregir_nombre(nombre, " ".join(q.texto for q in parrafos[max(0, i - 3):i]), conocidos or {}, es_ocr)

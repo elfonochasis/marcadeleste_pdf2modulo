@@ -197,7 +197,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.7.0 && git push origin v2.7.0
+git tag v2.8.0 && git push origin v2.8.0
 ```
 
 ### Ejecutar sin compilar
@@ -257,7 +257,9 @@ entre ellos apuntando a los documentos del mundo; los enlaces a los compendios d
 sin contraseña: lo crea Foundry al abrir el mundo por primera vez. (Los mundos hechos con la 2.5 o anterior pueden pedirla: con Foundry cerrado, borra la
 carpeta `data/users` del mundo y vuelve a abrirlo).
 
-El mundo se abre en una **escena con la portada**, que se puede quitar en el Resumen del editor. La portada se saca del PDF a 2.400 px de ancho.
+El mundo se abre en una **escena con la portada**, que se puede quitar en el Resumen del editor. La portada sale del PDF
+a su resolución real y, si es pequeña (muchas van a unos 1.200 px), se amplía hasta 4.096 px con una red neuronal incluida en el programa, sin conexión ni programas
+aparte. Tarda uno o dos minutos la primera vez; después se guarda. En **Imágenes**, «Duplicar la resolución» hace lo mismo con cualquier otra.
 
 **Foundry 14 y 13.** Las escenas llevan la imagen en los dos formatos: el nivel de escena que usa la 14 y el fondo de la 13. Los mundos nacen en el formato
 de la 13, así que la 14 avisa la primera vez de que va a migrarlos: acepta. Un mundo ya migrado a la 14 no vuelve a abrirse en la 13.
@@ -358,6 +360,22 @@ Antes de construir se valida todo: los valores imposibles se corrigen y se avisa
 
 Los identificadores de los documentos son estables: reconstruir no rompe los enlaces. Si vuelves a extraer, el OCR no se repite (se guarda en `.cache_ocr`),
 y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con `--forzar`.
+
+### Cómo quedan los diarios
+
+- Cada capítulo es una página, y sus salas o apartados cuelgan de él como subpáginas: en la partida se va directo a la sala, y los pines del mapa abren justo la suya.
+- El **texto para leer en voz alta** va en un recuadro. Se reconoce por el recuadro del PDF, porque habla a los jugadores («os topáis con…»), porque es un diálogo o porque
+  viene detrás de «puedes leer lo siguiente:».
+- Las **fichas** llevan una tabla con CA, DG, PG…, los ataques y, debajo, lo que decía el módulo.
+- Los **dados del texto** se tiran con un clic.
+- Las tablas que no se tiran (características, salvaciones, equipo, precios) salen como tablas, y las listas sin viñetas, como listas.
+- Lo que el OCR «lee» en dibujos y planos y el resumen repetido de la contraportada no pasan al diario.
+
+### A quién y qué detecta
+
+Además de las fichas, se añaden las **criaturas del bestiario** que el texto cita con su número («1d4 gólems de piedra»), con la ficha del compendio, y los **personajes con
+nombre** de los que el módulo no da valores, con los de una persona corriente y lo que se cuenta de ellos. Son propuestas: quita las que no quieras en «PNJ y criaturas».
+Vuelve a extraer el PDF para aprovecharlo en proyectos anteriores (antes se guarda una copia).
 
 ### Copias, duplicados y otro ordenador
 
@@ -484,3 +502,4 @@ python3 herramientas/generar_referencia.py foundryvtt_marcadeleste
 ## Créditos de la interfaz
 
 Tipografía Grenze (Omnibus-Type, SIL Open Font License 1.1) e iconos Lucide (licencia ISC), incluidos en `m2f/_recursos.py`.
+Ampliación de imágenes: modelo «realesr-animevideov3» de [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD de 3 cláusulas; `data/nitidez.npz` y `data/nitidez-LICENCIA.txt`).

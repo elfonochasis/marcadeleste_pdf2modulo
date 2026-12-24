@@ -229,7 +229,12 @@ def detectar_maquetadas(doc):
             # o al lado («Tirada 2d6 | Tabla de estado del edificio»)
             enc += [x for x in pag if x is not h and TITULO_TABLA.match(x.texto) and abs((x.y0 + x.y1) / 2 - (h.y0 + h.y1) / 2) < 1.5 * h.tam]
             if enc:
-                titulo = max(enc, key=lambda x: x.y0).texto.strip()
+                u = max(enc, key=lambda x: x.y0); titulo = u.texto.strip()
+                for _ in range(2):                         # el título ocupa varias líneas («Tabla de encuentros / en el Gran Pantano»)
+                    a = next((x for x in pag if x is not u and -0.45 * u.tam < u.y0 - x.y1 < 0.9 * u.tam and x.y0 < u.y0 - 0.5 * u.tam and abs(x.tam - u.tam) < 0.6 and x.fuente == u.fuente and x.col == u.col and abs(x.x0 - u.x0) < 90 and not x.texto.rstrip().endswith((".", ":"))), None)
+                    if not a or not (u.decorativa or u.negrita) or len(a.texto) > 70:
+                        break
+                    titulo = f"{a.texto.strip()} {titulo}"; u = a
         if titulo:
             t["titulo"] = titulo
         tablas.append(t)
@@ -239,6 +244,9 @@ def detectar_maquetadas(doc):
 
 DADO_EN_TEXTO = re.compile(r"(?:\(|\b(?:tira|tirar|lanza|lanzar|tirada de|tira en)\s+)?\b(\d*)d(\d+)\)?\s*[:.]?\s*\)?\s*$", re.I)
 ITEM = re.compile(r"^(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*[.)\-–]+\s*(.+)$", re.S)
+
+
+ITEM_SUELTO = re.compile(r"^(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s+([A-ZÁÉÍÓÚ¡¿].{2,140})$", re.S)      # «2 Ogro malherido»: vale si la numeración es seguida
 
 
 def detectar_listas(parrafos):
@@ -252,6 +260,12 @@ def detectar_listas(parrafos):
             filas, j = [], i + 1
             while j < len(parrafos) and parrafos[j].tipo != "titulo":
                 mi = ITEM.match(parrafos[j].texto)
+                if not mi:
+                    mi = ITEM_SUELTO.match(parrafos[j].texto)
+                    if mi and int(mi.group(1)) != (filas[-1]["rango"][1] + 1 if filas else 1):
+                        mi = None
+                if not mi and not filas and j == i + 1 and len(parrafos[j].texto) < 40 and re.match(r"(?i)(?:n[ºo°.]|d\d+|tirada|resultado|\d*d\d+)\b", parrafos[j].texto):
+                    j += 1; continue                       # la cabecera: «Nº Encuentro»
                 if not mi:
                     break
                 a = int(mi.group(1)); b = int(mi.group(2) or a)

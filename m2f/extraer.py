@@ -4,7 +4,7 @@ from . import pdfdoc, estructura, tablas, fichas, objetos, imagenes, enriquecer
 from .fichas import norm, CARACT
 from .foundry import slug
 
-LICENCIA = re.compile(r"open game license|designation (?:of|and) product identity|this license is approved|product identity|open game content", re.I)
+LICENCIA = re.compile(r"open game license|following text is the property of wizards|designation (?:of|and) product identity|this license is approved|product identity|open game content", re.I)
 CAPITULO = re.compile(r"^(?:\d{1,2}\s*[.\-–)]|[IVX]{1,4}\s*[.\-–)]|cap[ií]tulo|parte|ap[eé]ndice|acto|ep[ií]logo|pr[oó]logo|anexo)", re.I)
 
 
@@ -115,9 +115,12 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     progreso(f"  título: {titulo}")
 
     # 1) tablas maquetadas (antes de formar párrafos: se quedan sus líneas)
-    tabs = []
+    tabs, cuadros = [], []
     with reg.etapa("tablas maquetadas"):
         tabs = tablas.detectar_maquetadas(doc)
+        from . import cuadros as mod_cuadros
+        mas, cuadros = mod_cuadros.detectar(doc)
+        tabs += mas
         for k, t in enumerate(tabs):
             a = t["ancla"]; a.texto = f"⟦TABLA:{k}⟧"; a.spans = [(a.texto, False, False)]
     # 2) párrafos y títulos (imprescindible)
@@ -157,6 +160,11 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
                                "filas": [{"rango": f["rango"], "texto": f["celdas"][0]} for f in t["filas"]]})
             tablas_html[k] = {"dado": t["dado"], "columnas": ["Resultado"], "filas": [{"rango": f["rango"], "celdas": f["celdas"]} for f in t["filas"]]}
             lista_idx[t["inicio"]] = (k, t["fin"])
+        for t in tablas_out:                              # «Equipo» (el apartado) + «Rumores» (la columna): manda lo que dice la tabla
+            col = re.sub(r"(?i)^(?:n[º.o]*|tirada|resultado del?|tipo de)\s+", "", t["columna"]).strip()
+            m_ = re.match(r"(?i)(rumor|encuentro|suceso|evento|clima|tesoro|objeto|complicaci|reacci|criatura|monstruo|nombre)", col)
+            if m_ and norm(m_.group(1)) not in norm(t["nombre"]) and len(col) < 40 and not re.match(r"(?i)tabla\b", t["nombre"]):
+                t["nombre"] = f"{col[:1].upper()}{col[1:]}: {t['nombre']}"
         # nombres repetidos → numerados
         vistos_t = collections.Counter(t["nombre"] for t in tablas_out)
         n_t = collections.Counter()
@@ -164,7 +172,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             if vistos_t[t["nombre"]] > 1:
                 n_t[t["nombre"]] += 1
                 t["nombre"] = f"{t['nombre']} ({n_t[t['nombre']]})"
-    progreso(f"  tablas aleatorias: {len(tablas_out)}")
+    progreso(f"  tablas aleatorias: {len(tablas_out)}; otras tablas: {len(cuadros)}")
 
     # 4) fichas de criaturas y PNJ
     ref = ref or {}
@@ -211,6 +219,14 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
                 par_ficha[i] = len(actores)
             actores.append(a)
     progreso(f"  fichas: {len(actores)} ({sum(1 for a in actores if a['carpeta'] == 'PNJ')} PNJ)")
+    # 4b) quien sale en la aventura sin ficha: criaturas del bestiario citadas con su número y personajes con nombre
+    if ref:
+        with reg.etapa("criaturas y personajes sin ficha"):
+            from . import citados
+            cri = citados.criaturas(pars, actores, ref, juego, set(par_ficha)); per = citados.personajes(pars, seccion_de, actores, titulo, ref, juego)
+            actores += cri + per
+            if cri or per:
+                progreso(f"  sin ficha en el módulo: {len(cri)} criaturas del bestiario y {len(per)} personajes")
 
     # 5) objetos
     objs = []
@@ -261,6 +277,12 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     with reg.etapa("comparación con el sistema"):
         if ref:
             enriquecer.comparar_con_sistema(actores, objs, ref, juego)
+            for a in actores:
+                if a.get("sin_ficha"):
+                    a["en_sistema"] = None
+            for a in actores:
+                if a.get("citada") and not a["en_sistema"]:      # no debería pasar: el nombre sale del propio compendio
+                    a["usar_sistema"] = False
             nuevos = [a["datos"]["nombre"] for a in actores if not a.get("en_sistema")]
             progreso(f"  criaturas y PNJ que no están en el sistema: {len(nuevos)} de {len(actores)}")
     with reg.etapa("conjuros"):
@@ -275,7 +297,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             progreso(f"  conjuros de PNJ: {n}")
     if imgs:
         with reg.etapa("retratos"):
-            enriquecer.retratos(actores, imgs, os.path.join(salida, "assets"), progreso)
+            enriquecer.retratos([a for a in actores if not a.get("citada") and not a.get("sin_ficha")], imgs, os.path.join(salida, "assets"), progreso)
             n = sum(1 for a in actores if a.get("retrato"))
             if n:
                 progreso(f"  retratos y tokens: {n}")
@@ -292,7 +314,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     pags_plano = {im["pag"] for im in imgs if im.get("pagina_completa") and im["tipo"] == "mapa"}
     if pags_plano:
         antes = len(pars)
-        quitar = {i for i, p in enumerate(pars) if p.pag in pags_plano and p.tipo != "titulo" and all(l.ocr for l in p.lineas) and i not in par_ficha}
+        quitar = {i for i, p in enumerate(pars) if p.pag in pags_plano and all(l.ocr for l in p.lineas) and i not in par_ficha}
         if quitar:
             progreso(f"  rótulos de planos leídos por OCR que no pasan al diario: {len(quitar)}")
             pars = [p for i, p in enumerate(pars) if i not in quitar]
@@ -306,7 +328,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             lista_idx = {remap[i]: (k, remap.get(fin, fin - sum(1 for q in quitar if q < fin))) for i, (k, fin) in lista_idx.items() if i in remap}
 
     # 7) diario: páginas con bloques (texto, fichas, tablas, imágenes)
-    paginas = _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos)
+    paginas = _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos, cuadros, [a["datos"]["nombre"] for a in actores])
     proyecto = {"version_formato": 1, "version": "1.0.0", "titulo": titulo, "codigo": codigo, "id_modulo": "marca-" + slug((codigo + " " if codigo else "") + titulo, 40),
                 "juego": juego, "fuente": os.path.abspath(ruta_pdf), "paginas_pdf": doc.paginas, "paginas_ocr": doc.paginas_ocr,
                 "diario": paginas, "tablas_html": {str(k): {"dado": v["dado"], "columnas": v["columnas"], "titulo": v.get("titulo"), "pag": v.get("pag"),
@@ -420,7 +442,26 @@ def _notas_actor(d, pars, fuente, ref, juego):
     return "".join(out)
 
 
-def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos=None):
+def _vocabulario():
+    from .sistema import RAIZ
+    with open(os.path.join(RAIZ, "data", "palabras.txt"), encoding="utf-8") as f:
+        return set(f.read().split())
+
+
+def _basura(p, voc):
+    """Lo que el OCR «lee» en dibujos, planos y logotipos: «MARE 2 97 RA», «Ye m yz a]: . y Y»."""
+    if not all(l.ocr for l in p.lineas) and len(re.sub(r"\W", "", p.texto)) > 2:
+        return False
+    if re.search(r"\b(?:CA|DG|PG)\s*:?\s*\d|\d*d\d|^\s*\d{1,2}(?:\s*[-–]\s*\d+)?\s+[A-ZÁÉÍÓÚ][a-záéíóú]{2}", p.texto):      # fichas y filas de tablas
+        return False
+    ws = re.findall(r"\S+", p.texto); pal = [w.lower().strip(".,;:()«»“”\"'¿?¡!") for w in ws]; buenas = [w for w in pal if len(w) > 2 and (w in voc or w.rstrip("s") in voc or re.sub("es$", "", w) in voc)]
+    letras = sum(len(w) for w in pal if re.fullmatch(r"[a-záéíóúñü-]+", w))
+    if len(pal) <= 6:
+        return not buenas and not (p.tipo == "titulo" and len(pal) <= 5 and all(re.fullmatch(r"[a-záéíóúñü]{3,}|de|la|el|del|y", w) for w in pal)) or len(buenas) < len(pal) / 3 and p.tipo != "titulo"
+    return len(buenas) < 0.3 * len(pal) or letras < 0.6 * len(p.texto.replace(" ", ""))
+
+
+def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos=None, cuadros=(), nombres=()):
     """Agrupa los párrafos en páginas de diario. Si hay muchos títulos del nivel superior y algunos son capítulos numerados,
     solo los capítulos abren página; el resto pasa a subtítulo."""
     grandes = [p for p in pars if p.tipo == "titulo" and p.nivel == 0 and p.pag > 1 and norm(p.texto) != norm(titulo) and not LICENCIA.search(p.texto)]
@@ -439,17 +480,25 @@ def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, 
             return False
         return bool(CAPITULO.match(p.texto)) if capitulos else True
     paginas = [{"nombre": "Créditos y presentación", "bloques": [], "pag": 1}]
+    voc = _vocabulario(); portada = {norm(p.texto)[:60] for p in pars if p.pag <= 2 and len(p.texto) > 90}; ultima = max((p.pag for p in pars), default=1)
     imgs_pend = sorted([(im["pag"], k) for k, im in enumerate(imgs)], reverse=True)
     licencia = False
     saltar_hasta = -1
     for i, p in enumerate(pars):
         while imgs_pend and imgs_pend[-1][0] <= p.pag:
             paginas[-1]["bloques"].append({"t": "img", "imagen": imgs_pend.pop()[1]})
-        if i < saltar_hasta:
+        if i < saltar_hasta or i not in par_ficha and _basura(p, voc):
             continue
+        # la contraportada repite el resumen de la portada, y de la portada solo interesa el resumen
+        if p.pag > 4 and p.pag >= ultima - 1 and (norm(p.texto)[:60] in portada or any(x[20:50] in norm(p.texto) for x in portada) or (licencia and p.pag == ultima and p.pag != paginas[-1]["pag"] and not LICENCIA.search(p.texto) and re.search(r"(?i)m[oó]dulo para|nivel(?:es)? \d|\bISBN\b", p.texto) and len(p.texto) < 120)):
+            continue
+        if p.pag == 1 and p.tipo != "tabla" and len(p.texto) < 60 and not re.search(r"(?i)personajes|nivel|jugadores", p.texto):
+            continue
+        if p.tipo == "cuadro" and i not in par_ficha:
+            c = cuadros[p.cuadro]; paginas[-1]["bloques"].append({"t": "cuadro", "filas": [[_esc(x) for x in f] for f in c["filas"]], "cabecera": c["cabecera"], "pag": p.pag}); continue
         if p.tipo == "titulo":
-            if norm(p.texto) == norm(titulo) or (p.nivel == 0 and not licencia):
-                paginas[-1]["bloques"].append({"t": "p", "html": f"<strong>{p.html()}</strong>", "pag": p.pag}) if norm(p.texto) != norm(titulo) else None
+            if norm(p.texto) == norm(titulo) and p.pag <= 3 or (p.nivel == 0 and not licencia):
+                paginas[-1]["bloques"].append({"t": "p", "html": f"<strong>{p.html()}</strong>", "pag": p.pag}) if norm(p.texto) != norm(titulo) and p.pag > 1 else None
                 continue
             if LICENCIA.search(p.texto) and not licencia:
                 licencia = True
@@ -484,6 +533,14 @@ def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, 
             if b and b[-1]["t"] == "ficha" and b[-1]["actor"] == par_ficha[i]:
                 b[-1]["texto"] += " " + p.texto
             else:
+                # el título con el nombre de la criatura sobra: la ficha ya lo lleva
+                n = par_ficha[i]
+                if b and b[-1]["t"] == "h" and n < len(nombres) and _mismo_nombre(b[-1]["texto"], nombres[n]):
+                    b.pop()
+                elif b and b[-1]["t"] == "p" and re.fullmatch(r"\(\s*[\dd +\-–]+\)", re.sub("<[^>]+>", "", b[-1]["html"]).strip()):
+                    b.pop()
+                    if b and b[-1]["t"] == "h" and n < len(nombres) and _mismo_nombre(b[-1]["texto"], nombres[n]):
+                        b.pop()
                 b.append({"t": "ficha", "actor": par_ficha[i], "texto": p.texto, "pag": p.pag, **({"numero": cuantos[i]} if (cuantos or {}).get(i) else {})})
             continue
         t = {"leer": "leer", "lista": "li"}.get(p.tipo, "p")
@@ -494,7 +551,38 @@ def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, 
     for pg in paginas:
         if pg["nombre"].startswith("Licencia"):
             pg["bloques"] = [b for b in pg["bloques"] if b["t"] != "img"]
-    return _repartir_paginas([pg for pg in paginas if pg["bloques"]])
+    return _salas(_repartir_paginas([pg for pg in paginas if pg["bloques"]]))
+
+
+def _esc(t):
+    import html
+    from .estructura import espacios
+    return html.escape(espacios(t))
+
+
+def _mismo_nombre(a, b):
+    a, b = (re.sub(r"\W+", " ", norm(re.sub(r"\(.*?\)", "", x))).strip() for x in (a, b))
+    return bool(a and b) and (a == b or a.rstrip("s") == b.rstrip("s") or len(a) > 5 and (a in b or b in a) and abs(len(a) - len(b)) < 14)
+
+
+def _salas(paginas):
+    """Un capítulo largo con apartados (las salas de una mazmorra, los lugares de una ciudad) se abre en páginas, una por apartado y colgando de él:
+    en la partida se va directo a la sala, y los pines del mapa abren justo lo suyo."""
+    out = []
+    for pg in paginas:
+        tit = [b for b in pg["bloques"] if b["t"] == "h"]; niv = min((b["nivel"] for b in tit), default=0)
+        n = sum(1 for b in tit if b["nivel"] == niv); largo = sum(len(b.get("html") or b.get("texto") or "") for b in pg["bloques"])
+        if pg["nombre"].startswith(("Licencia", "Créditos")) or n < 3 or largo < 5000 and len(pg["bloques"]) < 24:
+            out.append(pg); continue
+        act = {**pg, "bloques": []}; out.append(act); primero = True
+        for b in pg["bloques"]:
+            if b["t"] == "h" and b["nivel"] == niv and not (primero and not act["bloques"]):
+                act = {"nombre": b["texto"], "bloques": [], "pag": b.get("pag"), "nivel": 2}; out.append(act); primero = False
+            elif b["t"] == "h" and b["nivel"] == niv:           # sin introducción: el primer apartado se queda en la página del capítulo
+                act["bloques"].append({**b, "nivel": 2}); primero = False
+            else:
+                act["bloques"].append({**b, "nivel": max(2, b["nivel"] - niv + 1)} if b["t"] == "h" else b)
+    return [pg for pg in out if pg["bloques"] or pg.get("nivel") == 2]
 
 
 def _repartir_paginas(paginas):

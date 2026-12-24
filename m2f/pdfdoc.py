@@ -21,9 +21,11 @@ class Linea:
     negrita: bool = False
     cursiva: bool = False
     spans: list = field(default_factory=list)   # [(texto, negrita, cursiva)]
-    caja: bool = False       # dentro de un recuadro sombreado (texto para leer en voz alta)
+    caja: int = 0            # dentro de un recuadro sombreado (texto para leer en voz alta)
     ocr: bool = False
     col: int = 0             # 0 = izquierda / ancho completo, 1 = derecha
+    celdas: list = field(default_factory=list)   # [(x0, x1, texto)] si la línea tiene huecos grandes (fila de una tabla)
+    cuadro: int = None       # ancla de un cuadro: su número
 
     @property
     def decorativa(self):
@@ -52,7 +54,7 @@ def _estilo(span):
 
 def _cajas_sombreadas(page):
     """Rectángulos rellenos de color claro (no blanco) que suelen enmarcar el texto para leer en voz alta."""
-    out = []
+    out = []                                   # [(rectángulo, 1 = claro | 2 = oscuro translúcido)]
     if not page.get_text("text").strip():
         return out
     try:
@@ -69,7 +71,12 @@ def _cajas_sombreadas(page):
             continue
         lum = sum(fill[:3]) / 3 if len(fill) >= 3 else fill[0]
         if 0.55 < lum < 0.985:
-            out.append(r)
+            out.append((r, 1))
+        elif lum <= 0.55 and r.width > 150 and len(d.get("items", [])) <= 8:       # fondo oscuro translúcido: con el texto encima en negro, se ve gris
+            tx = [s for b in page.get_text("dict", clip=r)["blocks"] for l in b.get("lines", []) for s in l["spans"] if s["text"].strip()]
+            n = sum(len(s["text"]) for s in tx)
+            if n > 60 and sum(len(s["text"]) for s in tx if sum(pymupdf.sRGB_to_pdf(s["color"])) / 3 < 0.35) > 0.9 * n:
+                out.append((r, 2))
     return out
 
 
@@ -113,7 +120,7 @@ def _con_ligaduras(t, mapa):
 
 def _lineas_texto(page, pn, lig=None):
     cajas = _cajas_sombreadas(page)
-    out = []
+    out, palabras = [], None
     for b in page.get_text("dict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP)["blocks"]:
         if b["type"] != 0:
             continue
@@ -137,10 +144,48 @@ def _lineas_texto(page, pn, lig=None):
             negrita = sum(n for (st, n) in neg if st[0]) / total > 0.6
             cursiva = sum(n for (st, n) in neg if st[1]) / total > 0.6
             bb = pymupdf.Rect(l["bbox"])
-            caja = any(r.contains(pymupdf.Point((bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2)) for r in cajas)
+            caja = next((k for r, k in cajas if r.contains(pymupdf.Point((bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2))), 0)
             out.append(Linea(pn + 1, bb.x0, bb.y0, bb.x1, bb.y1, txt, round(principal["size"], 1), principal["font"], negrita, cursiva,
                              [(re.sub(r"\s+", " ", s["text"]), *_estilo(s)) for s in l["spans"] if s["text"]], caja))
-    return out
+            if re.search(r"\S(?:\s{2,}|\t)\S", "".join(s["text"] for s in l["spans"])):
+                if palabras is None:
+                    palabras = page.get_text("words")
+                out[-1].celdas = _celdas([w for w in palabras if bb.x0 - 1 <= w[0] and w[2] <= bb.x1 + 1 and bb.y0 - 1 <= (w[1] + w[3]) / 2 <= bb.y1 + 1], principal["size"], lig)
+    return _con_vinetas(out)
+
+
+def _con_vinetas(ls):
+    """Junta cada viñeta suelta con la línea que tiene a su derecha."""
+    fuera = set()
+    for v in ls:
+        if not re.fullmatch(r"[•●▪■◦·▶►✦❖]", v.texto):
+            continue
+        yc = (v.y0 + v.y1) / 2
+        d = min((l for l in ls if l is not v and id(l) not in fuera and abs((l.y0 + l.y1) / 2 - yc) < 0.6 * max(l.tam, 6) and -2 < l.x0 - v.x1 < 45), key=lambda l: l.x0, default=None)
+        if d and not re.match(r"[•●▪■◦]", d.texto):
+            d.texto = "• " + d.texto; d.spans = [("• ", False, False)] + d.spans; d.celdas = []; fuera.add(id(v))
+    return [l for l in ls if id(l) not in fuera]
+
+
+def _celdas(ws, tam, lig):
+    """Parte una línea por sus huecos grandes. → [(x0, x1, texto)] o [] si es texto corrido"""
+    out = []
+    for w in sorted(ws, key=lambda w: w[0]):
+        t = _con_ligaduras(w[4], lig or {})
+        if out and w[0] - out[-1][1] < 0.95 * tam:
+            out[-1] = (out[-1][0], w[2], out[-1][2] + " " + t)
+        else:
+            out.append((w[0], w[2], t))
+    return out if len(out) > 1 else []
+
+
+def _texto_dibujado(page):
+    """¿Tiene la página letras convertidas en trazos (el PDF las muestra pero no las guarda como texto)?"""
+    try:
+        n = sum(1 for d in page.get_cdrawings() if 2 < d["rect"][3] - d["rect"][1] < 16 and 0.5 < d["rect"][2] - d["rect"][0] < 16)
+    except Exception:  # noqa: BLE001
+        return False
+    return n > 500
 
 
 def _ocr_pagina(page, pn, dpi=300, minimo=60):
@@ -179,7 +224,8 @@ def _ocr_pagina(page, pn, dpi=300, minimo=60):
         alto = sorted(w[3] for w in words)[len(words) // 2] * k
         txt = unicodedata.normalize("NFC", re.sub(r"\s+", " ", " ".join(w[4] for w in words)).strip())
         if txt:
-            out.append(Linea(pn + 1, x0, y0, x1, y1, txt, round(alto * 1.35, 1), "OCR", spans=[(txt, False, False)], ocr=True))
+            out.append(Linea(pn + 1, x0, y0, x1, y1, txt, round(alto * 1.35, 1), "OCR", spans=[(txt, False, False)], ocr=True,
+                             celdas=_celdas([(w[0] * k, 0, (w[0] + w[2]) * k, 0, w[4]) for w in words], alto * 1.6, None)))
     return out
 
 
@@ -226,7 +272,7 @@ def _ocr_con_cache(page, pn, cache, clave):
     """El OCR es lo más lento: se guarda el resultado por página para no repetirlo al volver a extraer."""
     import json
     if cache:
-        ruta = os.path.join(cache, f"{clave}-p{pn + 1}.json")
+        ruta = os.path.join(cache, f"{clave}-p{pn + 1}-2.json")
         if os.path.exists(ruta):
             try:
                 return [Linea(**d) for d in json.load(open(ruta, encoding="utf-8"))]
@@ -236,7 +282,7 @@ def _ocr_con_cache(page, pn, cache, clave):
     if cache:
         os.makedirs(cache, exist_ok=True)
         with open(ruta, "w", encoding="utf-8") as f:
-            json.dump([{**l.__dict__, "spans": [list(x) for x in l.spans]} for l in o], f, ensure_ascii=False)
+            json.dump([{**{k: v for k, v in l.__dict__.items() if k != "cuadro"}, "spans": [list(x) for x in l.spans]} for l in o], f, ensure_ascii=False)
     return o
 
 
@@ -263,13 +309,13 @@ def cargar(ruta, ocr="auto", progreso=lambda *a, **k: None, cache=None):
         letras = sum(len(l.texto) for l in ls)
         area = page.rect.width * page.rect.height
         cob = sum((pymupdf.Rect(i["bbox"]) & page.rect).get_area() for i in page.get_image_info()) / area if page.get_images() else 0
-        if ocr == "siempre" or (ocr == "auto" and page.get_images() and (letras < 40 or (letras < 700 and cob > 0.35))):
+        if ocr == "siempre" or (ocr == "auto" and letras < 1200 and _texto_dibujado(page)) or (ocr == "auto" and page.get_images() and (letras < 40 or (letras < 700 and cob > 0.35))):
             progreso(f"  OCR de la página {pn + 1}/{len(pdf)}…", fin="\r")
             o = _ocr_con_cache(page, pn, cache, clave)
             if o:
                 # el texto real manda; del OCR solo se añade lo que no está en la capa de texto
                 def solapa(q):
-                    return any(not (q.x1 < l.x0 or q.x0 > l.x1 or q.y1 < l.y0 or q.y0 > l.y1) for l in ls)
+                    return any(q.x1 > l.x0 and q.x0 < l.x1 and min(q.y1, l.y1) - max(q.y0, l.y0) > 0.45 * min(q.y1 - q.y0, l.y1 - l.y0) for l in ls)
                 ls = ls + [q for q in o if not solapa(q)]
                 ocr_pags.append(pn + 1)
         lineas.extend(_orden_lectura(ls, page.rect.width))

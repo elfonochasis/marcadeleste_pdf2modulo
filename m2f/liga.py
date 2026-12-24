@@ -273,7 +273,19 @@ def _plano(b):
         return b.get("texto") or ""
     if b.get("t") == "cuadro":
         return " ".join(re.sub(r"<[^>]+>", " ", c) for r in b.get("filas") or [] for c in r)
-    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", b.get("html") or ""))).strip()
+    h = b.get("html") or ("; ".join(" ".join(f) for f in b.get("filas") or []) if b.get("t") == "cuadro" else "")
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", h))).strip()
+
+
+def _capitulos(pr):
+    """El diario con las subpáginas (las salas de un capítulo) otra vez dentro de su capítulo, como títulos."""
+    out = []
+    for pg in pr.get("diario", []):
+        if (pg.get("nivel") or 1) > 1 and out:
+            out[-1]["bloques"] += [{"t": "h", "nivel": 2, "texto": pg["nombre"], "pag": pg.get("pag")}] + list(pg.get("bloques", []))
+        else:
+            out.append({**pg, "bloques": list(pg.get("bloques", []))})
+    return out
 
 
 def secciones(pr):
@@ -283,8 +295,8 @@ def secciones(pr):
     def de_ficha(t):                                       # el título de una ficha no abre un apartado: «Neila Halfling 2.º nivel»
         n = norm(re.sub(r"\s*\(.*$", "", ll.limpio(t)))
         return n in nombres or any(n.startswith(x + " ") and re.search(r"\bnivel\b|\bdg\b", n) for x in nombres)
-    bloques = sum(len(p["bloques"]) for p in pr.get("diario", []))
-    for cap, pg in enumerate(pr.get("diario", [])):
+    caps = _capitulos(pr); bloques = sum(len(p["bloques"]) for p in caps)
+    for cap, pg in enumerate(caps):
         if SALTAR.search(pg["nombre"]) and not (re.match(r"(?i)cr[eé]ditos", pg["nombre"]) and len(pg["bloques"]) > bloques * 0.6):
             continue
         ap = bool(APENDICE.search(pg["nombre"]))
@@ -365,7 +377,7 @@ def criaturas(pr, ref, rama):
     origen = pr.get("juego") or "aventuras"
     out = []
     for i, a in enumerate(pr.get("actores", [])):
-        if a.get("incluir") is False:
+        if a.get("incluir") is False or a.get("citada") or a.get("sin_ficha"):      # las propuestas no son enemigos con sitio en la aventura
             continue
         a = {**a, "_origen": origen}
         d = cronicas.efectivos(a, rama)
@@ -906,7 +918,7 @@ def niveles_original(pr, codex=None):
     if m and int(m.group(1)):
         return [int(m.group(1))] * 2
     # los personajes que trae la propia aventura dicen para qué nivel está pensada
-    t = " ".join(_plano(b) for pg in pr.get("diario", []) if ll.PREGEN.search(pg["nombre"]) for b in pg.get("bloques", []))
+    t = " ".join(_plano(b) for pg in _capitulos(pr) if ll.PREGEN.search(pg["nombre"]) for b in pg.get("bloques", []))
     l = [int(x) for x in re.findall(r"\bnivel\s+(\d{1,2})\b|\b(\d{1,2})\s*\.?[º°]\s*nivel", t) for x in x if x]
     return [max(set(l), key=l.count)] * 2 if len(l) >= 3 and max(set(l), key=l.count) else []
 

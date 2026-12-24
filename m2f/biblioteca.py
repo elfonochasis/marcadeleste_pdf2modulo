@@ -149,6 +149,8 @@ def _escribir(base, juego, ind):
     portadas = [a["portada"] for a in ind["aventuras"].values() if a.get("portada")]
     if portadas:
         manifest["media"] = [{"type": "cover", "url": portadas[0]}]
+    from .foundry import estilos
+    manifest["styles"] = [estilos(base)]
     with open(os.path.join(base, "module.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
 

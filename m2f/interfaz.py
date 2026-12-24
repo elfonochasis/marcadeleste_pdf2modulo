@@ -121,13 +121,12 @@ def _portada_proyecto(c):
     if os.path.exists(mini) and os.path.getmtime(mini) >= os.path.getmtime(pj):
         return mini
     assets = os.path.join(c, "assets"); os.makedirs(assets, exist_ok=True)
-    with CANDADO_PORTADA:
-        rel = mundo.portada(c, _leer(pj), assets, progreso=lambda *a, **k: None)
-        if not rel:
+    with CANDADO_PORTADA:                 # la miniatura sale del original: no hay que esperar a la portada grande
+        im = mundo.imagen_portada(assets, _leer(pj), progreso=lambda *a, **k: None, lado=900)
+        if im is None:
             return None
-        if os.path.exists(mini):
-            os.remove(mini)
-        return _miniatura(os.path.join(assets, rel), mini)
+        im.thumbnail((420, 840)); im.convert("RGB").save(mini + ".tmp", "WEBP", quality=84); os.replace(mini + ".tmp", mini)
+        return mini
 
 
 def _diagnostico():
@@ -713,6 +712,8 @@ class Manejador(BaseHTTPRequestHandler):
                 return laminas.subir(assets, datos, q.get("nombre", ["imagen"])[0])
             if accion == "editar":
                 return laminas.editar(assets, datos["archivo"], **{k: datos[k] for k in ("giro", "recorte", "brillo", "contraste", "gris", "invertir", "espejo", "nitidez") if k in datos})
+            if accion == "nitida":
+                return laminas.nitida(assets, datos["archivo"])
             if accion == "unir":
                 return laminas.unir(assets, datos["piezas"], datos.get("fondo") or "#ffffff")
             if accion == "cuadricula":

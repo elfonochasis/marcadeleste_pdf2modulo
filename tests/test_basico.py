@@ -691,6 +691,89 @@ class Lectura(unittest.TestCase):
         self.assertEqual(a({"titulo": "La cripta", "paginas_ocr": []}, "Compilación de aventuras")["titulo"], "La cripta")
 
 
+class Lectura(unittest.TestCase):
+    """Texto para leer, tablas sin dado, listas, personajes sin ficha, diarios y nitidez."""
+    def pdf(self, t, pinta):
+        import pymupdf
+        d = pymupdf.open(); p = d.new_page(width=595, height=842); pinta(p); r = os.path.join(t, "a.pdf"); d.save(r); return r
+
+    def leer(self, pinta):
+        from m2f import pdfdoc, tablas, cuadros, estructura
+        with tempfile.TemporaryDirectory() as t:
+            doc = pdfdoc.cargar(self.pdf(t, pinta), ocr="nunca"); tabs = tablas.detectar_maquetadas(doc); tirar, cua = cuadros.detectar(doc)
+            for x in tabs + tirar:
+                x["ancla"].texto = "⟦TABLA:0⟧"
+            return tabs + tirar, cua, estructura.Analizador(doc).parrafos()
+
+    def test_cuadros(self):
+        def pinta(p):
+            for k, (a, b, c) in enumerate((("Fuerza", "16", "+2"), ("Destreza", "13", "+1"), ("Sabiduría", "9", "0"), ("Carisma", "12", "0"))):
+                for x, v in ((50, a), (150, b), (190, c)):
+                    p.insert_text((x, 100 + 14 * k), v, fontsize=11)
+            p.insert_text((50, 220), "Al internarse en el claro se encuentran con (tirar 1d4)", fontsize=11)
+            for f, (a, b) in enumerate((("Nº", "Encuentro"), ("1", "Un jabalí"), ("2-3", "Kobolds"), ("4", "Nada"))):
+                for x0, x1, v in ((50, 100, a), (100, 280, b)):
+                    p.draw_rect((x0, 230 + 18 * f, x1, 248 + 18 * f)); p.insert_text((x0 + 5, 243 + 18 * f), v, fontsize=11)
+        tirar, cua, ps = self.leer(pinta)
+        self.assertEqual([c["filas"][0] for c in cua], [["Fuerza", "16", "+2"]]); self.assertIn("cuadro", [p.tipo for p in ps])
+        self.assertEqual([(t["dado"], t["columnas"], [f["rango"] for f in t["filas"]]) for t in tirar], [("1d4", ["Encuentro"], [[1, 1], [2, 3], [4, 4]])])
+
+    def test_texto_para_leer(self):
+        from m2f.estructura import Parrafo, _marcar_lectura
+        def uno(t):
+            p = Parrafo("texto", t, [], 1); _marcar_lectura([p]); return p.tipo
+        self.assertEqual(uno("Al despuntar el alba os internáis en la espesura. Frente a vosotros se alza una colina cubierta de maleza y arbustos."), "leer")
+        self.assertEqual(uno("―¿Un callejón? ¡Oh, es cierto! Qué curioso, nunca había reparado en él. ¡Comino, jengibre!"), "leer")
+        self.assertEqual(uno("Los personajes pueden buscar huellas: si alguno supera una tirada de SAB, encontrará el rastro que os lleva a la cueva y veréis la entrada."), "texto")
+        self.assertEqual(uno("Después de seis meses, el país seguía en crisis a través de sus marqueses, y el interés por la aldea había desaparecido."), "texto")
+        ps = [Parrafo("texto", "Cuando salgan de la ciudad puedes leer lo siguiente:", [], 1), Parrafo("texto", "La mañana es fresca y desapacible. Por el norte se acercan unos nubarrones oscuros y no se oye a nadie.", [], 1)]
+        _marcar_lectura(ps); self.assertEqual([p.tipo for p in ps], ["texto", "leer"])
+
+    def test_espacios(self):
+        from m2f.estructura import espacios
+        self.assertEqual(espacios("en  su capital,la viva.Ayer costó 1.500 mo; www.a.es"), "en su capital, la viva. Ayer costó 1.500 mo; www.a.es")
+
+    def test_fichas_de_otros_clasicos(self):
+        d = fichas.analizar("CA 15; 4DG(8)/-3; PV; ataque mordisco 2d4+1 y garras (2) 1d6; salvación F; Moral 12", "Lobo huargo")
+        self.assertEqual((d["dg"], d["caras"], d["dg_bonus"], d["ca_asc"], d["moral"]), (4, 8, -3, 15, 12)); self.assertIn("2d4+1", [a[1] for a in d["ataques"]])
+        self.assertEqual(fichas.analizar("CA: ninguna; DG: 2 (11 PG); Ataque: 1 toque; Salvación: G3; Moral: 7", "Lodo verde")["dg"], 2)
+        self.assertEqual(fichas.analizar("CA: 4 DG: 8 (42 PG) Ataque: 1 mordisco Daño: 2D10 Salvación: G4 Moral: 7", "Tiburón")["dg"], 8)
+
+    def test_citados(self):
+        from m2f import citados
+        from m2f.estructura import Parrafo
+        ref = cargar_referencia(); P = lambda t: Parrafo("texto", t, [], 3)
+        ps = [P("La sala está vacía, salvo por 1d4 gólems de piedra que vigilan la puerta. Hay también la estatua de un minotauro y una sombra de lo que fue el trono."),
+              P("El posadero Borsin Tresdedos los recibirá con una sonrisa. Borsin dice que nadie ha vuelto del Paso de Torvan, en la ciudad de Marvalar, desde el invierno.")]
+        self.assertEqual([(a["datos"]["nombre"], a["datos"]["numero"]) for a in citados.criaturas(ps, [], ref, "aventuras")], [("Gólem de piedra", "1d4")])
+        self.assertEqual([(a["datos"]["nombre"], a["oficio"]) for a in citados.personajes(ps, ["", ""], [], "", ref)], [("Borsin Tresdedos", "posadero")])
+
+    def test_diario(self):
+        from m2f.construir import tirables, Enlazador
+        from m2f.extraer import _salas
+        self.assertEqual(tirables("Sufre 1d6 + 1 de daño, <b>d8</b> y @UUID[x.1d6]{Dado 1d6}"), "Sufre [[/r 1d6+1]]{1d6+1} de daño, <b>[[/r 1d8]]{1d8}</b> y @UUID[x.1d6]{Dado 1d6}")
+        e = Enlazador(); e.anadir("Catoblepas", "Compendium.marca-la-furia-de-rastilon.Actor.1"); e.anadir("Rastilon", "Compendium.marca-la-furia-de-rastilon.Actor.2")
+        r = e.aplicar("Un catoblepas y un rastilon.", set()); self.assertEqual(r.count("@UUID["), 2); self.assertIn("rastilon.Actor.1]{catoblepas}", r)      # el nombre del módulo no se enlaza
+        b = lambda n: [{"t": "h", "nivel": 2, "texto": f"{n}. Sala"}] + [{"t": "p", "html": "x" * 700}] * 4
+        self.assertEqual([(p["nombre"], p.get("nivel")) for p in _salas([{"nombre": "La cripta", "pag": 1, "bloques": [{"t": "p", "html": "Hola"}] + b(1) + b(2) + b(3)}])], [("La cripta", None), ("1. Sala", 2), ("2. Sala", 2), ("3. Sala", 2)])
+
+    def test_nitidez(self):
+        import numpy as np, pymupdf
+        from PIL import Image, ImageDraw
+        from m2f import nitidez
+        im = Image.new("RGB", (60, 40), "white"); ImageDraw.Draw(im).ellipse((10, 5, 45, 35), fill="black")
+        with tempfile.TemporaryDirectory() as t:
+            viejo, nitidez.CACHE = nitidez.CACHE, t
+            try:
+                g = nitidez.a_tamano(im, 240); self.assertEqual(g.size, (240, 160)); self.assertEqual(len(os.listdir(t)), 1)
+                self.assertLess(float(np.abs(np.asarray(g.resize(im.size), "f4") - np.asarray(im, "f4")).mean()), 12)      # la misma imagen, más grande
+                self.assertEqual(nitidez.a_tamano(im, 9999).size, (240, 160)); self.assertEqual(nitidez.a_tamano(im, 30).size, (30, 20))
+            finally:
+                nitidez.CACHE = viejo
+            f = os.path.join(t, "i.png"); im.save(f); d = pymupdf.open(); p = d.new_page(width=300, height=200); p.insert_image(p.rect, filename=f)
+            self.assertAlmostEqual(nitidez.escala_natural(p), 0.2, places=2)
+
+
 class Almacen(unittest.TestCase):
     """Copias, paquetes, limpieza del HTML y sustitución de carpetas."""
     def base(self, t, **mas):
@@ -798,8 +881,8 @@ class Foundry14(unittest.TestCase):
             pdf = os.path.join(t, "a.pdf"); x = pymupdf.open(); p = x.new_page(width=400, height=560); p.draw_rect((40, 60, 300, 300), fill=(.8, .1, .1)); p.draw_circle((250, 420), 90, fill=(0, 0, .5)); x.save(pdf)
             pix = p.get_pixmap(dpi=40); Image.frombytes("RGB", (pix.width, pix.height), pix.samples).save(os.path.join(t, "assets", "mini.webp"))
             for elegida in (None, "mini.webp"):
-                mundo.portada(t, {"fuente": pdf, "portada": elegida}, os.path.join(t, "assets")); self.assertEqual(Image.open(os.path.join(t, "assets", "portada.webp")).width, mundo.ANCHO_PORTADA)
-            Image.new("RGB", (300, 100), "red").save(os.path.join(t, "assets", "otra.webp")); mundo.portada(t, {"fuente": pdf, "portada": "otra.webp"}, os.path.join(t, "assets")); self.assertEqual(Image.open(os.path.join(t, "assets", "portada.webp")).size, (300, 100))
+                mundo.portada(t, {"fuente": pdf, "portada": elegida}, os.path.join(t, "assets")); self.assertEqual(Image.open(os.path.join(t, "assets", "portada.webp")).height, mundo.LADO_PORTADA)
+            Image.new("RGB", (300, 100), "red").save(os.path.join(t, "assets", "otra.webp")); mundo.portada(t, {"fuente": pdf, "portada": "otra.webp"}, os.path.join(t, "assets")); self.assertEqual(Image.open(os.path.join(t, "assets", "portada.webp")).size, (1200, 400))      # una imagen pequeña se amplía, como mucho, cuatro veces
 
     def test_unir_imagenes(self):
         from PIL import Image

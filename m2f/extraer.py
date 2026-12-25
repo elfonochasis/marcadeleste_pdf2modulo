@@ -90,11 +90,11 @@ def abrir_pdf(ruta):
         pdf = pymupdf.open(ruta)
     except Exception as e:  # noqa: BLE001
         raise ErrorPDF(f"No se puede abrir como PDF ({e}). ¿Está dañado o incompleto?")
-    if pdf.needs_pass and not pdf.authenticate(""):
-        raise ErrorPDF("El PDF está protegido con contraseña.")
-    if len(pdf) == 0:
-        raise ErrorPDF("El PDF no tiene páginas.")
-    pdf.close()
+    with pdf:
+        if pdf.needs_pass and not pdf.authenticate(""):
+            raise ErrorPDF("El PDF está protegido con contraseña.")
+        if len(pdf) == 0:
+            raise ErrorPDF("El PDF no tiene páginas.")
 
 
 def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, ref=None, progreso=None, forzar=False):

@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.10.0 && git push origin v2.10.0
+git tag v2.10.1 && git push origin v2.10.1
 ```
 
 ### Ejecutar sin compilar

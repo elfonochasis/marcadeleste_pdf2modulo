@@ -294,9 +294,10 @@ def cargar(ruta, ocr="auto", progreso=lambda *a, **k: None, cache=None):
             _p(*a, **k)
         except TypeError:
             _p(*a)
-    pdf = pymupdf.open(ruta)
     with open(ruta, "rb") as f:
-        clave = hashlib.md5(f.read()).hexdigest()[:12]
+        datos = f.read()
+    pdf = pymupdf.open("pdf", datos)      # desde la memoria: abierto por su ruta, Windows no deja borrar ni mover el archivo mientras tanto
+    clave = hashlib.md5(datos).hexdigest()[:12]
     if ocr != "nunca" and not binario("tesseract"):
         progreso("  (Tesseract no está instalado: las páginas sin texto no se podrán leer)")
         ocr = "nunca"

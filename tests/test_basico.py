@@ -762,7 +762,7 @@ class Lectura(unittest.TestCase):
     def leer(self, pinta):
         from m2f import pdfdoc, tablas, cuadros, estructura
         with tempfile.TemporaryDirectory() as t:
-            doc = pdfdoc.cargar(self.pdf(t, pinta), ocr="nunca"); tabs = tablas.detectar_maquetadas(doc); tirar, cua = cuadros.detectar(doc)
+            doc = pdfdoc.cargar(self.pdf(t, pinta), ocr="nunca"); self.assertNotIn("a.pdf", doc.pdf.name); tabs = tablas.detectar_maquetadas(doc); tirar, cua = cuadros.detectar(doc)
             for x in tabs + tirar:
                 x["ancla"].texto = "⟦TABLA:0⟧"
             return tabs + tirar, cua, estructura.Analizador(doc).parrafos()

@@ -504,7 +504,8 @@ def galeria(ruta_pdf, carpeta_assets, progreso=lambda *a, **k: None, minimo=64):
     import hashlib
     dest = os.path.join(carpeta_assets, "galeria")
     os.makedirs(os.path.join(dest, "min"), exist_ok=True)
-    pdf = pymupdf.open(ruta_pdf)
+    with open(ruta_pdf, "rb") as f:
+        pdf = pymupdf.open("pdf", f.read())      # sin dejar el archivo abierto (Windows)
     usos = collections.Counter()
     for page in pdf:
         for x in {i[0] for i in page.get_images()}:

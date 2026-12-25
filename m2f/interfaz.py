@@ -130,7 +130,6 @@ def _portada_proyecto(c):
 
 
 def _diagnostico():
-    import shutil as sh, subprocess, sys
     out = []
     def l(ok, texto, ayuda=""):
         out.append({"ok": bool(ok), "texto": texto, "ayuda": ayuda})
@@ -144,16 +143,6 @@ def _diagnostico():
     fd, elegida = _carpeta_foundry()
     l(fd and os.path.isdir(fd), "Carpeta de datos de Foundry", "Indícala arriba, en «Foundry»")
     return {"requisitos": out, "foundry": fd, "foundry_elegida": elegida}
-
-
-def _vendor(prog):
-    from .sistema import RAIZ
-    import sys
-    base = getattr(sys, "_MEIPASS", RAIZ)
-    for c in (os.path.join(base, "vendor", prog, prog + (".exe" if os.name == "nt" else "")), os.path.join(base, "vendor", prog, "bin", prog)):
-        if os.path.exists(c):
-            return c
-    return None
 
 
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; "

@@ -179,7 +179,7 @@ def guia(f, c):
 def datos_portada(f, c):
     P = lp.de(f); col = P["color"] if P["color"] != "rango" else None
     from .liga_pdf import POR_RANGO
-    gan = (f.get("gancho") or "").strip() or f"Ficha de competición con hitos, encuentros, tesoro y criterios ya decididos, para que todas las mesas jueguen la misma aventura. Contiene sus secretos: es solo para el máster."
+    gan = (f.get("gancho") or "").strip() or "Ficha de competición con hitos, encuentros, tesoro y criterios ya decididos, para que todas las mesas jueguen la misma aventura. Contiene sus secretos: es solo para el máster."
     return {"titulo": f["titulo"], "liga": P["liga"], "codigo": c["codigo"], "subtitulo": f"AVENTURA PARA PERSONAJES DE NIVEL {niveles(f).upper()}", "banda": ["Ficha de competición para", JUEGO[f["rama"]]], "gancho": gan, "color": col or POR_RANGO[int(f["rango"])]}
 
 

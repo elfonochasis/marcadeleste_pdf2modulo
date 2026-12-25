@@ -1131,12 +1131,6 @@ def novedades(a, b):
     return out
 
 
-def siguiente_version(v, publicada=True):
-    """«0.1» → «1.0» al publicar por primera vez; después «1.0» → «1.1»."""
-    n = [int(x) for x in re.findall(r"\d+", str(v or ""))[:2]] or [0]; a, b = n[0], n[1] if len(n) > 1 else 0
-    return "1.0" if a == 0 else f"{a}.{b + 1}"
-
-
 # ------------------------------------------------------------------ en disco
 def carpeta_base(base):
     return os.path.join(base, ".competicion")

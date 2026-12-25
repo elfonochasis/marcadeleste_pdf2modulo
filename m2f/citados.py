@@ -73,7 +73,6 @@ OFICIO = ("alcalde|alcaldesa|posader[oa]|taberner[oa]|herrer[oa]|capit[aá]na?|s
           "elf[oa]|enan[oa]|halfling|mediano|semielf[oa]|semiorco|l[ií]der|jef[ea]|caudillo|gu[ií]a|cazador|cazadora|explorador|exploradora|palad[ií]n|guerrer[oa]|bardo|druida|cham[aá]n|curander[oa]|im[aá]n|regente|maestr[oa]|vampir[oa]|liche|"
           "demonio|bandid[oa]|mercenari[oa]|erudit[oa]|sabi[oa]|escriba|bibliotecari[oa]|granjer[oa]|pescador|carnicer[oa]|panader[oa]|enterrador|prisioner[oa]|marinero|vecin[oa]|t[ií][oa]|abuel[oa]|prometid[oa]|consejer[oa]|embajador|"
           "bisabuel[oa]|amig[oa]|criad[oa]|mayordomo|monje|abad|abadesa|obispo|general|comandante|teniente|juglar|adivin[oa]|or[aá]culo")
-PART = r"(?:\s+(?:de la|de|del|al|bin|ibn|bent|von|el|la|al-)\s+|\s+)"
 MAY = r"[A-ZÁÉÍÓÚÑ][a-záéíóúñüâêîôûůà'’-]+(?:-[A-Za-záéíóúñ]+)?"
 NOMBRE = rf"{MAY}(?:(?:\s+(?:de la|de|del|bin|ibn|bent|von)\s+|\s+(?:al-)?|\s+al-?){MAY}){{0,3}}"
 VERBO = (r"(?:dice|dir[aá]|explica\w*|cuenta|contar[aá]|responde\w*|pide|pedir[aá]|quiere|sabe|teme|vive|viv[ií]a|muri[oó]|agradece\w*|ofrece\w*|desea|cree|odia|ama|trabaja|sonr[ií]e|mira|habla\w*|susurra|grita|"

@@ -3,7 +3,7 @@
 El mundo usa el sistema La Marca del Este; su nombre es el de la aventura, su descripción la de la aventura y su imagen de fondo
 la portada. Se crea a partir del módulo ya escrito: los mismos documentos (actores, objetos, diarios, escenas y tablas) pasan
 a ser documentos del mundo, con los enlaces y las rutas de imágenes cambiados."""
-import copy, glob, json, os, re, shutil, threading, time
+import glob, json, os, re, shutil, threading, time
 from html import escape as esc
 
 from .foundry import COMPAT, STATS, SYS

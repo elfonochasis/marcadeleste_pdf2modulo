@@ -1,8 +1,8 @@
 """Proyecto (proyecto.json + assets/) → módulo de Foundry con compendios: diarios, PNJ y criaturas, objetos, tablas, escenas y una Aventura para importarlo todo."""
-import html, json, os, re, shutil
+import html, json, os, re
 from PIL import Image
 from .foundry import Modulo, compilar, empaquetar, esc, mkid, visibilidad
-from .fichas import norm
+from .fichas import norm, partir_relato
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -349,7 +349,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                         encuentros.setdefault(zona_actual, []).append(b["actor"])
                         if b.get("numero"):
                             M.numeros[(zona_actual, b["actor"])] = b["numero"]
-                    texto = b["texto"]
+                    texto, relato = partir_relato(b["texto"])
                     ori = a.get("a") or {}
                     if pr.get("juego_origen", "aventuras") != M.juego:
                         sy = a["doc"]["system"] if a.get("doc") else None
@@ -363,7 +363,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                             texto = cronicas.texto_ficha_aventuras(texto, cronicas.efectivos(ori, "aventuras"))
                             if ori.get("_conversion") == "bestiario":
                                 texto += " [valores del bestiario de Aventuras en la ficha]"
-                    partes.append(_ficha_html(a, texto, b.get("numero")))
+                    partes.append(_ficha_html(a, texto, b.get("numero")) + (f"<p>{esc(relato)}</p>" if relato else ""))
                 else:
                     partes.append(f"<p><em>{esc(b['texto'])}</em></p>")
             elif t == "tabla":
@@ -689,13 +689,16 @@ def _pagina_tesoros(tesoros, M, objetos_uuid=None):
         enl = [f"@UUID[{objetos_uuid[k][0]}]{{{esc(objetos_uuid[k][1])}}}" for k in t.get("magicos", []) if k in objetos_uuid]
         total += t["valor_mo"]
         notas = "".join(f"<br><em>{esc(n)}</em>" for n in t.get("notas") or [])
-        filas.append(f"<tr><td>{esc(t['seccion'])}{' (ficha)' if t['origen'] == 'ficha' else ''}</td><td>{esc(', '.join(p for p in partes if p))}"
+        valor = f"{t['valor_mo']:,.2f}".replace(",", " ").replace(".", ",").replace(" ", ".").replace(",00", "")
+        que = esc(", ".join(p for p in partes if p)); num = lambda s: re.sub(r"\W", "", s).lower()  # noqa: E731
+        frase = "" if num(t["frase"]) == num(que) else f"<tr><td colspan=\"4\"><small>{esc(t['frase'][:300])}</small></td></tr>"      # «250 mo» no hace falta repetirlo
+        filas.append(f"<tbody><tr><td>{esc(t['seccion'])}{' (ficha)' if t['origen'] == 'ficha' else ''}</td><td>{que}"
                      f"{('<br>' + ', '.join(enl)) if enl else ''}{notas}</td>"
-                     f"<td>{t['valor_mo']:g}</td><td>{t.get('pag') or ''}</td></tr><tr><td colspan=\"4\"><small>{esc(t['frase'][:300])}</small></td></tr>")
+                     f"<td>{valor}</td><td>{t.get('pag') or ''}</td></tr>{frase}</tbody>")
     return ("<p>Tesoros que cita el módulo: monedas (las cantidades en dados se tiran al repartir), gemas, joyas, objetos de arte y objetos mágicos "
             "(enlazados). El valor en mo es orientativo: las monedas en dados cuentan por su media y no incluye los objetos mágicos.</p>"
-            "<table><thead><tr><th>Dónde</th><th>Tesoro</th><th>Valor (mo)</th><th>Pág.</th></tr></thead><tbody>"
-            + "".join(filas) + f"</tbody></table><p><strong>Total aproximado:</strong> {round(total):,} mo.</p>".replace(",", "."))
+            "<table class=\"marca-tabla marca-tesoros\"><thead><tr><th>Dónde</th><th>Tesoro</th><th>Valor (mo)</th><th>Pág.</th></tr></thead>"
+            + "".join(filas) + f"</table><p><strong>Total aproximado:</strong> {round(total):,} mo.</p>".replace(",", "."))
 
 
 def _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados, sin_pin, validacion):
@@ -759,7 +762,6 @@ def _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados,
     # encuentros
     enc = []
     for clave in sorted(set(encuentros) | set(colocados), key=lambda c: (len(c), c)):
-        nombres = sorted({actores[i]["name"] for i in encuentros.get(clave, []) if i in actores})
         links = ", ".join(f"@UUID[{a['uuid']}]{{{esc(a['name'])}}}" for a in {actores[i]["name"]: actores[i] for i in encuentros.get(clave, []) if i in actores}.values())
         estado = "tokens colocados (ocultos) en la escena" if clave in colocados else "sin pin en el mapa: arrastra las fichas a la escena"
         enc.append(f"<strong>Zona {esc(clave)}</strong>: {links} — {estado}.")

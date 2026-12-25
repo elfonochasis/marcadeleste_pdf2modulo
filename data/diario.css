@@ -14,6 +14,8 @@ blockquote.marca-leer { border-inline-start: 1px solid color-mix(in srgb, curren
 table.marca-tabla th { text-align: start; padding: .3em .5em; }
 table.marca-tabla td { padding: .28em .5em; vertical-align: top; }
 table.marca-tabla.marca-dado :is(th, td):first-child { width: 4.2em; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+table.marca-tesoros tbody { background: none; } table.marca-tesoros tbody + tbody { border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+table.marca-tesoros :is(th, td):nth-child(n + 3) { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .marca-tirar { margin: -.3em 0 1em; }
 .marca-indice ul { columns: 2 14em; } .marca-indice li { break-inside: avoid; }
 figure.marca-lamina { margin: 1em auto; text-align: center; } figure.marca-lamina img { max-width: 100%; border: 0; }

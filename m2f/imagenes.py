@@ -1,6 +1,6 @@
 """Imágenes del PDF: ilustraciones y mapas. Los mapas se convierten en escenas; el resto, en un diario de ilustraciones.
 También se renderizan como imagen las páginas con mapas vectoriales o escaneadas que contienen un plano."""
-import collections, io, os, re, shutil, subprocess, tempfile
+import collections, os, re, subprocess, tempfile
 from .externos import binario
 import pymupdf
 from PIL import Image

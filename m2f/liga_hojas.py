@@ -3,7 +3,7 @@ import json
 
 from . import liga, liga_param as lp
 from .liga import mil, RANGOS
-from .liga_doc import _limpio as T, niveles, pie_de, _coma
+from .liga_doc import _limpio as T, pie_de, _coma
 from .liga_pdf import Motor, NEGRO, GRIS, RAYA, CAJA
 
 FILAS = 8
@@ -130,7 +130,7 @@ def informe(f, c):
     g.tabla(["Vota", "1.º", "2.º", "3.º", "4.º", "5.º", "6.º"], [[f"Jugador {i}"] + [tx(f"v_{i}_{k}") for k in range(1, 7)] for i in range(1, FILAS + 1)], [22] + [13] * 6, ancha=True, alto_min=16)
     nota = f"Se calcula solo al rellenar lo anterior, con factor {_coma(f['factor'])}. Apunta a mano el objetivo personal cumplido (OP)."
     if not g.rellenable:
-        nota = f"Resultado = (H + E + L + OP + RM + D" + (" + HE" if P["heroico"] else "") + f" − P) × {_coma(f['factor'])}, redondeado. Nunca baja de 0."
+        nota = "Resultado = (H + E + L + OP + RM + D" + (" + HE" if P["heroico"] else "") + f" − P) × {_coma(f['factor'])}, redondeado. Nunca baja de 0."
     _sec(g, "Puntuación", nota, 250)
     cols = [("H", "rH"), ("E", "rE"), ("L", "rL"), ("OP", None), ("RM", "rRM"), ("D", "rD")] + ([("HE", "rHE")] if P["heroico"] else []) + [("P", "rP"), ("Resultado", "r"), ("PX", "px"), ("mo", "mo")]
     g.tabla([""] + [t for t, _ in cols], [[f"Jugador {i}"] + [tx(f"op_{i}") if k is None else ca(f"{k}_{i}") for _, k in cols] for i in range(1, FILAS + 1)], [15] + [11 if t in ("Resultado", "PX", "mo") else 7 for t, _ in cols], ancha=True, alto_min=17)

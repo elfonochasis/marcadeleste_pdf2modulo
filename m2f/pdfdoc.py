@@ -1,6 +1,6 @@
 """Lectura del PDF: líneas con posición, fuente y estilo, en orden de lectura (una o dos columnas).
 Las páginas sin capa de texto (escaneadas o con el texto incrustado como imagen) se pasan por OCR (tesseract, español)."""
-import collections, io, os, re, shutil, subprocess, tempfile, unicodedata
+import collections, os, re, subprocess, tempfile, unicodedata
 from .externos import binario
 from dataclasses import dataclass, field
 import pymupdf

@@ -74,7 +74,6 @@ class Modulo:
         self.avisos_formato = set()
         self.id = proyecto["id_modulo"]
         self.juego = proyecto.get("juego", "aventuras")
-        t = slug(proyecto["titulo"], 24)
         self.packs = {"diarios": ("JournalEntry", "Diarios"), "actores": ("Actor", "PNJ y criaturas"), "objetos": ("Item", "Objetos"),
                       "tablas": ("RollTable", "Tablas aleatorias"), "escenas": ("Scene", "Escenas y mapas"), "aventura": ("Adventure", "Aventura (importar todo)")}
         self.docs = {k: [] for k in self.packs}

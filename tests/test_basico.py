@@ -664,8 +664,17 @@ class Interfaz(unittest.TestCase):
         self.assertEqual(self.pide("/api/liga/crear?nombre=x.pdf", b"nada")[0], 400); self.assertEqual(self.pide("/api/liga/..%2Fx/borrar", b"")[0], 404)
 
 
-class Lectura(unittest.TestCase):
+class LecturaEnVozAlta(unittest.TestCase):
     """Defectos de PDF reales vistos al probar aventuras del Códex."""
+    def test_lo_que_sigue_al_alineamiento(self):
+        from m2f.fichas import analizar, partir_relato
+        base = "CA: 9, DG: 5 (15 PG), Mov.: 10 metros, Ataque: 1, Daño: Daga 1d4, TS: Elfo nivel 5, Moral: 9, Alineamiento: "
+        a = analizar(base + "Neutral. Conjuros (2/1): Dormir, Leer Magia (nivel 1), Telaraña (nivel 2). Objetos mágicos: Botas élficas", "Elfo"); self.assertEqual((a["alineamiento"], a["conjuros"], a["equipo"]), ("Neutral", "nivel 1: Dormir, Leer Magia; nivel 2: Telaraña", "Botas élficas"))
+        a = analizar(base + "Neutral. Inmune a armas normales o +1", "Gólem"); self.assertEqual((a["alineamiento"], a["especial"]), ("Neutral", "Inmune a armas normales o +1"))
+        r = "Si los aventureros hablan con ella, les dejará pasar. " * 5
+        a = analizar(base + "Neutral " + r, "Bárbara"); self.assertEqual((a["alineamiento"], a["especial"]), ("Neutral", "")); self.assertEqual(partir_relato(base + "Neutral " + r), (base + "Neutral", r))
+        self.assertEqual(partir_relato(base + "Legal bueno"), (base + "Legal bueno", ""))
+
     def test_nombres_y_cantidades(self):
         from m2f.fichas import _nombre_y_numero as n
         self.assertEqual([n(x) for x in ("(15) Zombies", "(3)Mastodonte necrótico", "3 x Orcos", "Goblins (10)", "Orco (según número de jugadores)", "Las características de la serpiente son las siguientes", "? ojáncano", "Kobolds berserkers*")],

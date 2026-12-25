@@ -170,6 +170,22 @@ def _al(v):
     return AL.get(norm(t), t[:1].upper() + t[1:] if t else "")
 
 
+RE_AL = r"(?i:legal|neutral|neutro|ca[oó]tic[oa]|cualquiera)(?:\s+(?i:buen[oa]|malign[oa]|neutral))?"
+
+
+def _tras_alineamiento(v):
+    """«Neutral. Conjuros (1): dormir (nivel 1)» → («Neutral», «Conjuros…»). El alineamiento suele cerrar la ficha y arrastra lo que venga detrás."""
+    m = re.match(rf"\s*({RE_AL})(?:\.\s+|\s+(?=[A-ZÁÉÍÓÚ]))(\S.*)$", v or "", re.S)
+    return (m.group(1), m.group(2)) if m else (v, "")
+
+
+def partir_relato(texto):
+    """Separa de la ficha el párrafo de la aventura que el PDF le pega detrás, sin salto. Devuelve (ficha, relato)."""
+    m = re.search(r"\bAlineamiento\s*:?\s*", texto or ""); resto = _tras_alineamiento(texto[m.end():])[1] if m else ""
+    # shortcut: relato es lo que pasa de 200 letras y no son conjuros; si apareciera una habilidad así de larga, mirar sus verbos
+    return (texto[:-len(resto)].strip(), resto) if len(resto) > 200 and not re.match(r"(?i)conjuros", resto) else (texto, "")
+
+
 def _ataques(atq, dano, ba):
     """Lista de (nombre, daño, descripción)."""
     atq = (atq or "").strip(); dano = (dano or "").strip()
@@ -290,6 +306,12 @@ def analizar(texto, nombre="", previo=""):
     mcl = re.search(rf"(?i)\b({CLASE_PJ})\b[^.;\d]{{0,30}}?(?:\bnivel\s*(\d+)|(\d+)\s*º?\s*nivel)", previo)
     if mcl and (not c.get("ts") or salvaciones_pj(texto)):
         clase, nivel, cat, _ = _ts(f"{mcl.group(1)} {mcl.group(2) or mcl.group(3)}", nivel)
+    c["al"], resto = _tras_alineamiento(c.get("al"))
+    if re.match(r"(?i)conjuros", resto):       # «Conjuros (2/1): dormir (nivel 1), telaraña (nivel 2)» → «nivel 1: dormir; nivel 2: telaraña»
+        resto, _, obj = resto.partition("Objetos mágicos:"); c["equipo"] = ", ".join(x for x in (c.get("equipo"), obj.strip(" .")) if x)
+        c.setdefault("conj", re.sub(r"([^;()]+?)\s*\(nivel (\d)\)\s*[;,.]?\s*", r"nivel \2: \1; ", re.sub(r"^[^:]*:\s*", "", resto)).strip(" ;"))
+    elif resto and not partir_relato(texto)[1]:
+        c["esp"] = " ".join(x for x in (c.get("esp"), resto) if x)
     mov_t = c.get("mov", "")
     car = {k.lower(): int(v) for k, v, *_ in CARACT.findall(previo + " " + texto)}
     if not car:

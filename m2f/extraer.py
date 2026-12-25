@@ -1,7 +1,7 @@
 """PDF → proyecto (JSON editable + imágenes). El proyecto se revisa (opcional) y luego se construye el módulo."""
 import collections, json, os, re
 from . import pdfdoc, estructura, tablas, fichas, objetos, imagenes, enriquecer
-from .fichas import norm, CARACT
+from .fichas import norm
 from .foundry import slug
 
 LICENCIA = re.compile(r"open game license|following text is the property of wizards|designation (?:of|and) product identity|this license is approved|product identity|open game content", re.I)

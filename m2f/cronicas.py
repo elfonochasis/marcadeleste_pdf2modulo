@@ -188,8 +188,6 @@ CAMPOS = {
     "aventuras": ("ca", "ca_asc", "ba", "ts_clase", "ts_nivel", "salvaciones", "mov_texto", "alineamiento"),
     "cronicas": ("ca", "ba", "ts_cat", "mov_texto", "alineamiento", "tamano", "inteligencia", "tipo"),
 }
-ALINEAMIENTOS_CRONICAS = ["Legal bueno (LB)", "Neutral bueno (NB)", "Caótico bueno (CB)", "Legal neutral (LN)", "Neutral (N)",
-                          "Caótico neutral (CN)", "Legal maligno (LM)", "Neutral maligno (NM)", "Caótico maligno (CM)", "Cualquiera"]
 
 
 def _vacio(v):

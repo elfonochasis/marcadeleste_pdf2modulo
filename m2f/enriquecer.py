@@ -174,7 +174,6 @@ MONEDA = {"mo": ("oro", 1), "po": ("oro", 1), "oro": ("oro", 1), "mp": ("plata",
           "mpt": ("platino", 5), "ppt": ("platino", 5), "platino": ("platino", 5)}
 RE_MON = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:(mpt|ppt|mo|mp|mc|me|po|pp|pc|pe)\b|(?:monedas?|piezas?)\s+de\s+(oro|plata|cobre|electro|platino)|(dinares?|d[ií]rhams?|coronas?|ducados?|florines?|reales?))", re.I)
 OTRAS_MONEDAS = {"dinar": 1, "corona": 1, "ducado": 1, "florin": 1, "florín": 1, "dirham": 0.1, "dírham": 0.1, "real": 0.1}     # las de oro valen 1 mo
-RE_OBJ = re.compile(r"(?<!\w)(\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|veinte)\s+((?:peque[ñn]as?\s+|grandes?\s+)?(?:gemas?|piedras?\s+preciosas?|perlas?|rub[ií](?:es)?|esmeraldas?|zafiros?|diamantes?|amatistas?|[oó]palos?|topacios?|granates?|joyas?|collar(?:es)?|brazaletes?|pulseras?|anillos?\s+de\s+(?:oro|plata)|broches?|c[aá]lices?|copas?\s+de\s+(?:oro|plata)|candelabros?\s+de\s+(?:oro|plata)|estatuillas?|coronas?|tiaras?|diademas?|lingotes?))\b([^.;]{0,70}?)(?:\s(?:de|por valor de|valorad[oa]s?\s+en|que valen?|que vale|cada una? de|de unos?)\s+)?(\d{1,3}(?:\.\d{3})+|\d+)\s*(mo|po|monedas de oro|dinares?)", re.I)
 PRECIO = re.compile(r"\b(precio|cuesta|cuestan|coste|cobra[rn]?|pag(?:a|ar|an|ará)|vende[rn]?|compra[rn]?|alquil|tarifa|por noche|al d[ií]a|diari[oa]s?|salario|sueldo|soborn|impuesto|peaje|apuesta|multa|valor de mercado|si se vende|\d\s*mo o (?:menos|inferior))", re.I)
 
 
@@ -217,7 +216,7 @@ def _media_dados(t):
     return int(m.group(1)) * (int(m.group(2)) + 1) / 2 * int(m.group(3) or 1)
 
 
-def tesoro_de_frase(frase, seccion="", contexto=True):
+def tesoro_de_frase(frase):
     """Monedas (también en dados: «2d20 mp»), objetos de valor con su precio («2 ópalos, con valor 1.000 mo cada uno»),
     gemas y joyas sin precio («5 gemas, 1 joya») y probabilidades («30% de posibilidades de 5 objetos mágicos»)."""
     mon, objs, usado, notas = {}, [], [], []
@@ -315,7 +314,7 @@ def tesoros(pars, seccion_de, actores, excluir=(), fuente=""):
             n_mon = len(RE_MON.findall(frase))
             if (n_mon >= 3 and len(re.findall(r"\d+d\d+", frase)) >= 2) or (n_mon and LISTA_PRECIOS.search(sec)) or NO_TESORO.search(frase.strip()):
                 continue
-            mon, objs, notas = tesoro_de_frase(frase, sec)
+            mon, objs, notas = tesoro_de_frase(frase)
             ctx = lista or CONTEXTO_TESORO.search(frase)
             if not ctx:
                 objs = [o for o in objs if o.get("valor_unidad")]     # «sus ojos son dos gemas rojas»: descripción, no tesoro

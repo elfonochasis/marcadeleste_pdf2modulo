@@ -18,11 +18,11 @@ Opciones: --juego aventuras|cronicas  --para aventuras|cronicas|ambos  --ocr aut
           --instalar [RUTA|auto]  (copia el módulo a la carpeta Data/modules de Foundry)
           --abrir (abre revision.html)  --forzar (re-extrae aunque hayas editado proyecto.json)  -v (trazas de error)
 """
-import argparse, glob, json, os, re, shutil, subprocess, sys, time, webbrowser
+import argparse, glob, os, re, subprocess, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "2.8.0"
+VERSION = "2.9.0"
 
 
 def _ref():

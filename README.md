@@ -197,7 +197,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.8.0 && git push origin v2.8.0
+git tag v2.9.0 && git push origin v2.9.0
 ```
 
 ### Ejecutar sin compilar
@@ -364,6 +364,7 @@ y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con
 ### Cómo quedan los diarios
 
 - Cada capítulo es una página, y sus salas o apartados cuelgan de él como subpáginas: en la partida se va directo a la sala, y los pines del mapa abren justo la suya.
+- La **ficha** acaba donde acaba: si el PDF le pega detrás un párrafo de la aventura, vuelve al texto; los conjuros y los objetos mágicos que siguen al alineamiento pasan a su sitio.
 - El **texto para leer en voz alta** va en un recuadro. Se reconoce por el recuadro del PDF, porque habla a los jugadores («os topáis con…»), porque es un diálogo o porque
   viene detrás de «puedes leer lo siguiente:».
 - Las **fichas** llevan una tabla con CA, DG, PG…, los ataques y, debajo, lo que decía el módulo.

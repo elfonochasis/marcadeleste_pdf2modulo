@@ -5,11 +5,13 @@ import collections, re
 from .fichas import norm
 
 NUM = {"dos": "2", "tres": "3", "cuatro": "4", "cinco": "5", "seis": "6", "siete": "7", "ocho": "8", "nueve": "9", "diez": "10", "doce": "12", "quince": "15", "veinte": "20"}
-RE_NUM = re.compile(r"\b(\d{1,2}|\d*d\d+(?:\s?\+\s?\d+)?|" + "|".join(NUM) + r"|un par de|varios|un|una)\s+((?:[a-záéíóúñü]+\s?){1,3})", re.I)
 # «una sombra de lo que fue», «parece una pesadilla»: palabras corrientes que también son criaturas
 CORRIENTES = {"sombra", "pesadilla", "noble", "comerciante", "aguila", "espectro", "medusa", "tigre", "serpiente", "cuervo", "caballo", "humano", "elfo", "enano", "plebeyo", "guardia", "soldado", "mula", "perro",
-              "gato", "ladron", "asesino", "sacerdote", "marinero", "dragon", "mercader", "aldeano", "explorador", "mago", "guerrero", "mediano", "tormenta", "aparicion", "aranas", "momia"}
+              "gato", "ladron", "asesino", "sacerdote", "marinero", "dragon", "mercader", "aldeano", "explorador", "mago", "guerrero", "mediano", "tormenta", "aparicion", "aranas", "momia", "fauce", "capitan", "primogenito", "cosechado", "desbocado", "ascuas", "acosador", "nomada", "incorporeo", "gacela", "dromedario", "jabali", "ciervo", "comerciante", "mercenario", "pirata"}
 NEGADO = re.compile(r"\b(?:estatuas?|cuadros?|tapi[cz]\w*|grabados?|dibujos?|disecad\w+|figuras?|estatuillas?|forma de|como|parec\w+|imagen|cr[aá]neos?|piel|huesos?|cad[aá]ver\w*|restos|silueta|ha[bn]?[íi]?an? sido|bordad\w+)\b", re.I)
+
+
+LEGAL = re.compile(r"Open Game (?:License|Content)|Product Identity|copyright|Leyendas de la Marca del Este,? o |reglamento de (?:Leyendas|Cr[oó]nicas)", re.I)
 
 
 def bestiario(ref, juego):
@@ -29,30 +31,77 @@ def bestiario(ref, juego):
     return out
 
 
-def criaturas(pars, actores, ref, juego, excluir=()):
-    """Criaturas del bestiario citadas con número y que no tienen ficha en la aventura. → [actor]"""
+# señales de que la criatura está ahí para encontrarla, no de que se hable de ella
+PRESENTE = re.compile(r"\b(?:atac\w+|combat\w+|enfrent\w+|surg\w+|sal(?:ga|en?|ir[aá]n?|ir)|emerg\w+|aparec\w+|acech\w+|guard\w+|protegid\w+|custodi\w+|vigila\w*|patrulla\w*|se esconde\w*|se abalanz\w+|dispuest\w+|encontrar\w*|se encuentran?|hay|habita\w*|moran?|viven?|anida\w*|"
+                      r"convoca\w*|invoca\w*|al mando|capitanead\w+|llamad\w+|hostil\w*|derrot\w+|emboscad\w+|sorprend\w+|jinetes?|probabilidad\w*|posibilidad\w*)\b|\bDG\b|\bPG\b", re.I)
+ACTUA = re.compile(r"\s+(?:\w+\s+){0,3}?(?:atac\w+|surg\w+|sal(?:e|ta|dr[aá]|tar[aá])|emerg\w+|aparec\w+|acech\w+|duerm\w+|encadenad\w+|vigila\w*|guarda\w*|custodia\w*|patrulla\w*)\b", re.I)      # «un gusano púrpura surgirá del pozo»
+RE_CORTA = re.compile(r"(?:\b(?:de\s+)?(\d+(?:\s*a\s*\d+)?|\d*d\d+(?:\s*\+\s*\d+)?|una?|" + "|".join(NUM) + r")\s+)?([A-Za-zÁÉÍÓÚáéíóúñ][A-Za-zÁÉÍÓÚáéíóúñü ]{3,40}?)\s*\((CA\s*:?\s*-?\d[^()]*?\bPG\s*:?\s*\d[^()]*?\b(?:ATQ?|DG|D|Daño)\b[^()]*)\)", re.I)
+
+
+def _singular(n):
+    return " ".join(re.sub(r"ones$", "ón", w) if w.endswith("ones") else re.sub(r"(?:(?<=[aeiouáéíóú][nrld])es|(?<=[aeiou])s)$", "", w) for w in n.split())
+
+
+def cortas(textos):
+    """Fichas mínimas entre paréntesis: «De 2 a 5 espumarios (CA 7; PG 18; AT 1/2/2; D 2D8/2D8/2D6)». → [(nombre, número, datos)]"""
+    from .fichas import analizar
+    out = []
+    for t, pag in textos:
+        for m in RE_CORTA.finditer(t):
+            f = re.sub(r"\bATQ?\b\s*:?", "ATQ:", re.sub(r"(?<=[;,])\s*D\s+(?=\d*[dD]\d)", " Daño: ", m.group(3))); nom = _singular(m.group(2).strip())
+            pg = int(re.search(r"PG\s*:?\s*(\d+)", f, re.I).group(1)); f = f if re.search(r"\bDG\b", f) else re.sub(r"(;|$)", f"; DG: {max(1, round(pg / 4.5))} ({pg} PG);", f, count=1)
+            d = analizar(f, nom[:1].upper() + nom[1:])
+            if d:
+                n = re.sub(r"\s*a\s*", "-", (m.group(1) or "").lower()); d.update(numero=NUM.get(n, "" if n in ("un", "una", "1") else n.replace(" ", "")), pag=pag, descripcion=[], ficha=m.group().strip(), pnj=False)
+                out.append(d)
+    return out
+
+
+def criaturas(pars, actores, ref, juego, excluir=(), filas=()):
+    """Criaturas que salen en el texto o en las tablas de encuentros (`filas`: [(texto, pág.)]) y no tienen ficha en la aventura. → [actor]
+    Un número («1d4 osos»), una fila de tabla o varias menciones con señales de encuentro bastan; una comparación o un adorno, no."""
     bes = bestiario(ref, juego); hay = {norm(re.sub(r"\s*\(.*?\)", "", a["datos"]["nombre"])) for a in actores}
-    raices = {re.sub(r"(?:es|s)$", "", w) for h in hay for w in [h, h.split(" ")[0]] if len(w) > 3}
-    vistas = collections.OrderedDict()
-    for i, p in enumerate(pars):
-        if p.tipo == "titulo" or i in excluir:
+    raiz = lambda x: " ".join(re.sub(r"(?:es|s|e)$", "", w) for w in x.split())  # noqa: E731
+    raices = {raiz(h) for h in hay}; vistas = collections.OrderedDict(); out = []
+    textos = [(p.texto, p.pag, False) for i, p in enumerate(pars) if p.tipo not in ("titulo", "tabla", "cuadro") and i not in excluir and not LEGAL.search(p.texto)] + [(t, pag, True) for t, pag in filas]
+    for d in cortas([(t, pag) for t, pag, _ in textos]):
+        r = raiz(norm(d["nombre"]))
+        if r in raices:
             continue
-        t = p.texto
-        for m in RE_NUM.finditer(t):
-            ws = norm(m.group(2)).split()
-            for k in (3, 2, 1):
-                x = " ".join(ws[:k]); e = bes.get(x) if len(ws) >= k else None
-                if not e:
-                    continue
-                uno = m.group(1).lower() in ("un", "una", "1"); base = norm(e["doc"]["name"])
-                if re.sub(r"(?:es|s)$", "", x) in raices or re.sub(r"(?:es|s)$", "", x.split()[0]) in raices or NEGADO.search(t[max(0, m.start() - 45):m.start()]) or NEGADO.search(t[m.end():m.end() + 14]):
-                    break
-                if uno and (k == 1 or base.split()[0] in CORRIENTES) or x in CORRIENTES and not re.search(r"\d", m.group(1)):
-                    break
-                v = vistas.setdefault(e["uuid"], {"e": e, "pag": p.pag, "numero": NUM.get(m.group(1).lower(), re.sub(r"\s", "", m.group(1)) if re.match(r"\d", m.group(1)) else ""), "frase": t[max(0, m.start() - 90):m.end() + 110].strip()})
-                v["n"] = v.get("n", 0) + 1
-                break
-    return [_del_bestiario(v) for v in vistas.values()]
+        raices.add(r); e = bes.get(norm(d["nombre"])); base = _del_bestiario({"e": e, "pag": d["pag"], "numero": d["numero"], "frase": d["ficha"]}) if e else {"incluir": True, "carpeta": "Criaturas", "notas_html": "", "equipo": [], "citada": True}
+        if e:                                              # lo que da el módulo manda; lo demás, del bestiario
+            base["datos"].update({k: d[k] for k in ("ca", "ca_asc", "pg", "ficha")}); base["usar_sistema"] = False
+        else:
+            base["datos"] = d; base["notas_html"] = f"<p>{d['ficha']}</p>"
+        out.append(base)
+    # el nombre más largo primero: «gólem de piedra» antes que «gólem»
+    rx = re.compile(r"\b(" + "|".join(map(re.escape, sorted(bes, key=len, reverse=True))) + r")\b") if bes else None
+    RN = re.compile(r"(?:^|\s)(\d{1,2}|\d*d\d+(?:\s?\+\s?\d+)?|" + "|".join(NUM) + r"|un par de|varios|varias|otros|(?:un\s+)?nuevo|un|una|el|la|los|las)\s+(?:(?:grandes?|enormes?|feroz|feroces|furios[oa]s?|peque[nñ][oa]s?|siniestr[oa]s?|viej[oa]s?|jov\w+|enorme|terribles?)\s+)?$")
+    for t, pag, fila in textos if rx else ():
+        tn = norm(t); lon = len(tn) == len(t)
+        for m in rx.finditer(tn):
+            x = m.group(1); e = bes[x]; r = raiz(x)
+            if r in raices or any(r in h.split() or h in r.split() for h in raices) or NEGADO.search(tn[max(0, m.start() - 45):m.start()]) or NEGADO.search(tn[m.end():m.end() + 14]) or lon and t[m.start()].isupper() and not re.search(r"(?:^|[.!?:•]\s*)$", t[:m.start()]) and " " not in x and not fila:
+                continue
+            q = RN.search(tn[max(0, m.start() - 26):m.start()]); n = q.group(1) if q else ""; num = NUM.get(n, n.replace(" ", "") if re.match(r"\d", n) else "")
+            comun = x in CORRIENTES or r in CORRIENTES or x.split()[0] in CORRIENTES and " " not in x; con = bool(PRESENTE.search(t[max(0, m.start() - 90):m.end() + 60]))
+            if comun and "d" not in num:
+                continue
+            quien = re.match(rf"\s+(?:llamad[oa]\s+|de nombre\s+)?({MAY})", t[m.end():]) if lon else None
+            if quien and any(norm(quien.group(1)) in h for h in hay):      # «el vampiro Dinarius», que ya tiene su ficha
+                continue
+            v = vistas.setdefault(e["uuid"], {"e": e, "pag": pag, "numero": "", "puntos": 0, "alias": collections.Counter(), "frase": t[max(0, m.start() - 90):m.end() + 110].strip()})
+            v["puntos"] += 3 if fila and (num or n or len(t) < 60) or num and num != "1" else 3 if n in ("un", "una") and (ACTUA.match(t[m.end():]) or re.search(r"\bhay\s+una?\s+(?:\w+\s+)?$", tn[:m.start()])) else 1.5 if n in ("un", "una", "1", "el", "la", "los", "las") and con else 1 if con else 0.4
+            v["numero"] = v["numero"] or (num if num != "1" else "")
+            if quien:
+                v["alias"][quien.group(1)] += 1
+    for v in vistas.values():
+        if v["puntos"] >= 3:
+            a = _del_bestiario(v); nom, veces = (v["alias"].most_common(1) or [("", 0)])[0]
+            if veces > 1 and not v["numero"]:                # «el vrock Grazumbro»
+                a["datos"]["nombre"] = f"{nom}, {a['datos']['nombre'].lower()}"
+            out.append(a)
+    return out
 
 
 def _del_bestiario(v):
@@ -72,12 +121,14 @@ OFICIO = ("alcalde|alcaldesa|posader[oa]|taberner[oa]|herrer[oa]|capit[aá]na?|s
           "duquesa|conde|condesa|bar[oó]n|baronesa|señor|señora|lord|lady|dama|pr[ií]ncipe|princesa|noble|joven|ancian[oa]|niñ[oa]|muchach[oa]|hij[oa]|herman[oa]|padre|madre|espos[oa]|marido|mujer|hombre|viud[oa]|ladr[oó]n|ladrona|aprendiz|"
           "elf[oa]|enan[oa]|halfling|mediano|semielf[oa]|semiorco|l[ií]der|jef[ea]|caudillo|gu[ií]a|cazador|cazadora|explorador|exploradora|palad[ií]n|guerrer[oa]|bardo|druida|cham[aá]n|curander[oa]|im[aá]n|regente|maestr[oa]|vampir[oa]|liche|"
           "demonio|bandid[oa]|mercenari[oa]|erudit[oa]|sabi[oa]|escriba|bibliotecari[oa]|granjer[oa]|pescador|carnicer[oa]|panader[oa]|enterrador|prisioner[oa]|marinero|vecin[oa]|t[ií][oa]|abuel[oa]|prometid[oa]|consejer[oa]|embajador|"
-          "bisabuel[oa]|amig[oa]|criad[oa]|mayordomo|monje|abad|abadesa|obispo|general|comandante|teniente|juglar|adivin[oa]|or[aá]culo")
-MAY = r"[A-ZÁÉÍÓÚÑ][a-záéíóúñüâêîôûůà'’-]+(?:-[A-Za-záéíóúñ]+)?"
-NOMBRE = rf"{MAY}(?:(?:\s+(?:de la|de|del|bin|ibn|bent|von)\s+|\s+(?:al-)?|\s+al-?){MAY}){{0,3}}"
+          "emperador|emperatriz|visir|califa|sult[aá]n|sultana|sahir|gobernador|gobernadora|asceta|profeta|chic[oa]|centauro|niet[oa]|hereder[oa]|galen[oa]|mendig[oa]|hermitaño|ermitaño|bisabuel[oa]|amig[oa]|criad[oa]|mayordomo|monje|abad|abadesa|obispo|general|comandante|teniente|juglar|adivin[oa]|or[aá]culo")
+MAY = r"[A-ZÁÉÍÓÚÑ][a-záéíóúñüâêîôûůà'’]+(?:-[A-Za-záéíóúñ’']+){0,3}-?"
+NOMBRE = rf"{MAY}(?:(?:\s+(?:de la|de|del|bin|ibn|bent|von)\s+|\s+el\s+|\s+(?:[Aa]l-)?|\s+al-?){MAY}){{0,3}}"
+SUYO = r"esp[ií]ritus?|cuerpo|cad[aá]ver|llanto|diario|habitaci[oó]n|alcoba|voz|rostro|mirada|ojos|manos?|muerte|tumba|alma|corazón|hij[oa]|herman[oa]|espos[oa]|padre|madre|marido|viud[oa]|hereder[oa]|niet[oa]"
+TRATO = "encontr|localiz|conoc|mat|rescat|ayud|convenc|salv|captur|visit|acompañ|derrot|engañ|proteg|asesin|liber|deten|pregunt|interrog|escolt|persig|secuestr|enamor|convirt|cur|entreg"
 VERBO = (r"(?:dice|dir[aá]|explica\w*|cuenta|contar[aá]|responde\w*|pide|pedir[aá]|quiere|sabe|teme|vive|viv[ií]a|muri[oó]|agradece\w*|ofrece\w*|desea|cree|odia|ama|trabaja|sonr[ií]e|mira|habla\w*|susurra|grita|"
          r"ataca\w*|lucha\w*|intenta\w*|huy\w+|escap\w+|decid\w+|confes\w+|afirma|asegura|observa|espera\w*|acompañ\w+|contrat\w+|conoc\w+|recuerda|llor\w+|es un[ao]?|era un[ao]?|est[aá] (?:sentad|enfad|muert|heri|dispuest|encerrad)\w+)")
-LUGAR = re.compile(r"\b(?:en|a|hacia|desde|hasta|por|cerca de|ciudad de|villa de|pueblo de|reino de|imperio|valle de|isla|montes?|montañas?|bosque|r[ií]o|mar|califato de|capital|castillo de|torre de|tierras? de|región de|calle|plaza|posada|taberna|templo de|"
+LUGAR = re.compile(r"\b(?:en|a|hacia|desde|hasta|por|cerca de|ciudad de|villa de|pueblo de|reino de|imperio|valle de|isla|montes?|montañas?|bosque|r[ií]o|mar|califato de|capital|castillo de|torre de|habitantes? de|aldea de|poblado de|tribu de|familia|clan|tierras? de|región de|calle|plaza|posada|taberna|templo de|"
                    r"dios|diosa|deidad|culto (?:de|a)|sacerdot\w+ de|orden de|calendario|mes de|gremio|casa de)\s+(?:el\s+|la\s+|los\s+|las\s+)?$", re.I)
 NO_NOMBRE = re.compile(r"^(?:Marca|Aventuras?|Cr[oó]nicas|Leyendas|Narrador|Director|Manual|Reglamento|Destreza|Fuerza|Constituci[oó]n|Inteligencia|Sabidur[ií]a|Carisma|Nota|Tabla|M[oó]dulo|Gran|Sala|Hombres?|Mujer|Conjuros?|Nivel|Ataques?|Daño|Moral|Tesoro|"
                        r"Movimiento|Alineamiento|Salvaci[oó]n|Clase|Dados|Puntos|Ajs?|Pjs?|Pnjs?|Los|Las|El|La|Un|Una|Si|No|En|Al|Por|Con|Para|Cuando|Como|Pero|Tras|Este|Esta|Estos|Estas|Aqu[ií]|Todo|Todos|Cada|Dos|Tres|Su|Sus|Se|Es|Que|Qu[eé]|Imperio|Reino|"
@@ -87,8 +138,8 @@ NO_NOMBRE = re.compile(r"^(?:Marca|Aventuras?|Cr[oó]nicas|Leyendas|Narrador|Dir
 
 def personajes(pars, seccion_de, actores, titulo="", ref=None, juego="aventuras"):
     """PNJ con nombre propio y sin ficha. Hace falta que el texto los trate como personas (un oficio o un parentesco junto al nombre, o que hablen y actúen)."""
-    ya = [norm(a["datos"]["nombre"]) for a in actores]; menciones, puntos, lugares, prim, ofi = collections.Counter(), collections.Counter(), collections.Counter(), {}, {}
-    texto = [(i, p) for i, p in enumerate(pars) if p.tipo not in ("titulo", "tabla", "cuadro")]
+    ya = [" ".join(re.findall(r"\w+", norm(a["datos"]["nombre"]))) for a in actores]; menciones, puntos, lugares, prim, ofi, nombrados = collections.Counter(), collections.Counter(), collections.Counter(), {}, {}, set()
+    texto = [(i, p) for i, p in enumerate(pars) if p.tipo not in ("titulo", "tabla", "cuadro") and not LEGAL.search(p.texto)]
     for i, p in texto:
         t = p.texto
         for m in re.finditer(NOMBRE, t):
@@ -98,29 +149,42 @@ def personajes(pars, seccion_de, actores, titulo="", ref=None, juego="aventuras"
                 if not corte or n.split()[0] in ("Marca", "Aventuras", "Crónicas", "Leyendas", "Gran", "Castillo", "Isla", "Bahía", "Templo", "Torre", "Bosque", "Casa", "Orden", "Círculo", "Imperio", "Reino", "Montañas", "Valle", "Camino", "Paso", "Ojo", "Espada", "Capa", "Bola", "Mil", "Hijos", "Hermanas"):
                     n = ""; break
                 n = n[corte.end():]; ini = m.end() - len(n)
-            if len(n) < 3 or n.split()[0].lower() in ("de", "del", "al"):
+            if len(n) < 3 or n.split()[0].lower() in ("de", "del", "al", "el") or re.search(r"(?:íd|ad|id)[oa]s(?:\s|$)", n):
                 continue
             antes, tras = t[max(0, ini - 60):ini], t[m.end():m.end() + 60]
             frase = not antes.strip() or re.search(r"[.!?¿¡:«“\"―—…]\s*$", antes) is not None
-            if re.search(rf"\b(?:{OFICIO})s?\s+(?:\w+\s+)?(?:de|del)\s+(?:la\s+)?$", antes, re.I):       # «la regente de Visirtán», «los hijos de Niord»
+            if re.search(rf"\b(?:{OFICIO})s?\s+(?:\w+\s+)?(?:de|del)\s+(?:la\s+)?$", antes, re.I) and not re.search(rf"\b(?:{SUYO})\s+de\s+$", antes, re.I):       # «la regente de Visirtán», «los hijos de Niord»
                 lugares[n] += 1; continue
             if LUGAR.search(antes) and not re.search(r"\ba\s+$", antes):
                 lugares[n] += 1; continue
+            if re.match(r"\s*\((?:poblad|ciudad|aldea|fuerte|pueblo|puerto)", tras):      # «Bardugrak (poblado)»
+                lugares[n] += 5; continue
             s = 0
-            a1 = re.search(rf"\b({OFICIO})\s+(?:(?!de|del|al|a|en|y|o|que|con|por)\w+\s+)?$", antes, re.I); a2 = re.match(rf",\s+(?:un[ao]?|el|la|su|nuestr[oa]|hij[oa]|herman[oa]|espos[oa])\s*(?:[\w]+\s+){{0,2}}?({OFICIO})\b", tras, re.I)
+            a1 = re.search(rf"\b({OFICIO})\s+(?:(?!de|del|al|a|en|y|o|que|con|por|como|para|contra|sobre|hasta|desde|entre)\w+\s+)?$", antes, re.I); a2 = re.match(rf",\s+(?:(?:un[ao]?|el|la|su|nuestr[oa]|hij[oa]|herman[oa]|espos[oa])\s+(?:de\s+l[oa]s\s+)?(?:[\w]+\s+){{0,2}}?({OFICIO})s?|({OFICIO}))\b", tras, re.I)
             if a1 and not re.search(r"\b(?:en|calle|plaza)\s+\w+\s*$", antes):
                 s += 2; ofi.setdefault(n, a1.group(1).lower())
             if a2:
-                s += 3; ofi.setdefault(n, a2.group(1).lower())
+                s += 3; ofi.setdefault(n, (a2.group(1) or a2.group(2)).lower())
             if re.match(rf"\s+(?:se\s+|le\s+|les\s+|no\s+|ya\s+|tambi[eé]n\s+|ha\s+|había\s+)?{VERBO}\b", tras) or re.search(rf"[―—]\s*(?:{VERBO})\s+$", antes):
                 s += 1.5
-            if re.search(r"\b(?:llamad[oa]|se llama|me llamo|nombre es|soy|conocid[oa] como)\s+$", antes, re.I):
+            if re.search(r"\b(?:llamad[oa]|se llama|llamarse|me llamo|nombre es|de nombre|soy|conocid[oa] como|se presenta(?:r[aá])? como)\s+$", antes, re.I) and not re.search(r"\b(?:pobla\w+|aldea|pueblo|ciudad|fuerte|lugar|isla|sala|regi[oó]n|bosque|bast[ií][oó]n)\s+(?:de\s+\w+\s*,?\s+)?(?:\w+\s+)?\w+(?:\s+como)?\s+$", antes, re.I):
                 s += 3
+                if not re.search(r"(?:llamad|conocid)\S*(?:\s+como)?\s+$", antes, re.I):
+                    nombrados.add(n)
+            if re.search(rf"\b(?:{TRATO})\w*\s+a\s+$", antes, re.I):       # «localizarán a Ubayd»: la «a» personal solo va con personas
+                s += 2
+            if re.match(r"\s+y\s+su\s+(?:familia|espos|marid|mujer|hij|herman|padre|madre)|\s+(?:es|era|fue)\s+(?:el|la|su|un[ao]?)\s+(?:\w+\s+)?(?:" + OFICIO + r")\b|\s*\((?!señor)(?:" + OFICIO + r")\b", tras, re.I) or re.search(r"\bfantasma de\s+$", antes):
+                s += 3
+            if s < 2 and (re.match(r"\s+(?:se\s+|l[eoa]s?\s+|no\s+){0,2}(?!había)\w{2,}(?:ó|aba|ía|[aei]rá)\b", tras) or re.search(rf"\b(?:{SUYO})\s+de\s+$", antes, re.I)):      # «Godrin arrojó…», «el diario de Meirón»
+                s += 1
             if frase and s == 0:
                 s = -0.2                                               # empieza frase: la mayúscula no dice nada
             menciones[n] += 1; puntos[n] += s
             if n not in prim or s >= 2 and prim[n][1] < 2:
                 prim[n] = (i, s)
+    for p in pars:                                       # «Aventuras en Osha-Ridh», «Dominio de Rasshashi»
+        for n in re.findall(rf"\b(?:en|[Dd]ominio de|[Rr]eino de|[Cc]iudad de) ({MAY})", p.texto) if p.tipo == "titulo" else ():
+            lugares[n] += 5
     # el nombre corto se suma al completo («Yassir» y «Yassir ibn Madani»)
     grupos = {}
     for n in sorted(menciones, key=lambda x: (-len(x), x)):
@@ -128,16 +192,21 @@ def personajes(pars, seccion_de, actores, titulo="", ref=None, juego="aventuras"
         grupos.setdefault(largo or n, []).append(n)
     bes = bestiario(ref or {}, juego); out = []; comunes = _comunes(pars)
     for g, ns in grupos.items():
+        if menciones[g] == 1 and len(ns) > 1:              # «Correspondencia de Keroun», «Desposeídos Allí»: manda el nombre que se repite
+            otro = max(ns, key=lambda n: (menciones[n], len(n))); g = otro if menciones[otro] > 2 and (g.split()[0].lower() in comunes or " de " in g) else g
         men, pun, lug = (sum(c[n] for n in ns) for c in (menciones, puntos, lugares))
-        if men < 2 and pun < 3 or pun < 3 or pun < 0.12 * men or lug > 0.4 * (men + lug):
+        if pun < 2.7 or pun < 0.12 * men or lug > 0.4 * (men + lug):
             continue
         ws = [w for w in g.split() if w not in ("de", "del", "la", "al", "bin", "ibn", "bent", "von")]; com = [w.lower() in comunes for w in ws]
-        if all(com) or com[0] and (re.match(r"\S+ (?:de|del) ", g) or sum(com) * 2 > len(com)):
+        cola = re.sub(r"^\S+ (?:de la|de|del) ", "", g)
+        if com[0] and cola != g and puntos[cola] >= 2.5 and cola.split()[0].lower() not in comunes:      # «Laberinto de Criseida» y «Criseida»: ella sí
+            g = cola; ns = [cola]; ws = cola.split(); com = [False]
+        if all(com) and not (len(ws) > 1 and g in nombrados) or com[0] and not all(com) and (re.match(r"\S+ (?:de|del) ", g) or sum(com) * 2 > len(com)):
             continue                                   # «Roca Sagrada», «Laberinto de Criseida»: no son personas
-        if com[0] and len(ws) > 1 and (menciones[g] < 2 or menciones[" ".join(ws[1:])]):                # «Amadísima Fátima», «Maestro Renart»
+        if com[0] and len(ws) > 1 and (g not in nombrados or "ísim" in g) and (menciones[g] < 2 or menciones[" ".join(ws[1:])]):                # «Amadísima Fátima», «Maestro Renart»
             g = " ".join(ws[1:]); ns = [n for n in ns if n != g] + [g]; menciones[g] += 0
         k = norm(g); primero = k.split()[0]
-        if any(primero in y.split() or len(k.split()) > 1 and k.split()[-1] in y.split() or k in y or y in k for y in ya if len(y) > 3) or k in bes or primero in bes or k in norm(titulo) and " " not in k or re.search(r"\d", g):
+        if any(primero in y.split() or len(k.split()) > 2 and " ".join(k.split()[-2:]) in y or len(k.split()[-1]) > 5 and k.split()[-1] == y.split()[-1] or k in y or y in k for y in ya if len(y) > 3) or k in bes or primero in bes or k in norm(titulo) and " " not in k or re.search(r"\d", g):
             continue
         if any(primero in norm(o[1]["datos"]["nombre"]).split() for o in out):
             continue

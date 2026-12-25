@@ -223,7 +223,8 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     if ref:
         with reg.etapa("criaturas y personajes sin ficha"):
             from . import citados
-            cri = citados.criaturas(pars, actores, ref, juego, set(par_ficha)); per = citados.personajes(pars, seccion_de, actores, titulo, ref, juego)
+            filas = [(f["texto"], t["pag"]) for t in tablas_out for f in t["filas"]] + [(" ".join(map(str, f)), c.get("pag")) for c in cuadros for f in c["filas"]]
+            cri = citados.criaturas(pars, actores, ref, juego, set(par_ficha), filas); per = citados.personajes(pars, seccion_de, actores, titulo, ref, juego)
             actores += cri + per
             if cri or per:
                 progreso(f"  sin ficha en el módulo: {len(cri)} criaturas del bestiario y {len(per)} personajes")

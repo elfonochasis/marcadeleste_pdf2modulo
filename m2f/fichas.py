@@ -282,6 +282,14 @@ def _nombre_y_numero(t):
     m = re.match(r"\((\d{1,2}|\d*d\d+(?:\+\d+)?)\)\s*(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])|(\d{1,2})\s*[x×]\s+(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])", t)      # «(15) Zombies», «3 x Orcos»
     if m and not num:
         num = m.group(1) or m.group(2); t = t[m.end():].strip()
+    m = re.search(r"\s*\((\d+),[^)]*\)?$", t)                 # «Piratas (6, más otros 3 que reforzarán al grupo…)»
+    if m:
+        num = num or m.group(1); t = t[:m.start()]
+    if t.count("«") > t.count("»"):
+        t += "»"
+    m = re.fullmatch(r"([Gg][oó]lem|Elemental|Drag[oó]n|Gigante|Manada|Enjambre|Felino|Oso|Ara[ñn]a|Naga),\s+(?:de\s+)?([a-záéíóúñ]+(?: [a-záéíóúñ]+)?)", t)      # orden de índice: «Golem, piedra», «Felino, jaguar»
+    if m:
+        g, q = m.groups(); t = q[:1].upper() + q[1:] if g == "Felino" else f"{g} {q}" if g in ("Oso", "Araña", "Naga", "Dragón") else f"{g} de {q}" + ("s" if g in ("Manada", "Enjambre") and q[-1] in "aeiou" else "")
     t = t.rstrip("*").strip() or t
     if t.isupper() and len(t) > 3:
         t = t[:1] + t[1:].lower()
@@ -350,9 +358,15 @@ def analizar(texto, nombre="", previo=""):
     return d
 
 
+GENERICAS = ("golem|elemental|dragon|gigante|gigantes|felino|manada|enjambre|horda|oso|osos|arana|serpiente|lobo|rata|naga|troll|ogro|esqueleto|zombi|tiburon|tiranosaurio|cortina|estatua|armadura|lagarto|escorpion|demonio|diablo|lodo|cieno|"
+             "limo|jalea|sapo|simio|murcielago|escarabajo|hormiga|avispa|abeja|cocodrilo|perro|aguila|cuervo|vibora|plaga|armas?|planta|hongo|gusano|mastin|caballo|babaza|espiritu|sombra|fantasma")
+
+
 def es_pnj(d):
     """PNJ (personaje con nombre o con ficha de personaje) frente a criatura genérica."""
     nom = d["nombre"]
+    if re.match(rf"(?:{GENERICAS})s?\b", norm(nom)) and not d["equipo"]:      # «Tiranosaurio Rex», «Golem, piedra», «Serpiente de agua»
+        return False
     if d["caracteristicas"] or d["equipo"]:
         return True
     if d["numero"] and d["numero"] != "1":
@@ -377,7 +391,7 @@ def _corregir_nombre(nombre, previo, conocidos, ocr):
     base = re.sub(r"\s*\((?:[^)]*\b(?:ver|v[eé]ase|p[aá]g|manual|bestiario|BS\d|reglamento)\b[^)]*)\)", "", nombre, flags=re.I).strip(" :.")
     base = re.sub(r"\s*:\s*(?=\()", " ", base)          # «Magual: (Liche nivel 20)» → «Magual (Liche nivel 20)»
     sin_paren = re.sub(r"\s*\(.*?\)", "", base).strip()
-    if conocidos and LUGAR.search(sin_paren) and not base.isupper():
+    if conocidos and (LUGAR.search(sin_paren) or re.search(r"[A-Za-z]\d|\d[A-Za-z]", sin_paren)) and not (base.isupper() and not re.search(r"\d", base)):      # un sitio, o letras y cifras mezcladas por el OCR
         mejor = None
         ws = re.findall(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]+", previo[-400:])
         for j in range(len(ws)):

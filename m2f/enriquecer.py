@@ -62,8 +62,8 @@ def conjuros_de(texto, catalogo, clase=None):
         m = re.match(r"^(?:nivel|niv\.?|n)\s*(\d)\s*(?:º|°|\.)?\s*[:\-–]?\s*(.*)$", t, re.I) or re.match(r"^(\d)(?:º|°|er|o)?\s*(?:nivel)?\s*[:\-–]\s*(.*)$", t, re.I)
         if m:
             nivel = int(m.group(1)); t = m.group(2).strip(" .:;-–")
-        t = re.sub(r"\s*\((?:x?\s*\d+|×\s*\d+|\d+\s*veces?)\)|\s*[x×]\s*\d+$", "", t, flags=re.I).strip(" .")
-        t = re.sub(r"^\(?\d+(?:/\d+)*\)?\s*", "", t)
+        t = re.sub(r"\s*\((?:x?\s*\d+|×\s*\d+|\d+\s*veces?)\)|\s*[x×]\s*\d+$", "", t, flags=re.I).strip(" .:")
+        t = re.sub(r"^\(?\d+(?:/\d+)*\)?\s*:?\s*", "", t)
         if not t or len(t) < 3 or len(t) > 50 or re.search(r"\d+\s*/\s*\d+", t):
             continue
         k = norm(t)
@@ -174,7 +174,7 @@ MONEDA = {"mo": ("oro", 1), "po": ("oro", 1), "oro": ("oro", 1), "mp": ("plata",
           "mpt": ("platino", 5), "ppt": ("platino", 5), "platino": ("platino", 5)}
 RE_MON = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:(mpt|ppt|mo|mp|mc|me|po|pp|pc|pe)\b|(?:monedas?|piezas?)\s+de\s+(oro|plata|cobre|electro|platino)|(dinares?|d[ií]rhams?|coronas?|ducados?|florines?|reales?))", re.I)
 OTRAS_MONEDAS = {"dinar": 1, "corona": 1, "ducado": 1, "florin": 1, "florín": 1, "dirham": 0.1, "dírham": 0.1, "real": 0.1}     # las de oro valen 1 mo
-PRECIO = re.compile(r"\b(precio|cuesta|cuestan|coste|cobra[rn]?|pag(?:a|ar|an|ará)|vende[rn]?|compra[rn]?|alquil|tarifa|por noche|al d[ií]a|diari[oa]s?|salario|sueldo|soborn|impuesto|peaje|apuesta|multa|valor de mercado|si se vende|\d\s*mo o (?:menos|inferior))", re.I)
+PRECIO = re.compile(r"\b(precios?\b|cuesta|cuestan|coste|cobra[rn]?|pag(?:a|ar|an|ará)|permiso|vende[rn]?|compra[rn]?|alquil|tarifa|por noche|(?:mo|mp|mc|dinares|monedas? de \w+) al d[ií]a|diari[oa]s?|salario|sueldo|soborn|impuesto|peaje|apuesta|multa|valor de mercado|si se vende|\d+\s*mo o (?:menos|inferior))", re.I)
 
 
 def _n(t):
@@ -185,14 +185,14 @@ def _n(t):
 GEMAS = r"gemas?|piedras?\s+preciosas?|perlas?|rub[ií](?:es)?|esmeraldas?|zafiros?|diamantes?|amatistas?|[oó]palos?|topacios?|granates?|jades?|[aá]mbar(?:es)?|turquesas?|aguamarinas?|onix|[oó]nices"
 JOYAS = r"joyas?|collar(?:es)?|brazaletes?|pulseras?|anillos?\s+de\s+(?:oro|plata|platino)|broches?|pendientes?|ajorcas?|gargantillas?|coronas?|tiaras?|diademas?|camafeos?"
 ARTE = r"c[aá]lices?|copas?|candelabros?|estatuillas?|estatuas?|tapices?|cuadros?|pinturas?|jarrones?|[aá]nforas?|bandejas?|cofrecillos?|relicarios?|lingotes?|barras?|vajillas?|figuras?|m[aá]scaras?|iconos?|incensarios?|cuernos?\s+de\s+\w+"
-CONTEXTO_TESORO = re.compile(r"tesoro|cofre|arc[oó]n|bols[ai]|bolsillo|saco|bot[ií]n|guarida|escondid|ocult|orfebre|metales preciosos|obsidiana|mithral|encontra|hall|\bhay\b|contien|guarda|lleva[n]?\b|posee|recompensa|ofrec|entreg|escond|dep[oó]sito|caja fuerte|alhajero|joyero|cadáver|cuerpo", re.I)
-LISTA_PRECIOS = re.compile(r"precio|coste|tienda|mercado|equipo|tarifa|presupuesto|gastos?", re.I)
+CONTEXTO_TESORO = re.compile(r"tesoro|reliquia|objetos de valor|siguientes? objetos?|lo siguiente|cofre|arc[oó]n|bols[ai]|bolsillo|saco|bot[ií]n|guarida|escondid|ocult|orfebre|metales preciosos|obsidiana|mithral|encontra|hall|\bhay\b|contien|guarda|lleva[n]?\b|posee|recompensa|otorgar[aá]|ofrec|entreg|escond|dep[oó]sito|caja fuerte|alhajero|joyero|cadáver|cuerpo", re.I)
+LISTA_PRECIOS = re.compile(r"comerci|reacci[oó]n|men[uú]|bebida|comidas?\b|precios?\b|coste|tienda|mercado|equipo|tarifa|presupuesto|gastos?", re.I)
 NO_TESORO = re.compile(r"financ|contrat|presupuesto|gast[aoe]|salario|sueldo|jornal|honorario|alquiler|mantenimiento|^\W*total\b|^\W*[•▪·-]?\s*[^:]{1,60}:\s*[\d.]+\s*(?:mo|mp|mc)\.?$", re.I)
 RE_MON_DADOS = re.compile(r"(?<![\w.])(\d+d\d+(?:\s*[x×]\s*\d+)?)\s*(?:(mpt|ppt|mo|mp|mc|me|po|pp|pc|pe)\b|(?:monedas?|piezas?)\s+de\s+(oro|plata|cobre|electro|platino))", re.I)
 RE_MON_DADOS2 = re.compile(r"monedas?\s+de\s+(oro|plata|cobre|electro|platino)\s*\((\d+d\d+(?:\s*[x×]\s*\d+)?)\)", re.I)
 RE_VALOR = re.compile(r"(?<![\w])(?:(\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|veinte|cien)\s+)?"
-                      r"((?:[a-záéíóúñü]+\s+){0,5}?[a-záéíóúñü]+)\s*,?\s*(?:\(\s*|(?:con\s+(?:un\s+)?valor|valorad[oa]s?|tasad[oa]s?|por\s+valor|que\s+valen?|de\s+un\s+valor)\s+(?:de\s+|en\s+)?(?:unas?\s+)?)"
-                      r"(\d{1,3}(?:\.\d{3})+|\d+)\s*(mo|po|monedas\s+de\s+oro)\b\s*\)?\s*(cada\s+un[oa]|c/u|por\s+pieza|cada\s+una?|en\s+total)?", re.I)
+                      r"((?:[a-záéíóúñü]+\s+){0,5}?[a-záéíóúñü]+)\s*,?\s*(?:\(\s*|(?:con\s+(?:un\s+)?valor|valorad[oa]s?|tasad[oa]s?|por\s+(?:un\s+)?valor(?:\s+total)?|que\s+valen?|de\s+un\s+valor|tienen?\s+un\s+valor)\s+(?:de\s+|en\s+)?(?:unas?\s+)?)"
+                      r"(\d{1,3}(?:\.\d{3})+|\d+)\s*(mo|po|dinares|monedas\s+de\s+oro)\b(?:\s+de\s+valor)?\s*\)?\s*(cada\s+un[oa]|c/u|por\s+pieza|cada\s+una?|en\s+total)?", re.I)
 RE_CANT = re.compile(rf"(?<![\w])(\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|veinte|cien)\s+((?:peque[ñn]as?\s+|grandes?\s+|valiosas?\s+)?(?:{GEMAS}|{JOYAS})(?:\s+de\s+(?!\d)[a-záéíóúñ]+)?)\b(?:\s+de\s+(\d{{1,3}}(?:\.\d{{3}})+|\d+)\s*(?:mo|po|monedas\s+de\s+oro)\b(\s+cada\s+un[oa])?)?", re.I)
 RE_PROB = re.compile(r"(\d{1,3})\s*%\s*(?:de\s+)?(?:posibilidad(?:es)?|probabilidad(?:es)?)\s+de\s+([^,.;]{3,80})", re.I)
 
@@ -219,7 +219,8 @@ def _media_dados(t):
 def tesoro_de_frase(frase):
     """Monedas (también en dados: «2d20 mp»), objetos de valor con su precio («2 ópalos, con valor 1.000 mo cada uno»),
     gemas y joyas sin precio («5 gemas, 1 joya») y probabilidades («30% de posibilidades de 5 objetos mágicos»)."""
-    mon, objs, usado, notas = {}, [], [], []
+    mon, objs, usado, notas = {}, [], [], []; frase = re.sub(r"(\d)\.\s(\d{3})\b", r"\1.\2", frase)      # «1. 500 mo»
+    frase = re.sub(r"\((?:cada un[oa] )?(?:con (?:un )?valor de|valorad[oa]s? en|por (?:un )?valor de)\s+(?:unas\s+)?(?=\d)", "(", re.sub(r"\((?:en\s+|un\s+)?total[^)]*\)", "", frase))      # «18 gemas de 500 mo cada una (total 9.000 mo)» no son 18.000
     for m in RE_VALOR.finditer(frase):
         que = m.group(2).strip()
         cant0 = m.group(1)
@@ -236,6 +237,10 @@ def tesoro_de_frase(frase):
             mq = re.match(r"(un|una|dos|tres|cuatro|cinco|\d+)\s+(.*)", que)
             if mq:
                 cant0, que = mq.group(1), mq.group(2)
+        mq = re.match(r"(?:y|e|o)\s+(dos|tres|cuatro|cinco|\d+)\s+(.*)", que)
+        if mq:                              # «70 mp, y dos zafiros (3000 mo cada uno)»
+            cant0, que = mq.group(1), mq.group(2)
+        ini = m.start(2) + m.group(2).rfind(partes[-1]) if len(partes) > 1 else m.start()      # lo de delante («70 mp y…») se cuenta aparte
         while True:
             q2 = re.sub(r"^(?:y|e|o|de|del|con|un|una|unos|unas|el|la|los|las)\s+", "", que, flags=re.I)
             if q2 == que:
@@ -247,12 +252,14 @@ def tesoro_de_frase(frase):
             continue
         if not que or re.fullmatch(r"(?:monedas?|piezas?|oro|plata|cobre|valor|un|una|total|precio)", que, re.I):
             continue
+        if re.match(r"tod[oa]s?(?: ello)?$", que, re.I):
+            que = "objetos de valor (el conjunto)"
         cant = _n(cant0) if cant0 else 1
         valor = _n(m.group(3))
         cada = bool(m.group(5) and not re.match(r"en\s+total", m.group(5), re.I)) or cant == 1
         objs.append({"cantidad": cant, "que": que.lower(), "valor_unidad": valor if cada else round(valor / max(cant, 1), 2),
                      "valor": valor * cant if cada else valor, "unidad": "mo", "tipo": _tipo_valioso(que)})
-        usado.append(m.span())
+        usado.append((ini, m.end()))
     for m in RE_CANT.finditer(frase):
         if any(a <= m.start() < b for a, b in usado):
             continue
@@ -298,41 +305,59 @@ def valor_tesoro(mon, objs):
 def tesoros(pars, seccion_de, actores, excluir=(), fuente=""):
     """Tesoros citados en el texto (y en el campo Tesoro de las fichas).
     Devuelve [{seccion, pag, frase, monedas, objetos, notas, valor_mo, origen}]."""
-    out = []
+    out = []; intro, abierta = None, None                 # la frase que abre una lista con viñetas y el tesoro que va sumando esa lista
+    def sumar(t, mon, objs, notas, frase):
+        for c, v in mon.items():
+            x = t["monedas"].get(c)
+            t["monedas"][c] = v if x is None else x + v if isinstance(x, (int, float)) and isinstance(v, (int, float)) else f"{x} + {v}"
+        t["objetos"] += objs; t["notas"] += notas; t["frase"] = (t["frase"] + " " + frase)[:600]; t["valor_mo"] = valor_tesoro(t["monedas"], t["objetos"])
     for i, p in enumerate(pars):
         if p.tipo == "titulo" or i in excluir:
-            continue
-        sec = seccion_de[i] if i < len(seccion_de) else ""
+            intro = abierta = None; continue
+        sec = seccion_de[i] if i < len(seccion_de) else ""; vineta = p.tipo == "lista" or bool(re.match(r"\s*[•▪■·*»+–-]\s*\S", p.texto))
+        if not vineta:
+            intro, abierta = p.texto if p.texto.rstrip().endswith(":") else None, None
         # «• 14000 mc. • 1500 mp.» y «1 lingote (300 mo). Ropas (50 mo)»: la lista entera es un tesoro si lo dice su principio o su sección
-        lista = bool(CONTEXTO_TESORO.search(sec) or CONTEXTO_TESORO.search(p.texto[:160]) or (i and CONTEXTO_TESORO.search(pars[i - 1].texto[-160:]) and pars[i - 1].texto.rstrip().endswith(":"))) \
+        en_lista = vineta and bool(intro and CONTEXTO_TESORO.search(intro[-200:]) or CONTEXTO_TESORO.search(sec)) and not LISTA_PRECIOS.search((intro or "")[-120:])
+        lista = en_lista or bool(CONTEXTO_TESORO.search(sec) or CONTEXTO_TESORO.search(p.texto[:160]) or (i and CONTEXTO_TESORO.search(pars[i - 1].texto[-160:]) and pars[i - 1].texto.rstrip().endswith(":"))) \
             and len(RE_MON.findall(p.texto)) >= 2 and not re.search(r"\d+d\d+", p.texto)
-        juntos = None
-        for frase in re.split(r"(?<=[.;!?])\s+(?:[•▪■·-]\s*)?|\s+[•▪■]\s*", p.texto):
-            if PRECIO.search(frase):
+        juntos, anterior, seguida = abierta if en_lista else None, "", False
+        for trozo in re.split(r"(?<=[.!?])\s+(?:[•▪■·-]\s*)?|\s+[•▪■]\s*|(?<=;)\s+", re.sub(r"(\d)\.\s(\d{3})\b", r"\1.\2", p.texto)):
+            frase = trozo; sigue, seguida = seguida, trozo.rstrip().endswith(";")
+            previa, anterior = anterior, trozo
+            if PRECIO.search(frase) and not re.search(r"recompensa", frase, re.I):
                 continue
             # listas de precios («Sai 8 mo 1d6 Espada mariposa 10 mo…»)
             n_mon = len(RE_MON.findall(frase))
-            if (n_mon >= 3 and len(re.findall(r"\d+d\d+", frase)) >= 2) or (n_mon and LISTA_PRECIOS.search(sec)) or NO_TESORO.search(frase.strip()):
+            if (n_mon >= 3 and len(re.findall(r"\d+d\d+", frase)) >= 2) or (n_mon and LISTA_PRECIOS.search(sec)) or NO_TESORO.search(frase.strip()) and not (en_lista and n_mon):
                 continue
-            mon, objs, notas = tesoro_de_frase(frase)
-            ctx = lista or CONTEXTO_TESORO.search(frase)
-            if not ctx:
-                objs = [o for o in objs if o.get("valor_unidad")]     # «sus ojos son dos gemas rojas»: descripción, no tesoro
+            mv = re.match(r"\s*(?:Su valor|Tiene un valor|El valor)\b[^\d.]{0,30}(\d{1,3}(?:\.\d{3})+|\d+)\s*(?:mo|dinares|monedas de oro)\b", frase)
+            mq = re.search(r"\b(?:[Ll]as?|[Ll]os|[Ee]l|[Uu]n[ao]?)\s+([a-záéíóúñ]+(?:\s+(?:de|del|la|con|en)?\s*[\wáéíóúñ]+){0,4})", re.split(r"[,(]", (previa if len(previa) > 12 and not vineta else "") or p.texto)[0]) if mv else None
+            if mq:                                      # «La corona de Naen, fabricada en oro… Su valor es de 5000 mo.»
+                v = _n(mv.group(1)); mon, notas = {}, []; objs = [{"cantidad": 1, "que": mq.group(1).lower(), "valor_unidad": v, "valor": v, "unidad": "mo", "tipo": _tipo_valioso(mq.group(1))}]; frase = p.texto if len(p.texto) < 300 else f"{previa} {frase}"
+            else:
+                mon, objs, notas = tesoro_de_frase(frase)
+                if vineta and len(objs) == 1 and not mon and "(" in frase and not RE_CANT.search(frase):      # «• El martillo de Keroun, no mágico, pero de gran valor (1000 mo)»: es lo que encabeza la viñeta
+                    objs[0]["que"] = re.sub(r"(?i)^\W*(?:(?:el|la|los|las|un|una)\s+)?", "", re.split(r"[,(]", frase.lstrip("•▪■·*»+–- "))[0]).strip().lower() or objs[0]["que"]
+            ctx = lista or bool(mq) or CONTEXTO_TESORO.search(frase) or sigue and juntos is not None
+            if not ctx or not mon and len(objs) == 1 and objs[0]["cantidad"] == 1 and re.fullmatch(r"joyas?|gemas?|piedra preciosa", objs[0]["que"]):
+                objs = [o for o in objs if o.get("valor_unidad")]     # «sus ojos son dos gemas rojas», «hay una joya que sirve de llave»: descripción, no tesoro
             if not (mon or objs):
                 continue
             # solo monedas, o un precio entre paréntesis («poción de curar enfermedad (750 mo)»): tesoro solo si el contexto lo dice
             solo_precios = all(o.get("valor_unidad") for o in objs) and "(" in frase
             if not ctx and ((mon and not objs) or (not mon and solo_precios)):
                 continue
-            if lista and juntos:                      # el resto de la lista: el mismo tesoro
-                for c, v in mon.items():
-                    juntos["monedas"][c] = juntos["monedas"][c] + v if isinstance(juntos["monedas"].get(c), (int, float)) and isinstance(v, (int, float)) else v if c not in juntos["monedas"] else f"{juntos['monedas'][c]} + {v}"
-                juntos["objetos"] += objs; juntos["notas"] += notas; juntos["frase"] = (juntos["frase"] + " " + frase.strip())[:400]; juntos["valor_mo"] = valor_tesoro(juntos["monedas"], juntos["objetos"])
-                continue
+            if (lista or sigue) and juntos:                      # el resto de la lista, o de la frase tras «;»: el mismo tesoro
+                sumar(juntos, mon, objs, notas, frase.strip()); continue
             out.append({"seccion": sec, "pag": p.pag, "frase": frase.strip()[:400], "monedas": mon, "objetos": objs, "notas": notas,
                         "valor_mo": valor_tesoro(mon, objs), "origen": "texto", "incluir": True})
             juntos = out[-1]
+        if en_lista:
+            abierta = juntos
     for a in actores:
+        if a.get("citada"):                                 # su tesoro es el del bestiario, no de esta aventura
+            continue
         d = a["datos"]
         t = d.get("tesoro") or ""
         if t and not re.fullmatch(r"(?i)\s*(ninguno|nada|no|—|-|n/?a|especial|ver (?:texto|abajo).*)\s*", t):

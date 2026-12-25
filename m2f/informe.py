@@ -436,7 +436,7 @@ function tarjetaTesoro(t, i) {
   const pinta = () => { f.querySelector('.tn').textContent = t.seccion || 'Tesoro'; t.valor_mo = valorTesoro(t);
     f.querySelector('.tv').textContent = `${t.valor_mo.toLocaleString('es')} mo`; f.querySelector('.tp').innerHTML = botPag(t.pag); f.querySelector('.to').textContent = /recompensa|ofrece|pagar[áa]|paga\b/i.test(t.frase || '') ? 'parece un pago, no un hallazgo' : t.origen === 'ficha' ? 'lo que lleva encima' : '';
     f.querySelector('.tr').textContent = [Object.entries(t.monedas).filter(([, v]) => v !== '' && v !== 0).map(([k, v]) => `${v} ${(MONEDAS.find(m => m[0] === k) || [, k])[1]}`).join(', '),
-      t.objetos.map(o => `${o.cantidad} × ${o.que}`).join(', '), t.magicos.length ? `${t.magicos.length} ${t.magicos.length === 1 ? 'objeto mágico' : 'objetos mágicos'}` : ''].filter(Boolean).join(', '); };
+      t.objetos.map(o => o.cantidad === 1 ? o.que : `${o.cantidad} × ${o.que}`).join(', '), t.magicos.length ? `${t.magicos.length} ${t.magicos.length === 1 ? 'objeto mágico' : 'objetos mágicos'}` : ''].filter(Boolean).join(', '); };
   f.querySelectorAll('[data-m]').forEach(x => { const k = x.dataset.m; if (t.monedas[k] !== undefined) x.value = t.monedas[k];
     x.oninput = () => { const v = x.value.trim(); if (!v) delete t.monedas[k]; else t.monedas[k] = /^\d+$/.test(v) ? +v : v; pinta(); }; });
   const tb = f.querySelector('tbody');

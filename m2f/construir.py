@@ -685,7 +685,7 @@ def _pagina_tesoros(tesoros, M, objetos_uuid=None):
         partes = [texto_monedas(t["monedas"])] if t["monedas"] else []
         for o in t["objetos"]:
             v = f" ({o['valor_unidad']:g} mo{' c/u' if o['cantidad'] > 1 else ''})" if o.get("valor_unidad") else ""
-            partes.append(f"{o['cantidad']} × {o['que']}{v}")
+            partes.append(("" if o["cantidad"] == 1 else f"{o['cantidad']} × ") + f"{o['que']}{v}")
         enl = [f"@UUID[{objetos_uuid[k][0]}]{{{esc(objetos_uuid[k][1])}}}" for k in t.get("magicos", []) if k in objetos_uuid]
         total += t["valor_mo"]
         notas = "".join(f"<br><em>{esc(n)}</em>" for n in t.get("notas") or [])

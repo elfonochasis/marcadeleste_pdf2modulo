@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.10.1 && git push origin v2.10.1
+git tag v2.11.0 && git push origin v2.11.0
 ```
 
 ### Ejecutar sin compilar
@@ -380,9 +380,17 @@ y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con
 
 ### A quién y qué detecta
 
-Además de las fichas, se añaden las **criaturas del bestiario** que el texto cita con su número («1d4 gólems de piedra»), con la ficha del compendio, y los **personajes con
-nombre** de los que el módulo no da valores, con los de una persona corriente y lo que se cuenta de ellos. Son propuestas: quita las que no quieras en «PNJ y criaturas».
-Vuelve a extraer el PDF para aprovecharlo en proyectos anteriores (antes se guarda una copia).
+Todo son propuestas: quita lo que sobre en el editor.
+
+- **Criaturas**: las que tienen ficha en el módulo, las fichas cortas del texto («1 chuul (CA -2; PG 88; AT 2…)») y las del bestiario que salen con su número
+  («1d4 gólems de piedra»), en una tabla de encuentros o haciendo algo («un gusano púrpura surgirá del pozo»). Las de estatuas, tapices y comparaciones no cuentan.
+- **Personajes con nombre** sin ficha: los que el texto trata como personas (tienen oficio o familia, hablan, actúan). Salen con los valores de una persona corriente y lo
+  que se cuenta de ellos.
+- **Objetos mágicos**: también los que tienen nombre propio («Espada de Khaboras») y los de una enumeración («una poción de volar y otra de fuerza»). Los ataques de las
+  fichas de 3.5 y 5e («gran maza +8») no son objetos.
+- **Tesoros**: una lista de monedas, gemas y joyas es un solo tesoro con su total. Los precios de tiendas y posadas no cuentan.
+
+Los proyectos anteriores lo aprovechan al **reprocesarlos**.
 
 ### Reprocesar con una versión mejor
 

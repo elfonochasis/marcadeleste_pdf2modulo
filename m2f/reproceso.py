@@ -260,7 +260,9 @@ def comparar(antes, despues):
     """→ (qué gana, qué pierde), en palabras."""
     a, d = medir(antes), medir(despues); gana, pierde = [], []
     va, vd = ([x for x in p.get("actores") or [] if x.get("incluir") is not False] for p in (antes, despues)); quedan = _emparejar(va, vd, CLAVES["actores"])
-    fuera = [x["datos"]["nombre"] for i, x in enumerate(va) if i not in quedan]      # una a una: tres de más no tapan una que falta
+    palabras = lambda x: set(re.findall(r"\w{3,}", norm(x["datos"].get("nombre") or "")))  # noqa: E731
+    otra = lambda x: (x.get("citada") or x.get("sin_ficha")) and any(palabras(x) <= palabras(y) or palabras(y) and palabras(y) <= palabras(x) for y in vd)  # noqa: E731 – «Rusticci» es ahora «Delmar Rusticci»
+    fuera = [x["datos"]["nombre"] for i, x in enumerate(va) if i not in quedan and not otra(x)]      # una a una: tres de más no tapan una que falta
     if fuera:
         pierde.append(("la ficha de " if len(fuera) == 1 else "las fichas de ") + ", ".join(fuera[:6]) + (f" y {len(fuera) - 6} más" if len(fuera) > 6 else ""))
     for k, uno, varios in MEDIDAS:

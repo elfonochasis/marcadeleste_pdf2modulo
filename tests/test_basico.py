@@ -230,6 +230,63 @@ class Competicion(unittest.TestCase):
         self.assertEqual((len(f["lotes"]), sum(e["pg"] for e in f["encuentros"]), f["hitos"][0]["enunciado"], f["criaturas"][-1]["id"]), (10, 20, "La torre está vacía", "c99"))
 
 
+class Deteccion(unittest.TestCase):
+    """Quién y qué sale en la aventura: casos sacados de módulos reales."""
+    def par(self, *ts):
+        from types import SimpleNamespace as N
+        return [N(tipo=k, texto=t, pag=1, spans=[], lineas=[]) for k, t in (x if isinstance(x, tuple) else ("texto", x) for x in ts)]
+
+    def ref(self):
+        npc = lambda n: {"juego": "aventuras", "uuid": f"u.{n}", "doc": {"name": n, "type": "npc", "system": {}, "items": []}}  # noqa: E731
+        return {"actores": [npc(n) for n in ("Chuul", "Oso negro", "Oso pardo", "Tumulario", "Vrock", "Dragón blanco", "Comerciante", "Gólem de piedra")], "objetos": [], "indice": []}
+
+    def test_criaturas_de_las_tablas_y_del_texto(self):
+        from m2f.citados import criaturas
+        ps = self.par("El vrock Grazumbro ataca a quien entra. Si el vrock Grazumbro sobrevive, acechará en el túnel. Hay un 30% de probabilidad de que el vrock esté aquí.", "Un tapiz con dragones blancos adorna la sala.",
+                      "Los comerciantes del zoco no saben nada.", "Una estatua del gólem de piedra.", "La puerta (CA 6, PG 20) está cerrada.", "Un oso negro sale de la cueva.")
+        x = {a["datos"]["nombre"]: a["datos"] for a in criaturas(ps, [], self.ref(), "aventuras", (), [("1d4 osos pardos", 7), ("1 Chuul (CA -2; PG 88; AT 2; D 3D6/3D6)", 7), ("De 2 a 4 hombres cangrejo (CA 2; PG 24; AT 2; D 2D6/2D6)", 7), ("La cripta está protegida por 1d10 esqueletos y un tumulario", 8)])}
+        self.assertEqual(sorted(x), ["Chuul", "Grazumbro, vrock", "Hombre cangrejo", "Oso negro", "Oso pardo", "Tumulario"]); self.assertEqual((x["Oso pardo"]["numero"], x["Chuul"]["ca"], x["Chuul"]["pg"], x["Hombre cangrejo"]["numero"]), ("1d4", -2, 88, "2-4"))
+        self.assertEqual([a[1] for a in x["Hombre cangrejo"]["ataques"]], ["2d6", "2d6"])
+
+    def test_un_nombre_mas_completo_no_es_una_perdida(self):
+        from m2f.reproceso import comparar
+        pr = lambda n, **k: {"actores": [{"datos": {"nombre": n}, **k}]}  # noqa: E731
+        self.assertEqual(comparar(pr("Rusticci", sin_ficha=True), pr("Delmar Rusticci", sin_ficha=True))[1], []); self.assertEqual(comparar(pr("Goblin"), pr("Goblin jefe"))[1], ["la ficha de Goblin"])
+
+    def test_nombres_de_criatura(self):
+        from m2f.fichas import _nombre_y_numero, es_pnj
+        for a, b in (("Golem, piedra", ("Golem de piedra", "")), ("Felino, jaguar", ("Jaguar", "")), ("Piratas (6, más otros 3 que llegan después)", ("Piratas", "6")), ("Kath Ixambel, «Garra del Inframundo", ("Kath Ixambel, «Garra del Inframundo»", "")), ("Tosko Grat, orco caudillo", ("Tosko Grat, orco caudillo", ""))):
+            self.assertEqual(_nombre_y_numero(a), b)
+        d = {"caracteristicas": {}, "equipo": "", "numero": "", "ts_clase": "Guerrero", "conjuros": ""}
+        self.assertEqual([es_pnj({**d, "nombre": n}) for n in ("Tiranosaurio Rex", "Serpiente de agua", "Tosko Grat")], [False, False, True])
+
+    def test_personajes_con_nombre(self):
+        from m2f.citados import personajes
+        ps = self.par("Encontrarán a Mormi, uno de los chicos del gremio.", "Evella era la hija mayor.", "Localizarán a Ubayd con facilidad. Ubayd guardaba un saquito. Ubayd no sabía más.", "Antes de morir, Godrin arrojó el martillo.", "El centauro se presenta como Trueno Lejano y les ayuda.",
+                      "Bardugrak (poblado) está al norte.", "―Tranquilos, hermanos en la fe.", "Un poblado de tramperos, conocido como Vozmediano.", "Cada dominio, conocido como Impulso Mental, hace daño.")
+        self.assertEqual(sorted(a["datos"]["nombre"] for a in personajes(ps, [""] * len(ps), [])), ["Evella", "Mormi", "Trueno Lejano", "Ubayd"])
+
+    def test_objetos(self):
+        from m2f.objetos import Catalogo, detectar, equipo_pnj
+        cat = Catalogo(self.ref(), "aventuras"); f = lambda *t: sorted(o["doc"]["name"] for o in detectar(self.par(*t), cat, "x"))  # noqa: E731
+        self.assertEqual(f("Trampa: Ataque a distancia (tridentes +4, 1D8 de daño)."), [])
+        self.assertEqual(f("PG 38 (7D8+7) Fort +8, Ref +7 Cuerpo a cuerpo: gran maza +8 (2D8+6), tridente +4 (1D8)"), [])      # tiradas de ataque del d20
+        self.assertEqual(f("Lleva una poción mágica de volar, otra de ralentizar veneno y otra de fuerza."), ["Poción de fuerza", "Poción de ralentizar veneno"])
+        self.assertEqual(f("Hay una daga que detecta los muertos vivientes."), ["Daga que detecta los muertos vivientes"])
+        self.assertEqual(f("Tesoro: 2 gemas, la Espada de Khaboras y unas pociones de curación relativamente decentes."), ["Espada de Khaboras", "Poción de curación"])
+        self.assertEqual([x[0]["name"] for x in equipo_pnj("3 Pergaminos (Dormir, Volar, Bola de Fuego)", cat, "x", 1)], ["Pergamino de Dormir", "Pergamino de Volar", "Pergamino de Bola de Fuego"])
+
+    def test_tesoros_en_listas(self):
+        from m2f.enriquecer import tesoros
+        def t(*ps, sec=""):
+            ps = self.par(*ps); return [(x["valor_mo"], [o["que"] for o in x["objetos"]]) for x in tesoros(ps, [sec] * len(ps), [])]
+        self.assertEqual(t("Hay una enorme pila de tesoro que contiene lo siguiente:", ("lista", "• 14000 mc."), ("lista", "• 3000 mo."), ("lista", "• 1 zafiro (200 mo)."), ("lista", "• El martillo de Keroun, no mágico, pero de gran valor (1000 mo)."), "Una puerta da al salón."), [(4340, ["zafiro", "martillo de keroun"])])
+        self.assertEqual(t("En la bolsa hay varias coronas de metales preciosos, por un valor de 9000 mo; monedas de todo tipo, por valor de 6500 mo; y gemas preciosas por valor de 3000 mo.")[0][0], 18500)
+        self.assertEqual(t("Guarda 70 mp y dos zafiros sin tallar (con un valor de 3000 mo cada uno).")[0][0], 6007)
+        self.assertEqual(t("En esta sala hay 18 gemas de un valor de 500 monedas de oro cada una (total 9.000 mo).")[0][0], 9000)
+        self.assertEqual(t("La carta ofrece bebidas:", ("lista", "- Cerveza: 4 mp (jarra), 2 mo (barril)"), sec="Bebidas"), []); self.assertEqual(t("Venderá cualquier objeto de 75 mo o menos."), [])
+
+
 class Reprocesar(unittest.TestCase):
     """Volver a extraer con una versión mejor sin perder lo que se cambió en el editor."""
     def pr(self, fichas=("Orco", "Trol"), **mas):

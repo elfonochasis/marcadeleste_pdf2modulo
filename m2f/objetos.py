@@ -9,13 +9,17 @@ ARMAS = {"espada": "1d8", "espadon": "1d10", "mandoble": "1d10", "daga": "1d4", 
          "tridente": "1d6", "jabalina": "1d6", "kukri": "1d4", "estoque": "1d6", "sable": "1d8", "garrote": "1d4", "porra": "1d4", "pica": "1d8", "guja": "1d10",
          "katana": "1d10", "tetsubo": "1d8", "kama": "1d6", "sai": "1d6", "chakram": "1d4", "nunchaku": "1d6", "flecha": "1d6", "virote": "1d4", "dardo": "1d3", "boleadora": "1d4"}
 ARMADURAS = {"armadura", "cota", "coraza", "escudo", "cuero", "loriga", "brigantina", "yelmo", "casco", "broquel"}
-MAGICOS = r"poci[oó]n(?:es)?|pergaminos?|varitas?|anillos?|amuletos?|talism[aá]n|capas?|botas|yelmos?|cetros?|collar(?:es)?|brazales|guanteletes?|cintur[oó]n|medall[oó]n|bast[oó]n|vara|orbe|figurita|cuerda|anteojos|t[uú]nica|tomo|libro|manual|gema|piedra|broche|diadema|tiara|espejo|cuerno|tambor|flauta|l[aá]mpara"
+MAGICOS = r"poci[oó]n(?:es)?|pergaminos?|varitas?|anillos?|amuletos?|talism[aá]n|capas?|botas|yelmos?|cetros?|collar(?:es)?|brazales|guanteletes?|cintur[oó]n|medall[oó]n|bast[oó]n|vara|orbe|figurita|cuerda|anteojos|t[uú]nica|tomo|libro|manual|gema|piedra|broche|diadema|tiara|espejo|cuerno|tambor|flauta|l[aá]mpara|bola de cristal|carcaj|toga|corona|horquilla|estatuilla|abanico"
 # cabezas que también son objetos corrientes: solo cuentan con más indicios (cursiva, mayúsculas, contexto mágico)
-DEBILES = re.compile(r"^(?:manual|libro|tomo|piedra|cuerda|gema|espejo|cuerno|tambor|flauta|l[aá]mpara|capa|botas|orbe|vara|collar|broche|t[uú]nica)", re.I)
+DEBILES = re.compile(r"^(?:manual|libro|tomo|piedra|cuerda|gema|espejo|cuerno|tambor|flauta|l[aá]mpara|capa|botas|orbe|vara|collar|broche|t[uú]nica|corona|estatuilla|abanico)", re.I)
+# fichas del d20 (3.5, 5.ª) en los apéndices: «Cuerpo a cuerpo: gran maza +8 (2D8+6)» es la tirada de ataque, no un arma mágica
+D20 = re.compile(r"\bFort\s*[+\-−]\s*\d|Ataque base|desprevenid[oa]\s+\d|Valor de desaf[ií]o|\bCuerpo a cuerpo\s*:\s*\+?\w[^.]{0,60}\+\d+\s*\(\d*[dD]\d|percepci[oó]n pasiva|Ataque (?:con arma )?(?:cuerpo a cuerpo|a distancia)[^.]{0,40}[+]\d+\s*(?:a impactar|\(|,\s*\d*d\d)", re.I)
+# «y otra de ralentizar veneno», «y otro de caída de pluma»: se repone la palabra que falta
+ELIPSIS = re.compile(r"\b((?:poci[oó]n|pergamino|varita|anillo|capa|amuleto|talism[aá]n)(?:es|s)?)\b([^.;:]{2,70}?\b(?:y|,)\s+)(?:otr[oa]s?|una?|dos)\s+(?=de\s)", re.I)
 # dónde acaba el nombre de un objeto: verbos, cifras con unidad, otra cabeza de objeto…
 CORTE = re.compile(r"\s+(?:es|son|est[aá]n?|era|fue|que|cuyo|cuya|durante|lanzad[oa]s?|para|hasta|cuando|si|pero|aunque|mientras)\b"
                    r"|\s+\d+(?:[.,]\d+)?\s*(?:kg|g|mo|mp|mc|px|m)\b|\s+\d+\s*$|\s*\(|\s+y\s+(?:una?\s+)?(?=" + MAGICOS + r")"
-                   r"|\s+(?=(?:" + MAGICOS + r")\b)", re.I)
+                   r"|\s+(?=(?:" + MAGICOS + r")\b)|\s+(?:x\s*)?\d*d\d|\s+\w{4,}mente\b", re.I)
 
 
 def _sing(w):
@@ -82,7 +86,9 @@ class Catalogo:
         mejor = None
         for o in self.base:
             pw = [w for w in _palabras(o["doc"]["name"]) if w not in ("de", "del", "la", "el") and not w.startswith("+")]
-            if pw and set(pw) <= ws and (mejor is None or len(pw) > len(mejor[1])):
+            if "mano" in pw and "dos" in ws and "dos" not in pw:
+                continue                                   # «hacha a dos manos» no es un hacha de mano
+            if pw and set(pw) <= ws and (mejor is None or len(pw) > len(mejor[1]) or len(pw) == len(mejor[1]) and "armadura" in mejor[1] and "armadura" not in pw):
                 mejor = (o, pw)
         return mejor[0] if mejor else None
 
@@ -165,6 +171,11 @@ RE_GENERICO = re.compile(rf"\b((?:{MAGICOS})\s+(?:de\s+(?:la\s+|las\s+|los\s+|el
 RE_PERGAMINO = re.compile(r"\b(pergaminos?\s+(?:con|de)\s+(?:(?:el|los|un|una)\s+)?(?:hechizos?|conjuros?)\s+[A-ZÁÉÍÓÚ][^,.;(]{2,40})", re.U)
 
 
+PROPIOS = "|".join(sorted(ARMAS, key=len, reverse=True)) + r"|alfanje|escudo|yelmo|corona|cetro|collar|amuleto|colgante|medall[oó]n|orbe|c[aá]liz|libro|grimorio|tomo|m[aá]scara|ojo|carcaj|toga|capa|cuerno|cristal"
+RELIQUIA = re.compile(r"objetos? m[aá]gic|artefacto|reliquia|amuleto|tesoro:|gemas, \d|\bjoyas?, |portador|otorga|encantad|espada m[aá]gica|bonificador", re.I)
+RE_PROPIO = re.compile(rf"\b(?P<obj>(?i:{PROPIOS})\s+(?:(?:de|del|de la|de los)\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñü’'ḫ]{{2,}}(?:\s+(?:de\s+|del\s+)?[A-ZÁÉÍÓÚÑ][a-záéíóúñü]{{2,}})?|(?P<poder>(?:que|para)\s+(?:detect\w+|localiz\w+)\s+(?:a\s+)?(?:los\s+)?(?:no\s+)?\w+(?:\s+vivientes)?)))(?![\w“\"])")
+
+
 def recortar(txt):
     """«Anillo de Almacenar conjuros Bastón de defensa 8 Kg» → «Anillo de Almacenar conjuros»; «poción de curación x3» → (…, 3)."""
     txt = re.sub(r"\s+", " ", txt).strip(" ,.;:")
@@ -198,13 +209,14 @@ def detectar(parrafos, cat, fuente, excluir=()):
 
     def poner(txt, pag, frase, puntos, bonus=None, danio=None):
         txt = re.sub(r"^(?:un|una|unos|unas|el|la|los|las|dos|tres|cuatro|su|sus|otro|otra)\s+", "", txt.strip(), flags=re.I)
-        txt, cant = recortar(txt)
+        propio = RE_PROPIO.fullmatch(txt)
+        txt, cant = (txt, 1) if propio else recortar(txt)
         if len(txt) < 4 or len(txt.split()) > 8:
             return
         ws_ = txt.split()
         if not re.match(r"(?i)pergamin|varita|bast|cetro|anillo|poci", txt) and any(norm(" ".join(ws_[:k])) in cat.hechizos for k in range(2, len(ws_) + 1)):
             return                         # «bola de fuego» (o una lista de conjuros) no es un objeto
-        if norm(txt) in ("arma magica", "armadura magica", "objeto magico", "objetos magicos", "pocion", "pergamino", "anillo", "varita"):
+        if norm(txt) in ("arma magica", "armadura magica", "objeto magico", "objetos magicos", "pocion", "pergamino", "anillo", "varita", "corona", "bola", "libro de conjuros"):
             return
         desc = f"<p>{frase}</p><p><em>Fuente: {fuente}, pág. {pag}.</em></p>"
         doc, uuid = construir(cat, txt + (f" +{bonus}" if bonus and "+" not in txt else ""), desc, bonus, danio)
@@ -221,7 +233,9 @@ def detectar(parrafos, cat, fuente, excluir=()):
     for i, p in enumerate(parrafos):
         if p.tipo == "titulo" or i in excluir:
             continue
-        t = p.texto
+        t = p.texto; d20 = bool(D20.search(t))
+        for _ in range(3):
+            t = ELIPSIS.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(1)} ", t)
         cursivas = " ".join(x for x, b, it in p.spans if it).lower()
         magia = bool(re.search(r"m[aá]gic|cargas|encantad|conjuro|hechizo", t, re.I))
         # «espada larga +2», «cota de malla +1», «dos escudos +1»
@@ -229,6 +243,9 @@ def detectar(parrafos, cat, fuente, excluir=()):
             ventana, dado, b = m.group(1), m.group(2), int(m.group(3))
             ventana = re.split(r"\b(?:es|son|est[aá]n?|era|parece|resulta)\s+(?:una?\s+)?(?:m[aá]gic[oa]s?|arma|armadura)?\s*$", ventana)[0] or ventana
             ventana = re.sub(r"\s+(?:es|son)\s+m[aá]gic[oa]s?$", "", ventana)
+            ventana = re.split(r"\s+[yo]\s+", ventana)[-1]              # «Guanteletes de Fuerza y brazales +4»: el +4 es de los brazales
+            if b > 5 or d20 and not (b <= 3 and re.match(rf"\s*\(\d*[dD]\d+\+{b}\b", t[m.end():])):
+                continue
             ws = ventana.split()
             elegido = None
             for k in range(len(ws), 0, -1):
@@ -248,13 +265,13 @@ def detectar(parrafos, cat, fuente, excluir=()):
                 poner(f"{elegido} +{b}", p.pag, _frase(t, m.start(), m.end()), 3)
             else:
                 poner(elegido, p.pag, _frase(t, m.start(), m.end()), 3, b, danio)
-        tn = _norm_igual(t)
+        tn = _norm_igual(t); vistos = []
         # objetos mágicos del Compendio por su nombre
         for o, rx in cat.patrones:
             for m in rx.finditer(tn):
                 if re.match(r"\s*\+\s?\d", tn[m.end():m.end() + 3]) or re.search(r"[A-Z]{1,3}\d+\s*\W\s*$", t[max(0, m.start() - 9):m.start()]):
                     continue
-                poner(t[m.start():m.end()], p.pag, _frase(t, m.start(), m.end()), 3)
+                vistos.append(m.span()); poner(t[m.start():m.end()], p.pag, _frase(t, m.start(), m.end()), 3)
         # pergaminos con un conjuro concreto
         for m in RE_PERGAMINO.finditer(t):
             poner(m.group(1), p.pag, _frase(t, m.start(), m.end()), 3)
@@ -263,6 +280,8 @@ def detectar(parrafos, cat, fuente, excluir=()):
             txt = m.group(1)
             if re.search(r"[A-Z]{1,3}\d+\s*\W\s*$", t[max(0, m.start() - 9):m.start()]):
                 continue   # título de un suplemento: «SP1 - Tomo de Magia»
+            if any(a <= m.start() < b for a, b in vistos) or re.match(r"\s*\+\s?\d|,\s*p(?:[aá]g)?\.", t[m.end():m.end() + 7]) or re.search(r"\bcontra\s+" + re.escape(txt.split()[0]), txt, re.I):
+                continue   # ya está («anillo de resistencia» de «… a los elementos»), lleva +N, es una cita («Tomo de Magia, p. 5») o «piedra contra piedra»
             if re.match(r"(?i)pergamino", txt) and RE_PERGAMINO.search(t[m.start():m.end() + 40]):
                 continue
             puntos = -1 if DEBILES.match(txt) else 0
@@ -278,6 +297,16 @@ def detectar(parrafos, cat, fuente, excluir=()):
                 puntos -= 2
             if puntos >= 2:
                 poner(txt, p.pag, _frase(t, m.start(), m.end()), puntos)
+        # «la Espada de Khaboras», «una daga que detecta los muertos vivientes»: armas y reliquias con nombre o poder propio
+        for m in RE_PROPIO.finditer(t):
+            fr = _frase(t, m.start(), m.end())
+            if not d20 and not any(a <= m.start() < b for a, b in vistos) and not re.match(r"\s*\+\s?\d", t[m.end():]) and (m.group("poder") or RELIQUIA.search(fr)):
+                poner(m.group("obj"), p.pag, fr, 3)
+    # «El Ojo de Sanna»: un título con nombre de objeto y, debajo, qué hace
+    for p, q in zip(parrafos, parrafos[1:]):
+        m = re.fullmatch(rf"(?:\d+[.)]\s*)?(?i:el\s+|la\s+|los\s+|las\s+)?((?i:{PROPIOS})\s+(?i:de|del|de la)\s+[A-ZÁÉÍÓÚÑ].{{2,30}})", p.texto.strip()) if p.tipo == "titulo" else None
+        if m and q.tipo != "titulo" and RELIQUIA.search(q.texto):
+            n = m.group(1); poner(" ".join(w.lower() if w.lower() in ("de", "del", "la") else w.capitalize() for w in n.split()), p.pag, q.texto[:400], 3)
     return [e for e in encontrados.values() if e["puntos"] >= 2]
 
 
@@ -300,6 +329,11 @@ def equipo_pnj(texto, cat, fuente, pag):
     for parte in partes:
         parte = parte.strip(" .;")
         if not parte or len(parte) > 300 or re.fullmatch(r"(?i)(?:pociones|objetos|armas|pergaminos)\s+(?:adicionales|varias|diversas|m[aá]gic[oa]s)", parte):
+            continue
+        mp = re.match(r"(?i)(?:\d+\s+|varios\s+)?pergaminos?\s*\(([^)]+)\)$", parte)          # «3 Pergaminos (Dormir, Volar, Bola de Fuego)»
+        if mp and not re.search(r"\d", mp.group(1)):
+            for x in re.split(r"\s*,\s*|\s+y\s+", mp.group(1)):
+                doc, uuid = construir(cat, f"Pergamino de {x.strip()}", f"<p><em>Fuente: {fuente}, pág. {pag}.</em></p>"); out.append((doc, uuid, True))
             continue
         cuerpo = re.sub(r"\s*\(.*\)\s*", " ", parte).strip()
         nota = re.search(r"\((.*)\)", parte)

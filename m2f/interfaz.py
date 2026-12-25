@@ -3,7 +3,7 @@ y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; 
 import contextlib, json, os, re, shutil, sys, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import almacen, extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, biblioteca as bib
+from . import almacen, extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, reproceso, biblioteca as bib
 from .pagina import PAGINA
 from .foundry import PERMISO, slug, VISIBILIDAD
 from .registro import Registro
@@ -284,7 +284,7 @@ class Manejador(BaseHTTPRequestHandler):
             if partes == ["api", "proyectos"]:
                 return self._json({"proyectos": self._proyectos(), "papelera": len(self._papelera())})
             if partes == ["api", "ajustes"]:
-                return self._json({"visibilidad": bib.ajustes().get("visibilidad") or {}})
+                return self._json({"visibilidad": bib.ajustes().get("visibilidad") or {}, "reprocesar_solo": bool(bib.ajustes().get("reprocesar_solo"))})
             if partes == ["api", "espacio"]:
                 return self._json(almacen.espacio(self.servidor_carpeta, codex.CARPETA))
             if partes == ["api", "informe"]:
@@ -310,7 +310,7 @@ class Manejador(BaseHTTPRequestHandler):
             if partes == ["api", "papelera"]:
                 return self._json(self._papelera())
             if partes == ["api", "trabajos"]:
-                return self._json([{"id": k, **{x: t.get(x) for x in ("fase", "terminado", "error", "duracion", "progreso", "inicio", "liga")}, "titulo": t.get("titulo") or k,
+                return self._json([{"id": k, **{x: t.get(x) for x in ("fase", "terminado", "error", "duracion", "progreso", "inicio", "liga", "forzar")}, "titulo": t.get("titulo") or k,
                                     "proyecto": not t.get("liga") and bool(self._carpeta(k)), "mensajes": t["mensajes"][-200:]} for k, t in sorted(list(TRABAJOS.items()), key=lambda x: -x[1]["inicio"])])
             if partes[:2] == ["api", "portada"] and len(partes) == 3:
                 c = self._carpeta(partes[2])
@@ -511,6 +511,8 @@ class Manejador(BaseHTTPRequestHandler):
                     if r and not os.path.isdir(os.path.join(r, "modules")):
                         return self._json({"error": f"En «{r}» no hay ninguna carpeta «modules»: no parece la carpeta Data de Foundry."}, 400)
                     bib.guardar_ajustes({"foundry_data": r or None})
+                if "reprocesar_solo" in d:
+                    bib.guardar_ajustes({"reprocesar_solo": bool(d["reprocesar_solo"])})
                 if isinstance(d.get("visibilidad"), dict):
                     bib.guardar_ajustes({"visibilidad": {k: v for k, v in d["visibilidad"].items() if k in VISIBILIDAD and v in PERMISO}})
                 return self._json({"ok": True})
@@ -537,6 +539,16 @@ class Manejador(BaseHTTPRequestHandler):
                 _lanzar(pid, fuente, c, {"juego": pr.get("juego") or "aventuras", "para": pr.get("construir_para"), "ocr": "auto", "imagenes_on": True},
                         extra={k: pr[k] for k in ("codex", "crear", "descripcion", "portada") if pr.get(k)}, titulo=pr.get("titulo"))
                 return self._json({"id": pid})
+            if partes == ["api", "reprocesar"]:
+                d = self._datos(1 << 20); ps = self._proyectos()
+                if d.get("ids") is None:
+                    return self._json({"id": _reprocesar_atrasadas(ps)})
+                ps = [p for p in ps if p["id"] in d["ids"] and p["fuente"]]
+                if not ps:
+                    return self._json({"error": "No se encuentra el PDF del proyecto: súbelo otra vez"}, 404)
+                if any(not TRABAJOS.get(p["id"], {"terminado": True})["terminado"] for p in ps):
+                    return self._json({"error": "El proyecto ya se está convirtiendo"}, 409)
+                return self._json({"id": _reprocesar(ps, "reprocesar-" + ps[0]["id"], f"Reprocesar «{ps[0]['titulo']}»" if len(ps) == 1 else f"Reprocesar {len(ps)} aventuras", forzar=bool(d.get("forzar")))})
             if partes[:2] == ["api", "restaurar"] and len(partes) == 3:
                 n = urllib.parse.unquote(partes[2])
                 if n not in [x["nombre"] for x in self._papelera()]:
@@ -582,6 +594,8 @@ class Manejador(BaseHTTPRequestHandler):
                 msgs = []
                 with _en_turno():
                     hecho, _ = sistema.actualizar(forzar=bool(q.get("forzar")), progreso=lambda *a, **k: msgs.append(" ".join(map(str, a)).strip()))
+                if hecho and bib.ajustes().get("reprocesar_solo"):
+                    _reprocesar_atrasadas(self._proyectos())
                 return self._json({"mensajes": msgs, "actualizado": hecho})
             if partes[:2] == ["api", "actualizar_app"]:
                 msgs = []
@@ -773,14 +787,15 @@ class Manejador(BaseHTTPRequestHandler):
 
     def _proyectos(self):
         out = []
-        base = self.servidor_carpeta
+        base = self.servidor_carpeta; actual = reproceso.firma()
         for d in os.listdir(base):
             c = os.path.join(base, d); pj = os.path.join(c, "proyecto.json")
             if d.startswith(".") or not os.path.exists(pj):
                 continue
             try:
                 r = self._resumen(d, c, pj); z = self._zip(c); u = self._ultima(c) or {}
-                out.append({**r, "zip": bool(z), "pendiente": bool(z) and r["fecha"] > os.path.getmtime(z) + 1, "tipo": "mundo" if u.get("solo_mundo") else "modulo"})
+                out.append({**r, "zip": bool(z), "pendiente": bool(z) and r["fecha"] > os.path.getmtime(z) + 1, "tipo": "mundo" if u.get("solo_mundo") else "modulo",
+                            "atrasado": r["fuente"] and not r.get("estropeado") and reproceso.atrasado(c, actual)})
             except OSError:                       # se está moviendo o borrando ahora mismo
                 continue
         return sorted(out, key=lambda p: -p["fecha"])
@@ -885,6 +900,50 @@ def _construir_varios(proyectos, pid, titulo, biblioteca=None):
     return pid
 
 
+def _reprocesar(proyectos, pid, titulo, forzar=False):
+    """Pone al día varias aventuras, una detrás de otra, conservando lo cambiado en el editor. Las que ya estaban construidas se vuelven a construir."""
+    if pid in TRABAJOS and not TRABAJOS[pid]["terminado"]:
+        return pid
+    estado = {"fase": "Reprocesando", "mensajes": [], "terminado": False, "error": None, "inicio": time.time(), "titulo": titulo, "progreso": None}
+    TRABAJOS[pid] = estado
+    def lee(*a, **k):
+        if estado.get("cancelar"):
+            raise Cancelado()
+    def trabajo():
+        peores, fallos = [], []
+        try:
+            for k, p in enumerate(proyectos):
+                estado["fase"] = f"Reprocesando {k + 1} de {len(proyectos)}: {p['titulo']}" if len(proyectos) > 1 else "Reprocesando"
+                try:
+                    with _turno(estado, estado["fase"]):
+                        r = reproceso.reprocesar(p["carpeta"], progreso=lee, forzar=forzar)
+                        if r["aplicado"] and p.get("zip") and not p.get("pendiente"):
+                            co.construir(p["carpeta"], progreso=lambda *a, **kw: None)
+                    if r["cambia"] and not r["aplicado"]:
+                        peores.append(p); t = f"no se ha cambiado, porque se perdería: {', '.join(r['pierde'])}" + (f" (y se ganaría: {', '.join(r['gana'])})" if r["gana"] else "")
+                    else:
+                        t = "ya estaba bien, no cambia nada" if not r["cambia"] else "mejorada" + (f": {', '.join(r['gana'])} más" if r["gana"] else ", con correcciones en lo que ya había")
+                except Exception as e:  # noqa: BLE001  (una que falla no detiene las demás)
+                    fallos.append(p["titulo"]); t = f"ha fallado: {e}"
+                    if not isinstance(e, ex.ErrorPDF):
+                        almacen.anotar_error(f"reprocesar {p['titulo']}")
+                estado["mensajes"].append(f"{p['titulo']}: {t}")
+            if fallos:
+                estado["error"] = f"Han fallado {len(fallos)}: {', '.join(fallos)}"
+        except Cancelado:
+            estado["error"] = "Cancelado"
+        if peores and not estado["error"]:
+            estado["forzar"] = [p["id"] for p in peores]
+        estado["fase"] = "Listo"; estado["terminado"] = True; estado["duracion"] = round(time.time() - estado["inicio"])
+    threading.Thread(target=trabajo, daemon=True).start()
+    return pid
+
+
+def _reprocesar_atrasadas(proyectos):
+    ps = [p for p in proyectos if p["atrasado"]]
+    return _reprocesar(ps, "reprocesar", "Reprocesar " + (f"«{ps[0]['titulo']}»" if len(ps) == 1 else f"{len(ps)} aventuras")) if ps else None
+
+
 def preparar_codex(e, carpeta, opciones):
     """→ función que descarga una aventura del Códex y elige su PDF principal (el resto de PDF del paquete van a «extras»)."""
     def preparar(salida):
@@ -948,7 +1007,11 @@ def lanzar(carpeta=None, puerto=8765, abrir=True):
         raise RuntimeError("No hay ningún puerto libre entre %d y %d" % (puerto, puerto + 19))
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     print(f"marca2foundry: interfaz en {url}\n  proyectos en {carpeta}\n  (cierra esta ventana o pulsa Ctrl+C para salir)")
-    threading.Thread(target=sistema.comprobar_al_iniciar, kwargs={"progreso": lambda *a, **k: None}, daemon=True).start()
+    def al_iniciar():
+        sistema.comprobar_al_iniciar(progreso=lambda *a, **k: None)
+        if bib.ajustes().get("reprocesar_solo"):          # la aplicación o los compendios pueden ser más nuevos que la última vez
+            _reprocesar_atrasadas(Manejador.__new__(Manejador)._proyectos())
+    threading.Thread(target=al_iniciar, daemon=True).start()
     if abrir:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:

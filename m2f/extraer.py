@@ -346,6 +346,8 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     escribir(ruta, proyecto, indent=1)
     with open(os.path.join(salida, ".huella"), "w") as f:
         f.write(huella(ruta))
+    from . import reproceso
+    reproceso.anotar(salida, proyecto, **reproceso.firma(ref), ocr=ocr, imagenes=imagenes_on, pierde=None)
     reg.guardar()
     return proyecto
 

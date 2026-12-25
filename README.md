@@ -27,8 +27,8 @@ la página solo escucha en `127.0.0.1` y rechaza las órdenes que lleguen de otr
 - **Convertir**: suelta uno o varios PDF en cualquier parte de la página. Se hacen de uno en uno; cada trabajo muestra su progreso, se puede
   **cancelar** y sigue en marcha aunque recargues la página. Si ya hay un proyecto con ese nombre, pregunta antes de rehacerlo.
 - **Proyectos**: cada aventura con su portada y su estado (sin construir, **cambios sin construir**, módulo listo). **Editar** y **Construir** están
-  a la vista; en «…» están crear un mundo, instalar, descargar, actualizar los enlaces, **volver a extraer el PDF**, abrir la carpeta y la papelera.
-  Al volver a extraer, lo que hiciste en el editor queda en `proyecto-anterior.json`.
+  a la vista; en «…» están crear un mundo, instalar, descargar, actualizar los enlaces, **reprocesar conservando tus cambios**, **volver a extraer desde cero**, abrir la carpeta y la papelera.
+  Al volver a extraer desde cero, lo que hiciste en el editor queda en `proyecto-anterior.json`.
 - **Varias a la vez**: marca las casillas de las portadas para construir, instalar o borrar varios proyectos.
 - **Papelera**: lo borrado se puede deshacer al momento o restaurar después.
 - **Instalar en Foundry** usa la carpeta `Data` que encuentre o la que indiques, que se recuerda (se cambia en Ajustes).
@@ -197,7 +197,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.9.0 && git push origin v2.9.0
+git tag v2.10.0 && git push origin v2.10.0
 ```
 
 ### Ejecutar sin compilar
@@ -377,6 +377,17 @@ y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con
 Además de las fichas, se añaden las **criaturas del bestiario** que el texto cita con su número («1d4 gólems de piedra»), con la ficha del compendio, y los **personajes con
 nombre** de los que el módulo no da valores, con los de una persona corriente y lo que se cuenta de ellos. Son propuestas: quita las que no quieras en «PNJ y criaturas».
 Vuelve a extraer el PDF para aprovecharlo en proyectos anteriores (antes se guarda una copia).
+
+### Reprocesar con una versión mejor
+
+Cuando se actualizan la aplicación o los compendios del sistema, las aventuras ya convertidas pueden salir mejor. Un aviso en «Proyectos» dice cuáles se extrajeron
+con una versión anterior, y se pueden **reprocesar** de una vez, de una en una (en «…») o **solas**, en «Ajustes → Aventuras ya convertidas» (viene desactivado): se hace al abrir
+el programa y al actualizar los compendios.
+
+- Se vuelve a leer el PDF y se compara con lo que salió la otra vez. **Lo que cambiaste en el editor se queda**; lo demás se renueva. Lo que borraste vuelve excluido.
+- Si la versión nueva **pierde** algo (una ficha, una tabla, un tesoro, párrafos…), la aventura no se toca: se dice qué falta y tú decides si «Aplicar igualmente».
+- Lo que había se guarda en «Copias anteriores». Si el módulo estaba construido y al día, se construye otra vez; instalarlo en Foundry sigue siendo cosa tuya.
+- Hace falta el PDF en el ordenador. En las aventuras de antes de la 2.10 que ya editaste y de las que no queda copia sin tocar, solo se añade lo que falta y el diario no cambia.
 
 ### Copias, duplicados y otro ordenador
 

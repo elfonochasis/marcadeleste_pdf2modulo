@@ -61,7 +61,7 @@ def reemplazar_carpeta(origen, final, ignorar=("src",)):
 
 
 # ---------------------------------------------------------------- copias anteriores
-MOTIVOS = {"guardar": "antes de guardar", "extraer": "antes de volver a extraer el PDF", "volver": "antes de volver a otra copia", "enlaces": "antes de actualizar los enlaces"}
+MOTIVOS = {"guardar": "antes de guardar", "extraer": "antes de volver a extraer el PDF", "reprocesar": "antes de reprocesar la aventura", "volver": "antes de volver a otra copia", "enlaces": "antes de actualizar los enlaces"}
 
 
 def _copias(c):

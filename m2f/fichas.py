@@ -179,11 +179,24 @@ def _tras_alineamiento(v):
     return (m.group(1), m.group(2)) if m else (v, "")
 
 
+RE_HABILIDAD = re.compile(r"inmun|resisten|regenera|tirada|salvaci|\bdaño|asalto|\d*d\d|al d[ií]a\b|habilidad|especial|conjuro|[+-]\d|puntos de golpe|\b(?:PG|DG|TS|CA)\b", re.I)
+
+
+def _separar_relato(resto):
+    """→ (habilidades, relato). Las primeras frases con reglas (inmunidades, dados, salvaciones…) son de la criatura; desde la primera que no
+    las tiene, si queda un párrafo, es la aventura."""
+    if re.match(r"(?i)conjuros", resto):
+        return resto, ""
+    cortes = [0] + [m.end() for m in re.finditer(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑ¿¡«—])", resto)] + [len(resto)]
+    k = next((i for i, j in zip(cortes, cortes[1:]) if not RE_HABILIDAD.search(resto[i:j])), len(resto))
+    return (resto[:k].strip(), resto[k:]) if len(resto) - k > 80 else (resto, "")
+
+
 def partir_relato(texto):
     """Separa de la ficha el párrafo de la aventura que el PDF le pega detrás, sin salto. Devuelve (ficha, relato)."""
     m = re.search(r"\bAlineamiento\s*:?\s*", texto or ""); resto = _tras_alineamiento(texto[m.end():])[1] if m else ""
-    # shortcut: relato es lo que pasa de 200 letras y no son conjuros; si apareciera una habilidad así de larga, mirar sus verbos
-    return (texto[:-len(resto)].strip(), resto) if len(resto) > 200 and not re.match(r"(?i)conjuros", resto) else (texto, "")
+    relato = _separar_relato(resto)[1]
+    return (texto[:-len(relato)].strip(), relato) if relato else (texto, "")
 
 
 def _ataques(atq, dano, ba):
@@ -310,8 +323,8 @@ def analizar(texto, nombre="", previo=""):
     if re.match(r"(?i)conjuros", resto):       # «Conjuros (2/1): dormir (nivel 1), telaraña (nivel 2)» → «nivel 1: dormir; nivel 2: telaraña»
         resto, _, obj = resto.partition("Objetos mágicos:"); c["equipo"] = ", ".join(x for x in (c.get("equipo"), obj.strip(" .")) if x)
         c.setdefault("conj", re.sub(r"([^;()]+?)\s*\(nivel (\d)\)\s*[;,.]?\s*", r"nivel \2: \1; ", re.sub(r"^[^:]*:\s*", "", resto)).strip(" ;"))
-    elif resto and not partir_relato(texto)[1]:
-        c["esp"] = " ".join(x for x in (c.get("esp"), resto) if x)
+    elif resto:
+        c["esp"] = " ".join(x for x in (c.get("esp"), _separar_relato(resto)[0]) if x)
     mov_t = c.get("mov", "")
     car = {k.lower(): int(v) for k, v, *_ in CARACT.findall(previo + " " + texto)}
     if not car:

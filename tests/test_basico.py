@@ -230,6 +230,56 @@ class Competicion(unittest.TestCase):
         self.assertEqual((len(f["lotes"]), sum(e["pg"] for e in f["encuentros"]), f["hitos"][0]["enunciado"], f["criaturas"][-1]["id"]), (10, 20, "La torre está vacía", "c99"))
 
 
+class Reprocesar(unittest.TestCase):
+    """Volver a extraer con una versión mejor sin perder lo que se cambió en el editor."""
+    def pr(self, fichas=("Orco", "Trol"), **mas):
+        act = [{"incluir": True, "datos": {"nombre": n, "pag": 1, "pg": 5, "ficha": f"CA 5 {n}", "conjuros": ""}, "conjuros": [], "retrato": None} for n in fichas]
+        t = {"incluir": True, "nombre": "Rumores", "dado": "1d4", "pag": 2, "grupo": 0, "columna": "Rumor", "filas": [{"rango": [1, 4], "texto": "Hay un trol"}]}
+        dia = [{"nombre": "Uno", "pag": 1, "bloques": [{"t": "p", "html": "Un texto bastante largo de la primera página"}, {"t": "ficha", "actor": 1, "texto": "CA 5 Trol"}]},
+               {"nombre": "Dos", "pag": 2, "bloques": [{"t": "tabla", "grupo": 0}, {"t": "p", "html": "Otro texto bastante largo, el de la segunda página"}]}]
+        return {"titulo": "La cripta", "id_modulo": "marca-la-cripta", "version": "1.0.0", "actores": act, "objetos": [{"clave": "daga", "doc": {"name": "Daga"}}, {"clave": "maza", "doc": {"name": "Maza"}}], "tablas": [t],
+                "tablas_html": {"0": {"dado": "1d4", "columnas": ["Rumor"], "filas": []}}, "tesoros": [], "imagenes": [{"archivo": "a.webp", "pag": 1, "tipo": "mapa", "zonas": []}], "galeria": [], "diario": dia, "avisos": [], **mas}
+
+    def nuevo(self):
+        n = self.pr(("Goblin", "Orco", "Trol")); n["actores"][1]["datos"]["conjuros"] = "Dormir"; n["diario"][0]["bloques"][1]["actor"] = 2      # sale una criatura más y se corren los números
+        n["tablas"][0]["grupo"] = 3; n["tablas_html"] = {"3": n["tablas_html"]["0"]}; n["diario"][1]["bloques"][0]["grupo"] = 3; return n
+
+    def test_conserva_los_cambios(self):
+        from m2f.reproceso import fundir, comparar, _lim
+        b, m, n = self.pr(), self.pr(), self.nuevo(); self.assertEqual(_lim(fundir(b, b, n)), _lim(n))      # sin cambios del usuario, sale lo nuevo
+        m["titulo"] = "Mi cripta"; m["actores"][0]["datos"]["pg"] = 9; del m["objetos"][0]; m["tablas"].insert(0, {"nombre": "Mía", "dado": "1d4", "filas": [], "grupo": None}); m["_guardado"] = 1
+        for k, p in enumerate(m["diario"]):
+            p["uid"] = f"u{k}"
+        m["imagenes"][0].update(zonas=[{"clave": "1", "pagina": "u1"}], fichas=[{"actor": 1, "x": 0, "y": 0}])
+        m["diario"][1]["bloques"].append({"t": "p", "html": 'Ver <a data-ref="a:1">el trol</a> y <a data-ref="t:1">rumores</a>'}); m["diario"].insert(1, {"nombre": "Nueva", "uid": "z", "bloques": [{"t": "ficha", "actor": 0, "texto": ""}]})
+        x = fundir(b, m, n)
+        self.assertEqual((x["titulo"], x["id_modulo"]), ("Mi cripta", "marca-la-cripta")); self.assertEqual([(a["datos"]["nombre"], a["datos"]["pg"], a["datos"]["conjuros"]) for a in x["actores"]], [("Goblin", 5, ""), ("Orco", 9, "Dormir"), ("Trol", 5, "")])
+        self.assertEqual([p["nombre"] for p in x["diario"]], ["Uno", "Nueva", "Dos"]); self.assertEqual((x["diario"][1]["bloques"][0]["actor"], x["diario"][2]["bloques"][0]["grupo"]), (1, 3)); self.assertEqual(x["diario"][0]["bloques"][1]["actor"], 2)
+        t = next(k for k, q in enumerate(x["tablas"]) if q["nombre"] == "Rumores"); self.assertIn(f'"a:2">el trol</a> y <a data-ref="t:{t}"', x["diario"][2]["bloques"][-1]["html"]); self.assertIn("Mía", [q["nombre"] for q in x["tablas"]])
+        self.assertEqual((x["imagenes"][0]["zonas"][0]["pagina"], x["imagenes"][0]["fichas"][0]["actor"]), ("u1", 2)); self.assertEqual([o.get("incluir", True) for o in x["objetos"]], [False, True])      # lo borrado vuelve excluido
+        self.assertEqual(_lim(fundir(n, x, n)), _lim(x)); self.assertEqual(comparar(b, n)[0], ["1 ficha"]); self.assertEqual(comparar(n, b)[1], ["la ficha de Goblin"])
+        x = self.pr(); x["diario"][1]["bloques"].pop(); self.assertEqual(comparar(b, x)[1], ["1 párrafo del texto"])
+
+    def test_sin_la_extraccion_anterior_no_se_toca_nada_escrito(self):
+        from m2f.reproceso import fundir
+        m = self.pr(); m["actores"][0]["datos"]["pg"] = 9; m["diario"][0]["bloques"][0]["html"] = "Lo mío"; x = fundir(None, m, self.nuevo())
+        self.assertEqual([(a["datos"]["nombre"], a["datos"]["pg"], a["datos"]["conjuros"]) for a in x["actores"]], [("Goblin", 5, ""), ("Orco", 9, "Dormir"), ("Trol", 5, "")])
+        self.assertEqual((x["diario"][0]["bloques"][0]["html"], x["diario"][0]["bloques"][1]["actor"], x["diario"][1]["bloques"][0]["grupo"], len(x["diario"])), ("Lo mío", 2, 3, 2))
+
+    def test_si_pierde_algo_no_se_aplica_solo(self):
+        from unittest import mock
+        from m2f import almacen, reproceso as r
+        with tempfile.TemporaryDirectory() as t:
+            pj = os.path.join(t, "proyecto.json"); almacen.escribir(os.path.join(t, "a.pdf"), b"x"); almacen.escribir(pj, self.pr(fuente="a.pdf"))
+            def falso(pdf, salida, **k):
+                os.makedirs(salida); almacen.escribir(os.path.join(salida, "proyecto.json"), self.pr(("Orco",)))
+            f = {"app": "9", "sistema": "s"}
+            with mock.patch.object(r.ex, "extraer", falso), mock.patch.object(r.informe, "generar"), mock.patch.object(r, "firma", lambda ref=None: f), mock.patch.object(r.sistema, "cargar_referencia", lambda: {}):
+                self.assertTrue(r.atrasado(t, f)); antes = open(pj, "rb").read(); x = r.reprocesar(t); self.assertEqual((x["pierde"], x["aplicado"]), (["la ficha de Trol"], False))
+                self.assertEqual(open(pj, "rb").read(), antes); self.assertFalse(r.atrasado(t, f)); self.assertFalse(os.path.exists(os.path.join(t, ".reproceso")))
+                self.assertTrue(r.reprocesar(t, forzar=True)["aplicado"]); self.assertEqual(len(almacen.leer(pj)["actores"]), 1); self.assertEqual(almacen.historial(t)[0]["fichas"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -673,6 +723,9 @@ class LecturaEnVozAlta(unittest.TestCase):
         a = analizar(base + "Neutral. Inmune a armas normales o +1", "Gólem"); self.assertEqual((a["alineamiento"], a["especial"]), ("Neutral", "Inmune a armas normales o +1"))
         r = "Si los aventureros hablan con ella, les dejará pasar. " * 5
         a = analizar(base + "Neutral " + r, "Bárbara"); self.assertEqual((a["alineamiento"], a["especial"]), ("Neutral", "")); self.assertEqual(partir_relato(base + "Neutral " + r), (base + "Neutral", r))
+        h = "Regenera 3 PG por asalto. " + "Es inmune al fuego y a los golpes de armas que no sean mágicas, y resiste el frío con una tirada de salvación. " * 3      # larga, pero son reglas: se queda en la ficha
+        self.assertEqual(analizar(base + "Caótico. " + h, "Trol")["especial"], h.strip()); self.assertEqual(partir_relato(base + "Caótico. " + h)[1], "")
+        a = analizar(base + "Caótico. Regenera 3 PG por asalto. " + r, "Trol"); self.assertEqual(a["especial"], "Regenera 3 PG por asalto."); self.assertEqual(partir_relato(base + "Caótico. Regenera 3 PG por asalto. " + r)[1], r)
         self.assertEqual(partir_relato(base + "Legal bueno"), (base + "Legal bueno", ""))
 
     def test_nombres_y_cantidades(self):

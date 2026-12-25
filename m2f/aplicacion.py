@@ -58,7 +58,7 @@ def ultima_version(timeout=10):
         d = _get(f"https://api.github.com/repos/{REPO_APP}/releases/latest", timeout)
         return {"version": d["tag_name"].lstrip("vV"), "etiqueta": d["tag_name"], "notas": d.get("body") or "", "fecha": (d.get("published_at") or "")[:10],
                 "url": d.get("html_url"), "origen": "release",
-                "recursos": [{"nombre": a["name"], "url": a["browser_download_url"], "tam": a.get("size", 0)} for a in d.get("assets", [])]}
+                "recursos": [{"nombre": a["name"], "url": a["browser_download_url"], "tam": a.get("size", 0), "sha256": (a.get("digest") or "").removeprefix("sha256:")} for a in d.get("assets", [])]}
     except Exception:  # noqa: BLE001
         texto = _get(f"https://raw.githubusercontent.com/{REPO_APP}/{RAMA_APP}/marca2foundry.py", timeout, binario=True).decode("utf-8")
         m = re.search(r'VERSION\s*=\s*"([^"]+)"', texto)
@@ -116,6 +116,9 @@ def actualizar(progreso=print, timeout=120):
             return {"ok": False, "mensaje": "La última versión no trae ejecutable para este sistema."}
         progreso(f"Descargando {rec['nombre']}…")
         datos = _get(rec["url"], timeout, binario=True)
+        import hashlib
+        if (rec["tam"] and len(datos) != rec["tam"]) or (rec.get("sha256") and hashlib.sha256(datos).hexdigest() != rec["sha256"]):
+            return {"ok": False, "mensaje": "La descarga no coincide con la publicada en GitHub (puede haberse cortado). No se ha cambiado nada: vuelve a intentarlo."}
         destino = os.path.join(USUARIO, "actualizacion")
         shutil.rmtree(destino, ignore_errors=True); os.makedirs(destino)
         zipfile.ZipFile(io.BytesIO(datos)).extractall(destino)
@@ -215,4 +218,6 @@ def reiniciar_proceso():
     """Vuelve a lanzar el programa con los mismos argumentos (código actualizado)."""
     time.sleep(0.5)
     args = [a for a in sys.argv if a != "--no-abrir"] + ["--no-abrir"]
+    if os.name == "nt":          # en Windows, execv parte las rutas con espacios y deja la consola sin dueño
+        subprocess.Popen([sys.executable] + args, close_fds=True); os._exit(0)
     os.execv(sys.executable, [sys.executable] + args)

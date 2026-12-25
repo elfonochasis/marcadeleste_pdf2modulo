@@ -316,12 +316,7 @@ def equipo_pnj(texto, cat, fuente, pag):
         if len(nombre) < 3 or re.fullmatch(r"(?i)(?:poci[oó]n|pociones|objetos?|armas?|pergaminos?)\s+(?:adicionales|varias|diversas|m[aá]gic[oa]s)", nombre):
             continue
         desc = (f"<p>{nota.group(1)}</p>" if nota else "") + f"<p><em>Fuente: {fuente}, pág. {pag}.</em></p>"
-        danio = None
-        if nota:
-            dm = DADO.search(nota.group(1))
-            if dm and not re.search(r"cura|recupera", nota.group(1), re.I):
-                danio = f"{dm.group(1) or 1}d{dm.group(2)}"
-        doc, uuid = construir(cat, nombre + (f" +{b}" if b else ""), desc, b, None)
+        doc, uuid = construir(cat, nombre + (f" +{b}" if b else ""), desc, b)
         if doc["type"] in ("weapon", "armor", "equipment"):
             doc["system"]["equipped"] = True
         doc["system"]["quantity"] = cant

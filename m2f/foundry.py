@@ -1,11 +1,21 @@
 """Generación de los documentos de Foundry (v13/v14, sistema «marca-del-este») y del módulo con sus compendios."""
-import copy, hashlib, html, json, os, re, shutil, subprocess, zipfile
+import math, copy, hashlib, html, json, os, re, shutil, subprocess, zipfile
 from .externos import binario
 from .fichas import gsave, SK, norm
 
 SYS = "marca-del-este"
 GI = "systems/marca-del-este/icons/gi"
-STATS = {"systemId": SYS, "systemVersion": "0.15.0", "coreVersion": "13"}
+STATS = {"systemId": SYS, "systemVersion": "0.15.0", "coreVersion": "13.351"}      # formato de la 13: la 14 lo migra al abrirlo, y ya lleva dentro lo que la 14 cambia
+COMPAT = {"minimum": "13", "verified": "14"}
+NIVEL0 = "defaultLevel0000"           # el nivel que Foundry 14 da a una escena de una sola planta
+PERMISO = {"oculto": 0, "limitado": 1, "visible": 2}
+VISIBILIDAD = {"actores": "oculto", "objetos": "oculto", "diario": "oculto", "laminas": "oculto", "tablas": "oculto", "escenas": "oculto", "portada": "visible", "fichas": "oculto"}
+
+
+def visibilidad(pr, tipo, elem=None):
+    """Lo que ven los jugadores de un elemento: lo suyo si se ha elegido, y si no, lo de su tipo («oculto», «limitado» o «visible»)."""
+    v = (elem or {}).get("ver") or (pr.get("visibilidad") or {}).get(tipo)
+    return v if v in PERMISO else VISIBILIDAD[tipo]
 IMG = {"criatura": f"{GI}/monster/fanged-skull.svg", "pnj": f"{GI}/species/swordman.svg", "weapon": f"{GI}/weapon/broadsword.svg",
        "armor": f"{GI}/armor/chest-armor.svg", "equipment": f"{GI}/equipment/backpack.svg", "consumable": f"{GI}/consumable/round-bottom-flask.svg",
        "tabla": "icons/svg/d20-grey.svg", "diario": "icons/svg/book.svg"}
@@ -45,6 +55,18 @@ def desfase(cuad):
     return tuple(out)
 
 
+# tipo de muro del editor → (luz, movimiento, visión, sonido, puerta) de Foundry: 0 deja pasar, 10 lo limita, 20 lo impide
+TIPOS_MURO = {"muro": (20, 20, 20, 20, 0), "puerta": (20, 20, 20, 20, 1), "secreta": (20, 20, 20, 20, 2), "ventana": (0, 20, 0, 20, 0),
+              "terreno": (10, 20, 10, 0, 0), "invisible": (0, 20, 0, 0, 0), "etereo": (20, 0, 20, 0, 0)}
+
+
+def origen_mapa(sc, cuad):
+    """Posición (px de la escena) de la esquina superior izquierda del mapa: margen de la escena más el ajuste de la cuadrícula."""
+    g, pad = sc["grid"]["size"], sc.get("padding", 0)
+    dx, dy = desfase(cuad or {})
+    return math.ceil(pad * sc["width"] / g) * g + dx, math.ceil(pad * sc["height"] / g) * g + dy
+
+
 class Modulo:
     def __init__(self, proyecto, ref=None):
         self.pr = proyecto
@@ -52,7 +74,6 @@ class Modulo:
         self.avisos_formato = set()
         self.id = proyecto["id_modulo"]
         self.juego = proyecto.get("juego", "aventuras")
-        t = slug(proyecto["titulo"], 24)
         self.packs = {"diarios": ("JournalEntry", "Diarios"), "actores": ("Actor", "PNJ y criaturas"), "objetos": ("Item", "Objetos"),
                       "tablas": ("RollTable", "Tablas aleatorias"), "escenas": ("Scene", "Escenas y mapas"), "aventura": ("Adventure", "Aventura (importar todo)")}
         self.docs = {k: [] for k in self.packs}
@@ -160,7 +181,7 @@ class Modulo:
                "folder": self.carpeta("actores", "PNJ" if pnj else "Criaturas"), "sort": 0,
                "prototypeToken": {"name": d["nombre"], "actorLink": pnj, "disposition": 0 if pnj else -1, "displayName": 20, "displayBars": 20,
                                   "bar1": {"attribute": "hp"}, "texture": {"src": token_img}, "ring": {"enabled": bool(a.get("token"))}},
-               "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": d.get("pag")}}, "_stats": STATS, "_key": f"!actors!{_id}"}
+               "ownership": {"default": PERMISO[visibilidad(self.pr, "actores", a)]}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": d.get("pag")}}, "_stats": STATS, "_key": f"!actors!{_id}"}
         self.docs["actores"].append(doc)
         return doc
 
@@ -243,7 +264,7 @@ class Modulo:
         o["_id"] = _id
         carpeta = o.get("carpeta") or {"weapon": "Armas", "armor": "Armaduras", "consumable": "Consumibles"}.get(doc["type"], "Objetos maravillosos")
         doc.update({"_id": _id, "img": doc.get("img") or IMG.get(doc["type"], IMG["equipment"]), "effects": doc.get("effects", []), "folder": self.carpeta("objetos", carpeta),
-                    "sort": 0, "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": o.get("pag"), **({"origen": o["uuid_ref"]} if o.get("uuid_ref") else {})}},
+                    "sort": 0, "ownership": {"default": PERMISO[visibilidad(self.pr, "objetos", o)]}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": o.get("pag"), **({"origen": o["uuid_ref"]} if o.get("uuid_ref") else {})}},
                     "_stats": STATS, "_key": f"!items!{_id}"})
         doc["system"]["ruleset"] = self.juego
         doc["system"] = self._plantilla(f"Item.{doc['type']}", doc["system"])
@@ -273,7 +294,7 @@ class Modulo:
                 r.update({"type": "document", "documentUuid": uuid, "name": texto[:250], "description": desc})
             resultados.append(r)
         doc = {"_id": _id, "name": t["nombre"], "img": IMG["tabla"], "description": t.get("descripcion", ""), "results": resultados,
-               "formula": t["dado"], "replacement": True, "displayRoll": True, "folder": None, "sort": 0, "ownership": {"default": 0},
+               "formula": t["dado"], "replacement": True, "displayRoll": True, "folder": None, "sort": 0, "ownership": {"default": PERMISO[visibilidad(self.pr, "tablas", t)]},
                "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": t.get("pag")}}, "_stats": STATS, "_key": f"!tables!{_id}"}
         self.docs["tablas"].append(doc)
         return doc
@@ -284,10 +305,10 @@ class Modulo:
         im["_id"] = _id
         src = f"{ruta_assets}/{im['archivo']}"
         cuad = im.get("cuadricula") or {}
-        dx, dy = desfase(cuad)
+        dx, dy = desfase(cuad)               # Foundry resta el desplazamiento: escena = margen − desplazamiento
         es = im.get("escena") or {}          # ajustes de la escena elegidos en el editor
         doc = {"_id": _id, "name": im["nombre"], "active": False, "navigation": bool(es.get("navegacion")), "navName": es.get("nombre_nav") or "", "thumb": f"{ruta_assets}/thumbs/{im['archivo']}",
-               "background": {"src": src, "fit": "fill", "anchorX": 0.5, "anchorY": 0.5, "offsetX": dx, "offsetY": dy, "scaleX": 1, "scaleY": 1, "rotation": 0, "tint": "#ffffff", "alphaThreshold": 0},
+               "background": {"src": src, "fit": "fill", "anchorX": 0.5, "anchorY": 0.5, "offsetX": -dx, "offsetY": -dy, "scaleX": 1, "scaleY": 1, "rotation": 0, "tint": "#ffffff", "alphaThreshold": 0},
                "width": round(im["ancho"] * cuad.get("escala", 1)), "height": round(im["alto"] * cuad.get("escala", 1)), "padding": es.get("padding", 0.1), "backgroundColor": es.get("fondo") or "#1e1e1e",
                "grid": {"type": cuad.get("tipo", 1), "size": cuad.get("tam", 100), "style": "solidLines", "thickness": 1, "color": "#000000",
                         "alpha": cuad.get("opacidad", 0), "distance": cuad.get("distancia", 1.5), "units": cuad.get("unidades", "m")},
@@ -295,17 +316,74 @@ class Modulo:
                "environment": {"globalLight": {"enabled": es.get("luz_global", True)}, "darknessLevel": float(es.get("oscuridad", 0) or 0)},
                "drawings": [], "tokens": [], "lights": [], "notes": [], "sounds": [], "regions": [], "templates": [], "tiles": [], "walls": [],
                "journal": None, "journalEntryPage": None, "playlist": None, "playlistSound": None, "weather": "", "folder": None, "sort": 0,
-               "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": im.get("pag")}}, "_stats": STATS, "_key": f"!scenes!{_id}"}
+               "ownership": {"default": PERMISO[visibilidad(self.pr, "escenas", im)]}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": im.get("pag")}}, "_stats": STATS, "_key": f"!scenes!{_id}"}
+        self._para_la_14(doc)
+        self._muros_y_luces(doc, im, cuad)
         self.docs["escenas"].append(doc)
         return doc
 
+    @staticmethod
+    def _para_la_14(doc):
+        """Foundry 14 guarda la imagen de la escena en un nivel y cambia los campos de niebla y desplazamiento. La 13 ignora estos."""
+        fo = doc["background"]
+        doc.update({"initialLevel": NIVEL0, "shiftX": fo["offsetX"], "shiftY": fo["offsetY"],
+                    "levels": [{"_id": NIVEL0, "name": doc["name"], "elevation": {"bottom": 0, "top": None}, "background": {"src": fo["src"], "color": doc["backgroundColor"], "tint": "#ffffff", "alphaThreshold": 0},
+                                "foreground": {"src": None, "tint": "#ffffff", "alphaThreshold": 0}, "fog": {"src": None}, "textures": {"anchorX": 0.5, "anchorY": 0.5, "fit": "fill", "scaleX": 1, "scaleY": 1},
+                                "visibility": {"levels": []}, "sort": 0, "flags": {}, "_key": f"!scenes.levels!{doc['_id']}.{NIVEL0}"}]})
+        doc["fog"]["mode"] = 1 if doc["fog"]["exploration"] else 0
+
+    def escena_portada(self, src, ancho, alto, fondo):
+        """Escena de bienvenida: la portada sin cuadrícula, sin niebla y sin visión. En un mundo es la escena activa."""
+        _id = mkid(self.id, "escena", "portada"); k = min(1.0, 1500 / alto)       # la escena mide menos que la imagen: cabe entera en la pantalla y sigue nítida al acercarse
+        ancho, alto = round(ancho * k), round(alto * k)
+        doc = {"_id": _id, "name": self.pr["titulo"], "active": False, "navigation": True, "navOrder": 0, "navName": "", "thumb": src,
+               "background": {"src": src, "fit": "fill", "anchorX": 0.5, "anchorY": 0.5, "offsetX": 0, "offsetY": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "tint": "#ffffff", "alphaThreshold": 0},
+               "width": ancho, "height": alto, "padding": 0, "backgroundColor": fondo, "grid": {"type": 0, "size": 100, "style": "solidLines", "thickness": 1, "color": "#000000", "alpha": 0, "distance": 1.5, "units": "m"},
+               "tokenVision": False, "fog": {"exploration": False}, "environment": {"globalLight": {"enabled": True}, "darknessLevel": 0},
+               "drawings": [], "tokens": [], "lights": [], "notes": [], "sounds": [], "regions": [], "templates": [], "tiles": [], "walls": [],
+               "journal": None, "journalEntryPage": None, "playlist": None, "playlistSound": None, "weather": "", "folder": None, "sort": -100000,
+               "ownership": {"default": PERMISO[visibilidad(self.pr, "portada")]}, "flags": {"marca2foundry": {"inicial": True}}, "_stats": STATS, "_key": f"!scenes!{_id}"}
+        self._para_la_14(doc)
+        self.docs["escenas"].insert(0, doc)
+        return doc
+
+    def _muros_y_luces(self, doc, im, cuad):
+        """Muros, puertas y luces dibujados en el editor de mapas (coordenadas de 0 a 1 sobre la imagen)."""
+        px, py = origen_mapa(doc, cuad); W, H, sid = doc["width"], doc["height"], doc["_id"]
+        for k, m in enumerate(im.get("muros") or []):
+            try:
+                c = [round(px + float(m["x1"]) * W), round(py + float(m["y1"]) * H), round(px + float(m["x2"]) * W), round(py + float(m["y2"]) * H)]
+            except (KeyError, TypeError, ValueError):
+                continue
+            if c[:2] == c[2:]:
+                continue
+            luz, mover, vista, sonido, puerta = TIPOS_MURO.get(m.get("tipo") or "muro", TIPOS_MURO["muro"])
+            mid = mkid(sid, "muro", k)
+            doc["walls"].append({"_id": mid, "c": c, "light": luz, "move": mover, "sight": vista, "sound": sonido, "dir": 0, "door": puerta,
+                                 "ds": {"abierta": 1, "cerrojo": 2}.get(m.get("estado"), 0) if puerta else 0,
+                                 "threshold": {"light": None, "sight": None, "sound": None, "attenuation": False}, "flags": {}, "_key": f"!scenes.walls!{sid}.{mid}"})
+        for k, l in enumerate(im.get("luces") or []):
+            try:
+                x, y, radio = float(l["x"]), float(l["y"]), max(0.0, float(l.get("radio") or 0))
+            except (KeyError, TypeError, ValueError):
+                continue
+            lid = mkid(sid, "luz", k)
+            anim = l.get("animacion") or None
+            doc["lights"].append({"_id": lid, "x": round(px + x * W), "y": round(py + y * H), "elevation": 0, "rotation": 0, "walls": True, "vision": False, "hidden": bool(l.get("apagada")),
+                                  "config": {"negative": False, "priority": 0, "alpha": 0.4, "angle": 360, "bright": round(min(radio, float(l.get("brillante") or 0)), 2), "dim": round(radio, 2),
+                                             "color": l.get("color") or None, "coloration": 1, "attenuation": 0.5, "luminosity": 0.5, "saturation": 0, "contrast": 0, "shadows": 0,
+                                             "animation": {"type": anim, "speed": 3, "intensity": 3, "reverse": False}, "darkness": {"min": 0, "max": 1}},
+                                  "flags": {}, "_key": f"!scenes.lights!{sid}.{lid}"})
+
     # ---------- diarios ----------
-    def diario(self, nombre, paginas, carpeta=None, orden=0):
+    def diario(self, nombre, paginas, carpeta=None, orden=0, ver="oculto"):
+        """`ver`: lo que ven los jugadores. Una página puede llevar el suyo; entonces todas lo llevan escrito, para que ninguna herede de más."""
+        propias = any(pg.get("ver") in PERMISO for pg in paginas)
         _id = mkid(self.id, "diario", nombre)
         pags = []
         for k, pg in enumerate(paginas):
             pid = mkid(_id, k, pg["nombre"])
-            base = {"_id": pid, "name": pg["nombre"][:250], "title": {"show": True, "level": 1}, "sort": (k + 1) * 100000, "ownership": {"default": -1},
+            base = {"_id": pid, "name": pg["nombre"][:250], "title": {"show": not pg.get("sin_titulo"), "level": max(1, min(3, int(pg.get("nivel") or 1)))}, "sort": (k + 1) * 100000, "ownership": {"default": PERMISO[pg["ver"] if pg.get("ver") in PERMISO else ver] if propias else -1},
                     "flags": {}, "system": {}, "_stats": STATS, "_key": f"!journal.pages!{_id}.{pid}", "video": {"controls": True, "volume": 0.5}, "src": None, "image": {}}
             if pg.get("tipo") == "image":
                 base.update({"type": "image", "src": pg["src"], "image": {"caption": pg.get("leyenda", "")}, "text": {"format": 1, "content": ""}})
@@ -313,7 +391,7 @@ class Modulo:
                 base.update({"type": "text", "text": {"format": 1, "content": pg["html"]}})
             pags.append(base)
         doc = {"_id": _id, "name": nombre, "pages": pags, "folder": self.carpeta("diarios", carpeta) if carpeta else None, "sort": orden, "categories": [],
-               "ownership": {"default": 0}, "flags": {SYS: {"fuente": self.pr["titulo"]}}, "_stats": STATS, "_key": f"!journal!{_id}"}
+               "ownership": {"default": max([PERMISO[ver]] + ([min(1, x["ownership"]["default"]) for x in pags] if propias else []))}, "flags": {SYS: {"fuente": self.pr["titulo"]}}, "_stats": STATS, "_key": f"!journal!{_id}"}
         self.docs["diarios"].append(doc)
         return doc
 
@@ -325,7 +403,7 @@ class Modulo:
         _id = mkid(self.id, "aventura")
         def limpiar(d):
             d = copy.deepcopy(d); d.pop("_key", None)
-            for k in ("items", "pages", "results", "notes", "tokens"):
+            for k in ("items", "pages", "results", "notes", "tokens", "walls", "lights", "levels"):
                 for e in d.get(k, []) or []:
                     e.pop("_key", None)
             return d
@@ -358,22 +436,23 @@ class Modulo:
                 nombre = re.sub(r"[^\w\-]+", "_", doc["name"])[:60] + "." + doc["_id"] + (".carpeta" if doc["_key"].startswith("!folders") else "") + ".json"
                 with open(os.path.join(d, nombre), "w", encoding="utf-8") as f:
                     json.dump(doc, f, ensure_ascii=False, indent=1)
+            # un compendio se abre entero o no se abre: vale lo del documento más reservado
             packs.append({"name": k, "label": etiqueta, "type": tipo, "path": f"packs/{k}", "system": SYS,
-                          "ownership": {"PLAYER": "NONE" if k in ("aventura", "diarios", "actores", "escenas", "tablas") else "OBSERVER", "ASSISTANT": "OWNER"}})
+                          "ownership": {"PLAYER": "NONE" if k == "aventura" else ("NONE", "LIMITED", "OBSERVER")[min([d["ownership"]["default"] for d in docs] + [x["ownership"]["default"] for d in docs for x in d.get("pages", []) if x["ownership"]["default"] >= 0])], "ASSISTANT": "OWNER"}})
             usados.append(k)
         if assets_origen and os.path.isdir(assets_origen):
-            # la galería (todas las imágenes del PDF) solo se copia en lo que usa el módulo (retratos elegidos en el editor)
+            # la galería (todas las imágenes del PDF) y las imágenes propias solo se copian en lo que usa el módulo
             shutil.copytree(assets_origen, os.path.join(destino, "assets"),
-                            ignore=lambda d, n: ["galeria"] if os.path.samefile(d, assets_origen) and "galeria" in n else [])
+                            ignore=lambda d, n: ["galeria", "propias"] if os.path.samefile(d, assets_origen) or os.path.basename(d) == "thumbs" else [])
             texto = json.dumps(self.docs, ensure_ascii=False)
-            for rel in set(re.findall(r"/assets/(galeria/[^\s\"']+?\.webp)", texto)):
+            for rel in set(re.findall(r"/assets/((?:thumbs/)?(?:galeria|propias)/[^\s\"']+?\.webp)", texto)):
                 o = os.path.join(assets_origen, rel)
                 if os.path.exists(o):
                     os.makedirs(os.path.dirname(os.path.join(destino, "assets", rel)), exist_ok=True)
                     shutil.copy2(o, os.path.join(destino, "assets", rel))
         manifest = {"id": self.id, "title": self.pr["titulo"], "description": f"<p>Compendio generado automáticamente a partir del PDF «{esc(os.path.basename(self.pr.get('fuente', '')))}» para el sistema La Marca del Este.</p>",
                     "version": self.pr.get("version", "1.0.0"), "authors": [{"name": autor or "marca2foundry"}],
-                    "compatibility": {"minimum": "13", "verified": "14"},
+                    "compatibility": COMPAT,
                     "relationships": {"systems": [{"id": SYS, "type": "system", "compatibility": {"minimum": "0.15.0"}}]},
                     "packs": packs, "packFolders": [{"name": self.pr["titulo"], "sorting": "m", "color": "#8a2a22", "packs": usados}],
                     "flags": {"marca2foundry": {"juego": self.juego, "codex": (self.pr.get("codex") or {}).get("slug")}}}
@@ -381,9 +460,17 @@ class Modulo:
             manifest["description"] = self.pr["_descripcion_html"] + manifest["description"]
         if self.pr.get("_portada_url") and self.pr["_portada_url"].startswith("modules/"):
             manifest["media"] = [{"type": "cover", "url": self.pr["_portada_url"]}]
+        manifest["styles"] = [estilos(destino)]
         with open(os.path.join(destino, "module.json"), "w", encoding="utf-8") as f:
             json.dump(manifest, f, ensure_ascii=False, indent=2)
         return manifest
+
+
+def estilos(destino):
+    """Copia la hoja de estilo de los diarios en el módulo, el mundo o la biblioteca. → ruta para el manifiesto"""
+    from .sistema import RAIZ
+    os.makedirs(os.path.join(destino, "styles"), exist_ok=True); shutil.copy2(os.path.join(RAIZ, "data", "diario.css"), os.path.join(destino, "styles", "diario.css"))
+    return "styles/diario.css"
 
 
 def compilar(destino, raiz_herramienta, origen=None, salida=None):
@@ -405,12 +492,13 @@ def compilar(destino, raiz_herramienta, origen=None, salida=None):
 
 
 def empaquetar(destino, zip_ruta):
-    with zipfile.ZipFile(zip_ruta, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(zip_ruta + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
         raiz = os.path.basename(destino.rstrip("/"))
         for base, dirs, files in os.walk(destino):
             if os.path.relpath(base, destino).startswith("src"):
                 continue
             for f in files:
                 full = os.path.join(base, f)
-                z.write(full, os.path.join(raiz, os.path.relpath(full, destino)))
+                z.write(full, os.path.join(raiz, os.path.relpath(full, destino)), zipfile.ZIP_STORED if f.endswith((".webp", ".png", ".jpg")) else None)      # las imágenes ya van comprimidas
+    os.replace(zip_ruta + ".tmp", zip_ruta)
     return zip_ruta

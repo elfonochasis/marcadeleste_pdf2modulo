@@ -7,7 +7,7 @@ Hay una biblioteca para Aventuras en la Marca del Este y otra para Crónicas de 
 import glob, json, os, re, shutil, time
 from html import escape as esc
 
-from .foundry import mkid, STATS, SYS
+from .foundry import COMPAT, mkid, STATS, SYS
 
 CARPETA = os.path.join(os.path.expanduser("~"), ".marca2foundry", "biblioteca")
 AJUSTES = os.path.join(os.path.expanduser("~"), ".marca2foundry", "ajustes.json")
@@ -25,10 +25,10 @@ def ajustes():
 
 
 def guardar_ajustes(cambios):
-    a = {**ajustes(), **cambios}
-    os.makedirs(os.path.dirname(AJUSTES), exist_ok=True)
-    with open(AJUSTES, "w", encoding="utf-8") as f:
-        json.dump(a, f, ensure_ascii=False, indent=1)
+    from .almacen import escribir, CANDADO
+    with CANDADO:
+        a = {**ajustes(), **cambios}
+        os.makedirs(os.path.dirname(AJUSTES), exist_ok=True); escribir(AJUSTES, a, indent=1)
     return a
 
 
@@ -118,6 +118,8 @@ def quitar(juego, mid):
 
 
 def _quitar_archivos(base, mid):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_\-]*", mid or ""):      # el id forma la ruta que se borra
+        raise ValueError(f"«{mid}» no es el id de una aventura")
     for pack in PACKS:
         shutil.rmtree(os.path.join(base, "src", "packs", pack, mid), ignore_errors=True)
     shutil.rmtree(os.path.join(base, "assets", mid), ignore_errors=True)
@@ -127,26 +129,28 @@ def _escribir(base, juego, ind):
     bid = id_biblioteca(juego)
     ind["version"] = _version_siguiente(ind.get("version"))
     os.makedirs(base, exist_ok=True)
-    with open(os.path.join(base, "indice.json"), "w", encoding="utf-8") as f:
-        json.dump(ind, f, ensure_ascii=False, indent=1)
+    from .almacen import escribir
+    escribir(os.path.join(base, "indice.json"), ind, indent=1)
     packs, usados = [], []
     for pack, (tipo, etiqueta) in PACKS.items():
         d = os.path.join(base, "src", "packs", pack)
         if os.path.isdir(d) and any(os.listdir(d)):
             packs.append({"name": pack, "label": etiqueta, "type": tipo, "path": f"packs/{pack}", "system": SYS,
-                          "ownership": {"PLAYER": "NONE" if pack in ("aventura", "diarios", "actores", "escenas", "tablas") else "OBSERVER", "ASSISTANT": "OWNER"}})
+                          "ownership": {"PLAYER": "NONE", "ASSISTANT": "OWNER"}})
             usados.append(pack)
     lista = "".join(f"<li>{esc(a['titulo'])}</li>" for a in sorted(ind["aventuras"].values(), key=lambda a: a["titulo"]))
     manifest = {"id": bid, "title": TITULO.get(juego, TITULO["aventuras"]),
                 "description": f"<p>Todas las aventuras convertidas con marca2foundry, cada una en su carpeta de cada compendio "
                                f"(o completa desde el compendio «Aventuras»).</p><ul>{lista}</ul>",
-                "version": ind["version"], "authors": [{"name": "marca2foundry"}], "compatibility": {"minimum": "13", "verified": "14"},
+                "version": ind["version"], "authors": [{"name": "marca2foundry"}], "compatibility": COMPAT,
                 "relationships": {"systems": [{"id": SYS, "type": "system", "compatibility": {"minimum": "0.15.0"}}]},
                 "packs": packs, "packFolders": [{"name": TITULO.get(juego, TITULO["aventuras"]), "sorting": "m", "color": "#8a2a22", "packs": usados}],
                 "flags": {"marca2foundry": {"juego": juego, "biblioteca": True}}}
     portadas = [a["portada"] for a in ind["aventuras"].values() if a.get("portada")]
     if portadas:
         manifest["media"] = [{"type": "cover", "url": portadas[0]}]
+    from .foundry import estilos
+    manifest["styles"] = [estilos(base)]
     with open(os.path.join(base, "module.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
 

@@ -18,11 +18,11 @@ Opciones: --juego aventuras|cronicas  --para aventuras|cronicas|ambos  --ocr aut
           --instalar [RUTA|auto]  (copia el módulo a la carpeta Data/modules de Foundry)
           --abrir (abre revision.html)  --forzar (re-extrae aunque hayas editado proyecto.json)  -v (trazas de error)
 """
-import argparse, glob, json, os, re, shutil, subprocess, sys, time, webbrowser
+import argparse, glob, os, re, subprocess, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "2.0.0"
+VERSION = "2.10.0"
 
 
 def _ref():
@@ -100,6 +100,11 @@ def cmd_construir(a, carpeta=None):
 
 
 def main():
+    for f in (sys.stdout, sys.stderr):       # en Windows, si la salida no es la consola, no admite «✔»
+        try:
+            f.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", action="version", version=f"marca2foundry {VERSION}")
     sub = ap.add_subparsers(dest="orden", required=True)

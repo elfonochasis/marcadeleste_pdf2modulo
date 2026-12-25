@@ -1,0 +1,21 @@
+/* marca2foundry: aspecto de los diarios de la aventura. Vale para los temas claro y oscuro de Foundry (los colores salen del texto). */
+.journal-page-content :is(.marca-leer, .marca-ficha, .marca-dato), .editor-content :is(.marca-leer, .marca-ficha, .marca-dato) { box-sizing: border-box; }
+.marca-leer { margin: 1em 0; padding: .75em 1em; border: 1px solid color-mix(in srgb, currentColor 32%, transparent); background: color-mix(in srgb, currentColor 7%, transparent); border-radius: 3px; font-size: 1.04em; line-height: 1.55; }
+blockquote.marca-leer { border-inline-start: 1px solid color-mix(in srgb, currentColor 32%, transparent); color: inherit; font-style: normal; }
+.marca-leer p { margin: 0 0 .6em; } .marca-leer p:last-child { margin: 0; }
+.marca-ficha { margin: .9em 0; padding: .6em .8em .7em; border-top: 2px solid #8a2a22; border-bottom: 2px solid #8a2a22; background: color-mix(in srgb, currentColor 4%, transparent); break-inside: avoid; }
+.marca-ficha p { margin: .35em 0 0; } .marca-ficha .marca-nombre { margin: 0 0 .35em; font-size: 1.15em; font-weight: 700; }
+.marca-ficha table { margin: 0; width: 100%; border: 0; background: none; table-layout: fixed; }
+.marca-ficha :is(tr, thead, tbody) { background: none; border: 0; }
+.marca-ficha th { padding: 0 .3em; border: 0; background: none; color: inherit; opacity: .72; font-size: .82em; font-weight: 600; text-align: center; text-shadow: none; }
+.marca-ficha td { padding: 0 .3em; border: 0; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.marca-ficha .marca-original { margin-top: .55em; font-size: .86em; opacity: .8; }
+.journal-page-content table.marca-tabla, table.marca-tabla { width: 100%; margin: .8em 0; border-collapse: collapse; }
+table.marca-tabla th { text-align: start; padding: .3em .5em; }
+table.marca-tabla td { padding: .28em .5em; vertical-align: top; }
+table.marca-tabla.marca-dado :is(th, td):first-child { width: 4.2em; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+table.marca-tesoros tbody { background: none; } table.marca-tesoros tbody + tbody { border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+table.marca-tesoros :is(th, td):nth-child(n + 3) { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.marca-tirar { margin: -.3em 0 1em; }
+.marca-indice ul { columns: 2 14em; } .marca-indice li { break-inside: avoid; }
+figure.marca-lamina { margin: 1em auto; text-align: center; } figure.marca-lamina img { max-width: 100%; border: 0; }

@@ -7,7 +7,7 @@
 [![Descargas](https://img.shields.io/github/downloads/elfonochasis/marcadeleste_pdf2modulo/total?label=descargas)](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases)
 
 Convierte una aventura en PDF de **Aventuras en la Marca del Este** o **Crónicas de la Marca** (las del [Codex de la Marca](https://codexdelamarca.com/))
-en un **módulo de Foundry VTT** (v13/v14) para el sistema [La Marca del Este](https://github.com/elfonochasis/foundryvtt_marcadeleste).
+en un **módulo de Foundry VTT** (versión 14, compatible con la 13) para el sistema [La Marca del Este](https://github.com/elfonochasis/foundryvtt_marcadeleste).
 
 El módulo trae estos compendios:
 
@@ -27,37 +27,96 @@ El módulo trae estos compendios:
 python3 marca2foundry.py            # (o doble clic en el ejecutable)
 ```
 
-Se abre una página en el navegador: arrastra uno o varios PDF, sigue el progreso y, al terminar, **Revisar y editar**, **Construir módulo**,
-**Descargar .zip** o **Instalar en Foundry**. Todo ocurre en tu ordenador (la página solo escucha en `127.0.0.1`).
-Los proyectos se guardan en `~/marca2foundry-proyectos` (cámbialo con `interfaz --carpeta`). En la lista de proyectos hay un buscador y,
-para cada uno, **↻ Compendios** (volver a enlazar), **📂** (abrir la carpeta) y **🗑** (a la papelera, la carpeta `.papelera`, recuperable).
-Si vuelves a abrir el programa con la interfaz ya abierta, no se abre otra: se va a la que hay. **⏻ Cerrar la aplicación** la cierra.
+Se abre una página en el navegador, con cinco secciones: **Proyectos**, **Códex**, **Competición**, **Biblioteca** y **Ajustes**. Todo ocurre en tu ordenador:
+la página solo escucha en `127.0.0.1` y rechaza las órdenes que lleguen de otras webs. Tiene tema claro y oscuro.
+
+- **Convertir**: suelta uno o varios PDF en cualquier parte de la página. Se hacen de uno en uno; cada trabajo muestra su progreso, se puede
+  **cancelar** y sigue en marcha aunque recargues la página. Si ya hay un proyecto con ese nombre, pregunta antes de rehacerlo.
+- **Proyectos**: cada aventura con su portada y su estado (sin construir, **cambios sin construir**, módulo listo). **Editar** y **Construir** están
+  a la vista; en «…» están crear un mundo, instalar, descargar, actualizar los enlaces, **reprocesar conservando tus cambios**, **volver a extraer desde cero**, abrir la carpeta y la papelera.
+  Al volver a extraer desde cero, lo que hiciste en el editor queda en `proyecto-anterior.json`.
+- **Varias a la vez**: marca las casillas de las portadas para construir, instalar o borrar varios proyectos.
+- **Papelera**: lo borrado se puede deshacer al momento o restaurar después.
+- **Instalar en Foundry** usa la carpeta `Data` que encuentre o la que indiques, que se recuerda (se cambia en Ajustes).
+
+Los proyectos se guardan en `~/marca2foundry-proyectos` (cámbialo con `interfaz --carpeta`). Si vuelves a abrir el programa con la interfaz ya
+abierta, se va a la que hay. Para cerrarlo del todo: Ajustes, **Cerrar marca2foundry**.
 
 ### Códex de la Marca
 
-La pestaña **📚 Códex de la Marca** muestra todas las aventuras publicadas en [codexdelamarca.com](https://codexdelamarca.com/allposts/)
+La sección **Códex** muestra todas las aventuras publicadas en [codexdelamarca.com](https://codexdelamarca.com/allposts/)
 con su portada, línea, si es oficial o de la comunidad, niveles, número de jugadores, sesiones, autoría, fecha y resumen, y un aviso de las
-**nuevas** desde la última vez que entraste (también en la pestaña). Se puede buscar y filtrar por línea, oficiales o de la comunidad, nivel
+**nuevas** desde la última vez que entraste (también en la barra lateral). Se puede buscar y filtrar por línea, oficiales o de la comunidad, nivel
 y **estado**: sin convertir, **ya convertidas** (las que tienes entre tus proyectos), nuevas o descargadas.
 
-- **⬇ Descargar y convertir** descarga la aventura (de la web del Códex o, si no responde, de su réplica en GitHub), la descomprime si es un .zip
+- **Descargar y convertir** descarga la aventura (de la web del Códex o, si no responde, de su réplica en GitHub), la descomprime si es un .zip
   o un .rar, elige el PDF del módulo (los mapas, hojas de personaje y demás PDF del paquete van a la carpeta `extras` del proyecto) y la convierte,
-  con el progreso arriba. Elige antes si la quieres **para Aventuras, Crónicas o los dos**. Al terminar aparecen **✎ Editar** y **⬇ Módulo**.
-- **⬇ Solo descargar** la deja en `~/.marca2foundry/codex/descargas` (**📂 Descargas** abre la carpeta).
+  con el progreso arriba. Elige antes si la quieres **para Aventuras, Crónicas o los dos**. Al terminar aparece **Editar**.
+- **Descargar sin convertir** (en «…») la deja en `~/.marca2foundry/codex/descargas` (**Descargas** abre la carpeta).
 - Las de la *Marca Estelar* (otro sistema) no se convierten; las que tienen descarga externa abren su enlace.
-- El catálogo se lee del código fuente de la web (GitHub) y se guarda unas horas; **⟳ Actualizar catálogo** lo vuelve a leer.
+- El catálogo se lee del código fuente de la web (GitHub) y se guarda unas horas; **Actualizar catálogo** lo vuelve a leer.
 - Para los **.rar** hace falta 7-Zip, unrar o bsdtar: Windows 10+ y macOS ya traen bsdtar (`tar`); en Linux, instala `libarchive-tools` o `7zip`.
 
 En la línea de órdenes: `marca2foundry.py codex [texto]` lista y busca, `codex --descargar <slug>` descarga y `codex --convertir <slug> [--para …]` convierte.
 
-**Actualizaciones** (en la misma página):
-- **Aplicación**: la versión instalada y la última publicada en GitHub (con sus novedades). **⬆ Actualizar la aplicación** la instala:
+### Competición: fichas para la Liga de la Marca
+
+La sección **Competición** convierte una aventura en una **Ficha de Liga**, según el reglamento de juego organizado (v0.3) y su guía de conversión.
+Es un flujo aparte: no crea proyectos ni módulos de Foundry, y sus archivos viven en `.competicion`, dentro de la carpeta de proyectos.
+
+Se puede partir de un **PDF** (con el botón o soltándolo en la página), de una aventura del **Códex** (en su menú «…») o de un **proyecto** ya convertido,
+que conserva lo corregido en el editor. Se elige la rama (Clásica o Crónicas) y el rango, o se deja que lo deduzca de los niveles de la aventura.
+
+La herramienta prepara un borrador: inventario de criaturas y tesoros, encuentros clave con sus 20 PG y las cuatro dificultades, 10 lotes ajustados al
+presupuesto, hitos de partida, criterios fijados con las tiradas de reacción ya hechas, cinco pregenerados y la lista de **ambigüedades** del texto
+(probabilidades, libertad del Narrador, enemigos demasiado fuertes, pagos, recursos sin límite…). Todo lo propuesto queda **marcado hasta que alguien lo
+revisa**.
+
+Para proponer, primero **lee la aventura por apartados**: separa lo que se juega del trasfondo, las reglas, los listados de PNJ y los personajes de ejemplo;
+distingue enemigos de aliados; estima la dificultad de cada grupo frente a los héroes de diseño (número y dados de golpe), y busca en el texto lo que se
+pide a los héroes (rescatar, recuperar, impedir…). Con eso elige los encuentros que más pesan, repartidos por la aventura, el antagonista y los hitos. Si la
+aventura no dice su nivel, propone el rango en el que mejor encajan sus enemigos. Son estimaciones: no puntúan y se pueden cambiar todas.
+
+El editor tiene una pantalla por paso: Resumen, Revisión guiada, Datos, Alcance, Criaturas, Ambigüedades, Hitos, Encuentros, Tesoro, Criterios, Pregenerados, En la mesa, Parámetros y Documento.
+Guarda solo, deshace (Ctrl+Z), abre al lado la página del PDF que se cita y comprueba las reglas a cada cambio: sumas de PG, presupuesto de oro y PX,
+número de encuentros y lotes, letalidad declarada, hitos escritos como métodos…
+
+- **Revisión guiada**: todo lo propuesto de uno en uno, con la página del PDF al lado. Corriges, **Ctrl+Intro** y al siguiente.
+- **Alcance**: qué apartados se juegan y cuánto se tarda. Puedes quitar los que no quieras y volver a proponer solo con el resto, o **dividir una aventura
+  larga en capítulos** de la duración elegida: se crea una ficha por capítulo, cada una con sus encuentros, lotes y hitos.
+- **Hitos**: debajo salen los objetivos que plantea el texto, con su frase y su página, para usarlos en cualquier hito.
+- **Versiones** (en Documento): **Publicar** guarda una copia fija con su número, la fecha y lo que ha cambiado, que también sale en la guía. Se pueden
+  descargar los documentos de cualquier versión o volver a ella.
+
+**Documentos.** Siguen la maqueta de las aventuras de la Marca (portada con banda, titulares unciales, Garamond a dos columnas y fichas de criatura compactas):
+
+| Documento | Para qué |
+|---|---|
+| **Guía del máster** | Todo lo decidido, con casillas para marcar hitos, encuentros y lotes. También en Word. |
+| **Informe de mesa** | Lo que pide el apartado 10.1. Al rellenarlo calcula Puntos de Desafío, dificultad, votación, puntuación, PX y oro de cada jugador. |
+| **Hojas de pregenerados** | Media página por héroe, sin secretos, para los jugadores. |
+| **Hoja de Crónica** | Una por héroe, con los saldos sumados. |
+
+Los PDF se **rellenan en el ordenador** con Chrome, Edge, Firefox o Acrobat. Los cálculos usan JavaScript del propio PDF: en un lector que no lo admita, los
+totales se escriben a mano. La portada lleva un mapa dibujado a partir del título, o la imagen que elijas. El JSON para la web sigue el apartado 14.2, más
+`rutaPrincipal` en cada lote. Se citan páginas y no se copia el texto de la aventura. Mientras quede algo sin revisar o se incumpla una regla, la guía sale
+como borrador.
+
+**Parámetros.** El botón **Parámetros** de la sección fija los valores generales con los que nace cada ficha: oro y PX, Puntos de Gloria, número de hitos,
+encuentros y lotes, dificultad, reglas de la liga, qué ambigüedades se buscan, textos que se proponen y aspecto de los documentos. Se guardan solos y se
+pueden pasar a otra persona en un archivo. Cada ficha conserva los suyos, que se cambian en su pantalla **Parámetros**; desde ahí, **Rehacer la propuesta**
+vuelve a preparar solo las partes que marques. Lo que se aparta del reglamento v0.3 se avisa en pantalla y se dice en la guía.
+
+Fuentes incluidas: EB Garamond y Uncial Antiqua, con licencia SIL OFL 1.1 (`data/fuentes`).
+
+**Actualizaciones** (en Ajustes):
+- **Aplicación**: la versión instalada y la última publicada en GitHub (con sus novedades). **Actualizar la aplicación** la instala:
   con el ejecutable descarga el de la última *Release* para tu sistema y lo sustituye al cerrarse (se vuelve a abrir solo); con una copia de git
   hace `git pull`; con el código descargado, copia el nuevo encima (guarda una copia de la versión anterior en `~/.marca2foundry/copia-app-*.zip`)
   y actualiza las dependencias. Después la aplicación se reinicia y la página se recarga sola. Los proyectos, la caché del OCR y la referencia
   del sistema están en otras carpetas y no se tocan. En la línea de órdenes: `marca2foundry.py actualizar --app`.
 - **Compendios del sistema**: la versión y el commit en uso y en GitHub, cuántas criaturas, conjuros, objetos y tablas tiene cada reglamento,
-  **⟳ Actualizar compendios** (o *Forzar*), qué cambió en la última actualización y **↻ Reenlazar todos los proyectos**.
+  **Actualizar compendios** (o *Volver a descargar*), qué cambió en la última actualización y **Revisar los enlaces de todos los proyectos**.
 
 Hay **ejecutables para Windows y macOS** que no necesitan instalar Python: descárgalos de la página de
 [*Releases*](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases) (en Windows llevan también Node y Tesseract; ver `empaquetado/README.md`).
@@ -79,6 +138,81 @@ python3 marca2foundry.py
 - **Tesseract OCR** con el idioma español (`spa`) para los PDF escaneados o con el texto incrustado como imagen y para reconocer los mapas
   (Windows: instalador de UB Mannheim; macOS: `brew install tesseract tesseract-lang`; Linux: `apt install tesseract-ocr tesseract-ocr-spa`).
   Sin Tesseract funciona igual con los PDF que tienen texto, pero no lee los escaneados.
+
+Para usar el programa sin instalar nada de esto, descarga el ejecutable de [Releases](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases) o compílalo tú.
+
+## Compilar el proyecto
+
+Compilar crea un programa que funciona solo, con Python, Node.js, la CLI de Foundry y Tesseract dentro.
+
+### Windows: con doble clic
+
+1. Descarga el proyecto (**Code → Download ZIP**) y **extráelo entero** en una carpeta de ruta corta, por ejemplo `C:\marca2foundry`. También vale `git clone`.
+2. Haz doble clic en **`compilar-windows.bat`**. Si aparece el aviso «Windows protegió su PC», elige **Más información → Ejecutar de todas formas**.
+3. Espera a que ponga «Terminado». Se abre la carpeta con el programa.
+
+Hace falta Windows 10 u 11 de 64 bits, conexión a internet y unos 2 GB libres. No hay que instalar nada antes. El script:
+
+1. comprueba el equipo;
+2. descarga Python en `build\win`, sin instalarlo en el sistema;
+3. instala ahí las librerías;
+4. descarga Node.js y la CLI de Foundry;
+5. copia Tesseract, con el español. Si no lo tienes, lo instala con `winget`, y Windows puede pedirte permiso;
+6. pasa las pruebas;
+7. crea el ejecutable;
+8. lo comprueba y lo empaqueta.
+
+| Resultado | Qué es |
+|---|---|
+| `dist\marca2foundry\marca2foundry.exe` | El programa. Necesita el resto de su carpeta: si lo mueves, mueve la carpeta entera. |
+| `dist\marca2foundry-windows.zip` | Lo mismo en un .zip, para pasárselo a alguien. |
+
+Las siguientes veces tarda menos, porque aprovecha lo descargado. Desde una consola admite opciones, que se pueden combinar:
+
+```bat
+compilar-windows.bat -SinOCR       :: sin Tesseract: no lee PDF escaneados ni los números de los mapas
+compilar-windows.bat -SinPruebas   :: se salta las pruebas
+compilar-windows.bat -Limpio       :: borra lo descargado y lo compilado, y empieza de cero
+```
+
+| Si pasa esto | Haz esto |
+|---|---|
+| «Faltan archivos del proyecto» | Has abierto el .bat desde dentro del .zip: extráelo antes. |
+| «marca2foundry está abierto» | Ciérralo en Ajustes, **Cerrar marca2foundry**, y repite. |
+| Falla una descarga | Repite. Si sigue igual, puede que un antivirus o la red bloqueen `nuget.org`, `nodejs.org`, `pypi.org`, `npmjs.org` o `github.com`. |
+| Termina con el aviso «sin OCR» | Instala [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) a mano y repite. El programa funciona sin él, salvo con PDF escaneados y los números de los mapas. |
+| El antivirus borra el .exe | Pasa a veces con ejecutables sin firmar: añade la carpeta `dist` a sus exclusiones. |
+
+### macOS y Linux: a mano
+
+Con Python 3.9+ y Node.js 18+ instalados, desde la carpeta del proyecto:
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install pyinstaller -r requirements.txt
+npm install --omit=dev
+python -m unittest discover -s tests                    # opcional
+pyinstaller --noconfirm empaquetado/marca2foundry.spec  # → dist/marca2foundry/marca2foundry
+```
+
+El resultado usa el Node.js y el Tesseract del equipo. Para meterlos dentro, cópialos antes en `vendor/node/bin/` y `vendor/tesseract/`. En macOS, la
+primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firmado.
+
+### En GitHub, sin compilar en tu equipo
+
+El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
+
+```bash
+git tag v2.10.0 && git push origin v2.10.0
+```
+
+### Ejecutar sin compilar
+
+```bash
+pip install -r requirements.txt
+npm install --omit=dev
+python3 marca2foundry.py        # en Windows: py marca2foundry.py
+```
 
 ## Uso
 
@@ -121,13 +255,22 @@ reinicia Foundry, activa el módulo en tu mundo del sistema La Marca del Este y 
 
 ### Crear un mundo con la aventura cargada
 
-Con «🌍 Crear mundo» (en la lista de proyectos), el selector **Crear** del editor o `--mundo`, se genera un mundo de Foundry v13 listo para jugar:
+Con «Crear un mundo con la aventura» (en el menú «…» de cada proyecto), el selector **Crear** del editor o `--mundo`, se genera un mundo de Foundry listo para jugar, en la 14 y en la 13:
 sistema La Marca del Este, el **nombre del mundo es el de la aventura**, la **descripción** es la escrita en el editor (o, si está vacía, el resumen
 del Códex o el primer párrafo largo de la aventura) y la **imagen de fondo es la portada** (la elegida en el editor, la del Códex o la primera página
 del PDF). Dentro están ya los PNJ, objetos, diarios, escenas (con sus notas y en la barra de navegación) y tablas, en sus carpetas y con los enlaces
-entre ellos apuntando a los documentos del mundo; los enlaces a los compendios del sistema se conservan. Tiene un usuario «Gamemaster» sin contraseña.
+entre ellos apuntando a los documentos del mundo; los enlaces a los compendios del sistema se conservan. Se entra como «Gamemaster»,
+sin contraseña: lo crea Foundry al abrir el mundo por primera vez. (Los mundos hechos con la 2.5 o anterior pueden pedirla: con Foundry cerrado, borra la
+carpeta `data/users` del mundo y vuelve a abrirlo).
 
-Para instalarlo, «⤓ Instalar en Foundry» o descomprime el `.zip` en `Data/worlds/` (queda `Data/worlds/marca-…/world.json`). Si ya existe un mundo con
+El mundo se abre en una **escena con la portada**, que se puede quitar en el Resumen del editor. La portada sale del PDF
+a su resolución real y, si es pequeña (muchas van a unos 1.200 px), se amplía hasta 4.096 px con una red neuronal incluida en el programa, sin conexión ni programas
+aparte. Tarda uno o dos minutos la primera vez; después se guarda. En **Imágenes**, «Duplicar la resolución» hace lo mismo con cualquier otra.
+
+**Foundry 14 y 13.** Las escenas llevan la imagen en los dos formatos: el nivel de escena que usa la 14 y el fondo de la 13. Los mundos nacen en el formato
+de la 13, así que la 14 avisa la primera vez de que va a migrarlos: acepta. Un mundo ya migrado a la 14 no vuelve a abrirse en la 13.
+
+Para instalarlo, «Instalar en Foundry» o descomprime el `.zip` en `Data/worlds/` (queda `Data/worlds/marca-…/world.json`). Si ya existe un mundo con
 ese id, se guarda antes como copia (`…-copia-FECHA`): reconstruir un mundo **no** conserva lo jugado en él. Con «Módulo y mundo» se descarga un `.zip`
 con los dos.
 
@@ -136,7 +279,7 @@ con los dos.
 Cada aventura que se construye se añade también (o se actualiza, si ya estaba) a un **módulo único**, *La Marca del Este: biblioteca de aventuras*
 (`marca-biblioteca`; para Crónicas, `marca-biblioteca-cronicas`). Cada compendio tiene una carpeta por aventura, y el compendio *Aventuras* un documento
 importable por aventura. Cada cambio sube la versión del módulo, así que basta con sustituirlo en Foundry para tener las aventuras nuevas y mejoradas.
-Se guarda en `~/.marca2foundry/biblioteca/`. En la página de inicio, la tarjeta **Biblioteca de aventuras** permite descargarla, instalarla, quitar
+Se guarda en `~/.marca2foundry/biblioteca/`. La sección **Biblioteca** permite descargarla, instalarla, quitar
 aventuras, desactivar el añadido automático y **reconstruir todas las aventuras** con la versión actual de la herramienta y de los compendios.
 En consola: `python3 marca2foundry.py biblioteca [listar|quitar ID|compilar|instalar|auto on/off] [--cronicas]`.
 
@@ -165,7 +308,8 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
 - **Módulo para** (en la cabecera): *Aventuras*, *Crónicas* o **los dos reglamentos** (un módulo para cada uno, ver más abajo).
   **Ctrl+S** guarda, **/** busca en la pestaña y **Alt+1…9** cambia de pestaña. El botón Guardar avisa de los cambios sin guardar; el navegador guarda
   un borrador cada 15 s y, si se cierra con cambios pendientes, los ofrece al volver a abrir el editor.
-- **PNJ y criaturas**: buscador y filtros (nuevas, en el sistema, en el bestiario de Crónicas, PNJ, criaturas, excluidas, sin retrato), abrir/cerrar todas.
+- **Comprobar con el PDF** (en PNJ y criaturas): pasa las fichas de una en una con la página al lado; las comprobadas quedan marcadas.
+- **PNJ y criaturas**: buscador y filtros (nuevas, en el sistema, en el bestiario de Crónicas, PNJ, criaturas, excluidas, sin retrato, sin comprobar), abrir/cerrar todas.
   Cada ficha tiene los datos **comunes** (nombre, DG, PG, movimiento, moral, PX, tesoro, ataques, conjuros, especial) y **un panel por reglamento**
   con lo que cambia entre ellos:
   - *Aventuras*: CA descendente y ascendente, BA, «salva como» clase y nivel, las cinco salvaciones, movimiento y alineamiento (Legal/Neutral/Caótico).
@@ -176,6 +320,8 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
   «usar los valores del bestiario». La cabecera de cada ficha resume los dos (por ejemplo, `AEM CA 6 [13] · TS Guerrero 1` y `CR CA 15 · Físicas · 📖 Goblin`).
   **Elegir retrato y recorte del token…** abre la **galería con todas las imágenes del PDF** (las de la página de la ficha primero): eliges una
   y ajustas el círculo del token (arrastrar para moverlo, esquina o rueda del ratón para el tamaño). Al construir se recorta el token de 400×400.
+- **Buscar en toda la aventura** (**Ctrl+K**): fichas, objetos, tablas, tesoros, escenas y el texto del diario; Intro lleva al resultado.
+- **Deshacer** al quitar objetos, tablas, tesoros, páginas o bloques del diario. Si el proyecto ha cambiado fuera del editor, avisa antes de sobrescribirlo.
 - **Resumen**: además del recuento, una **revisión rápida** (tablas con huecos, mapas sin cuadrícula o sin pines, fichas sin retrato,
   objetos que no están en el compendio, valor de los tesoros) con un botón que lleva a cada cosa.
 - **Objetos**: buscador y filtros por tipo, una tarjeta por objeto con los campos **comunes** (nombre, tipo, carpeta, cantidad, coste, peso, icono,
@@ -188,21 +334,29 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
   del dado. Se pueden crear, duplicar y quitar tablas.
 - **Tesoros**: dónde, página, **monedas** de cada tipo (número o dados: `2d20`, `3d6x10`), **objetos de valor** (cantidad, qué, valor por unidad y tipo:
   gema, joya, arte, objeto o mágico), **objetos mágicos** del módulo que contiene y notas («30% de posibilidades de…»). El valor total se recalcula solo.
-- **Escenas**: una tarjeta por mapa con el nombre de la escena, si sale en la barra de escenas (y con qué nombre), luz global, oscuridad, visión,
-  niebla, color de fondo, margen y la **página del diario** que abre. Debajo, la **lista de pines**: su texto, la **entrada del diario** a la que llevan
-  (automática por el número de zona o la que elijas), el **icono** (libro, puerta, cofre, calavera, trampa, escaleras…) y si lo ven todos los jugadores.
-  Lo mismo se puede cambiar en la ventana del plano al seleccionar un pin.
-- **Imágenes y mapas**: mapa o ilustración y nombre. Debajo, la **galería del PDF** con las imágenes que no se han detectado:
-  **+ mapa** (crea una escena) o **+ ilustración**. En los mapas, **Pines y cuadrícula…** abre el plano a pantalla completa:
-  - **pines**: arrástralos para recolocarlos; pulsa una clave (en rojo las que faltan) y después el punto del mapa para colocarla; «quitar» borra el seleccionado.
-  - **cuadrícula**: se superpone al plano. Ajusta el tamaño de la casilla (px del plano), el desplazamiento X/Y, la distancia por casilla, las unidades
-    y la opacidad en Foundry, o usa **📏 Medir**: pulsa dos cruces de la cuadrícula a N casillas en la misma fila o columna. Al construir, la escena
-    se escala para que la casilla mida 100 px y el fondo se desplaza para que la cuadrícula del plano coincida con la de Foundry (pines y tokens incluidos).
-- **Diario**: editor de páginas. A la izquierda, la lista de páginas con **buscador** de texto; a la derecha, el contenido de la página
-  bloque a bloque y editable: párrafos (con negrita, cursiva y subrayado), **texto para leer en voz alta**, listas, títulos (1–4), bloques de
-  estadísticas (con su ficha), tablas e imágenes. Cada bloque se puede cambiar de tipo, subir, bajar, quitar, insertar otro debajo
-  (párrafo, texto para leer, título, lista, imagen —también de la galería del PDF— o ficha) o **empezar una página nueva** en él.
-  Las páginas se renombran, se reordenan, se fusionan con la siguiente, se borran o se crean. **Vista previa** muestra la página como quedará en Foundry.
+- **Imágenes**: buscar, filtrar, cambiar el tamaño de la rejilla y elegir varias a la vez. Cada una es *mapa* o *ilustración*, y desde «…» se puede
+  insertar en el diario, usar como retrato o como portada, excluir y **recortar, girar, enderezar o ajustar** (brillo, contraste, blanco y negro…).
+  La original se conserva siempre. Se añaden imágenes propias con el botón, soltándolas o pegándolas, y con **Sacar de una página del PDF** se marca una zona
+  de una página: sirve para mapas que el PDF dibuja por trozos. Debajo, las imágenes del PDF que no se detectaron.
+- **Mapas**: cada mapa es una escena. **Editar el mapa** lo abre a pantalla completa con estas herramientas (y deshacer con **Ctrl+Z**):
+  - **Pines**: clave, texto, icono, a qué página del diario llevan y si los ven todos. Al colocar uno se pasa al siguiente que falta.
+  - **Muros**: punto a punto o por salas, con imán a la cuadrícula y a otros muros (Alt lo suelta). Tipos: muro, puerta, puerta secreta, ventana,
+    vegetación, barrera invisible y cortina. **Proponer muros** los busca en el dibujo, por casillas o por el contorno: se ajusta viendo el resultado y se
+    acepta o no. Es una ayuda: va bien en planos limpios de mazmorra y mal en planos isométricos, a color o muy recargados.
+  - **Puertas**: pulsar un muro abre en él una puerta, una ventana o un hueco de una casilla.
+  - **Luces**: antorcha, linterna, vela, hoguera, mágica… con alcance, color y movimiento.
+  - **Criaturas**: coloca sus tokens donde quieras. Las que no coloques van solas junto a su pin (se puede desactivar).
+  - **Cuadrícula**: la busca y la encaja en las líneas del dibujo, o se mide marcando dos cruces. En Foundry la casilla mide 100 px.
+  - **Escena**: niebla, visión, oscuridad, página del diario, barra de escenas, fondo y margen.
+  - **Imagen**: al recortar o girar, los pines, muros, luces y criaturas se recolocan solos.
+- **Diario**: se escribe como en un documento. Intro parte el párrafo y Retroceso lo une; `# `, `- ` y `> ` crean títulos, listas y texto para leer; **/** inserta
+  imágenes, fichas, tablas, **notas solo para el narrador** (secretos de Foundry) y separadores. Los bloques se arrastran por el asa, también a otra página;
+  con Mayús+clic en el asa se eligen varios. Las páginas se ordenan arrastrándolas y pueden ir unas dentro de otras.
+  - **Enlace** (Ctrl+E): a fichas, objetos, tablas, mapas u otras páginas. No se rompen al mover o renombrar.
+  - **PDF**: la página original al lado, que sigue al texto; «Usar una zona» la convierte en imagen. (En proyectos de versiones anteriores sigue a la página
+    del diario, no a cada párrafo: vuelve a extraer el PDF para tenerlo.)
+  - **Arreglar texto**: palabras y párrafos cortados, espacios de más y restos del OCR, viendo antes cuántos hay.
+  - **Reemplazar** (Ctrl+H) en una página o en todo el diario, **Vista previa**, y deshacer con Ctrl+Z.
 
 Fuera de la interfaz, **Guardar proyecto.json** descarga el archivo corregido; dentro, guarda directamente. Muestra también los avisos de la extracción.
 
@@ -212,6 +366,63 @@ Antes de construir se valida todo: los valores imposibles se corrigen y se avisa
 
 Los identificadores de los documentos son estables: reconstruir no rompe los enlaces. Si vuelves a extraer, el OCR no se repite (se guarda en `.cache_ocr`),
 y si habías editado `proyecto.json` la herramienta se niega a pisarlo salvo con `--forzar`.
+
+### Cómo quedan los diarios
+
+- Cada capítulo es una página, y sus salas o apartados cuelgan de él como subpáginas: en la partida se va directo a la sala, y los pines del mapa abren justo la suya.
+- La **ficha** acaba donde acaba: si el PDF le pega detrás un párrafo de la aventura, vuelve al texto; los conjuros y los objetos mágicos que siguen al alineamiento pasan a su sitio.
+- El **texto para leer en voz alta** va en un recuadro. Se reconoce por el recuadro del PDF, porque habla a los jugadores («os topáis con…»), porque es un diálogo o porque
+  viene detrás de «puedes leer lo siguiente:».
+- Las **fichas** llevan una tabla con CA, DG, PG…, los ataques y, debajo, lo que decía el módulo.
+- Los **dados del texto** se tiran con un clic.
+- Las tablas que no se tiran (características, salvaciones, equipo, precios) salen como tablas, y las listas sin viñetas, como listas.
+- Lo que el OCR «lee» en dibujos y planos y el resumen repetido de la contraportada no pasan al diario.
+
+### A quién y qué detecta
+
+Además de las fichas, se añaden las **criaturas del bestiario** que el texto cita con su número («1d4 gólems de piedra»), con la ficha del compendio, y los **personajes con
+nombre** de los que el módulo no da valores, con los de una persona corriente y lo que se cuenta de ellos. Son propuestas: quita las que no quieras en «PNJ y criaturas».
+Vuelve a extraer el PDF para aprovecharlo en proyectos anteriores (antes se guarda una copia).
+
+### Reprocesar con una versión mejor
+
+Cuando se actualizan la aplicación o los compendios del sistema, las aventuras ya convertidas pueden salir mejor. Un aviso en «Proyectos» dice cuáles se extrajeron
+con una versión anterior, y se pueden **reprocesar** de una vez, de una en una (en «…») o **solas**, en «Ajustes → Aventuras ya convertidas» (viene desactivado): se hace al abrir
+el programa y al actualizar los compendios.
+
+- Se vuelve a leer el PDF y se compara con lo que salió la otra vez. **Lo que cambiaste en el editor se queda**; lo demás se renueva. Lo que borraste vuelve excluido.
+- Si la versión nueva **pierde** algo (una ficha, una tabla, un tesoro, párrafos…), la aventura no se toca: se dice qué falta y tú decides si «Aplicar igualmente».
+- Lo que había se guarda en «Copias anteriores». Si el módulo estaba construido y al día, se construye otra vez; instalarlo en Foundry sigue siendo cosa tuya.
+- Hace falta el PDF en el ordenador. En las aventuras de antes de la 2.10 que ya editaste y de las que no queda copia sin tocar, solo se añade lo que falta y el diario no cambia.
+
+### Copias, duplicados y otro ordenador
+
+- **Copias anteriores** (menú «…» o Resumen del editor): el proyecto se guarda aparte al empezar a cambiarlo, como mucho cada cinco minutos, y antes de volver a
+  extraer el PDF. Se conservan las 25 últimas y volver a una guarda también lo que había.
+- Un proyecto **dañado** sigue en la lista, con el botón «Recuperar la última copia».
+- **Duplicar** crea otro proyecto con su propio identificador, para probar cambios sin tocar el original ni su módulo.
+- **Guardar una copia para otro ordenador** descarga un `.zip` (con el PDF, si quieres). Suéltalo en la página de inicio del otro ordenador para abrirlo.
+- **Ajustes → Espacio en el disco** dice cuánto ocupa todo y borra vistas previas, imágenes sin usar, descargas y papelera.
+- **Ajustes → Si algo falla** descarga un informe con los últimos errores (están en `~/.marca2foundry/errores.log`), sin tu nombre de usuario ni el texto de las aventuras.
+
+### Seguridad
+
+El programa solo escucha en tu ordenador (`127.0.0.1`) y solo obedece a su propia página: ni otra web abierta en el navegador ni otro programa web local, como Foundry,
+pueden darle órdenes. El texto de los PDF, lo que pegas y los proyectos de otras personas se limpian de código antes de mostrarlos y de construir el módulo. De los `.zip` solo se sacan
+los archivos esperados. Las actualizaciones del ejecutable se comprueban con la huella que publica GitHub.
+
+### Lo que ven los jugadores
+
+Todo se crea **oculto a los jugadores**, salvo la escena de portada. En el Resumen del editor se elige para cada tipo (diario, ilustraciones, mapas, criaturas
+puestas en los mapas, fichas, objetos, tablas) si queda oculto, limitado o visible, y el **ojo** de cada fila lo cambia para un solo elemento o página. Lo que elijas en
+**Ajustes** vale para todas las aventuras que no digan otra cosa. La página de tesoros y «Para el narrador» no se enseñan nunca. En un módulo, un compendio
+se abre a los jugadores solo si todo lo que contiene es visible; los permisos se aplican al importar la aventura.
+
+### Unir varias imágenes en un mapa
+
+En **Mapas**, «Unir imágenes» junta las mitades de una lámina, las plantas de una torre o los trozos de un plano en una sola escena. Se colocan en fila, en
+columna, en rejilla o a mano (se pegan a los bordes), y se pueden girar y cambiar de tamaño. El mapa conserva los pines, muros, luces y criaturas de cada pieza
+y sale a la mejor resolución de las originales, hasta 12.000 px. «Separar las imágenes unidas» lo deshace.
 
 ## Aventuras y Crónicas: un módulo para cada reglamento
 
@@ -262,6 +473,9 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
   y las de PNJ con características (`FUE 15 (+1) DES …`), `Conjuros:` y `Equipo:`. Si el módulo no da los PX, se estiman por los DG (y se avisa en la ficha).
 - **Hojas de personaje** (pregenerados, PNJ de nivel alto): nombre, clase y nivel («Explorador nivel 4»), salvaciones de la hoja
   (`Veneno o muerte 13; Varitas 15; …`) y ataques cuerpo a cuerpo / a distancia.
+- **Cuántos hay en cada sitio**: `(15) Zombies`, `Goblins (10)`, `3 x Orcos` o una línea `Cantidad: 2-20 (2d10)`. Si la misma criatura sale en varias zonas,
+  cada zona conserva su número en el diario y en los tokens de la escena.
+- **Letras unidas** de fuentes decorativas que el PDF guarda en códigos propios («e▯e» por «este»): se deducen comparando con un vocabulario.
 - Las fichas de **otras ediciones** que algunos módulos traen en un apéndice (5.ª edición, 3.5/OGL) se ignoran.
 - **Tablas** con cabecera de dado (`1d8 Rumor`, `d20`, `Tirada 2d6`) o con título (`Tabla de encuentros en el río…`, también en dos líneas),
   de una o varias columnas (las de dos columnas «resultado | efecto» se juntan en una tabla), rangos `1`, `2-5`, `01 - 02`, `00` (= 100) y `20+`,
@@ -282,12 +496,12 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 ## Limitaciones
 
 - Es una conversión automática: revisa las fichas raras (atributos fuera de lo normal, ataques sin daño claro) y los objetos detectados.
-- Las escenas se crean sin muros ni luces. Si no se detecta la cuadrícula (cuadrículas de puntos o muy tenues), ajústala en el editor con **Pines y cuadrícula…**.
+- Las escenas se crean sin muros ni luces: se ponen en el editor de mapas (los muros se pueden proponer a partir del dibujo). Si no se detecta la cuadrícula, mídela ahí.
 - La detección de mapas es la parte menos fiable: revisa en el editor qué imágenes son mapas. Cuentan los números de zona leídos en la imagen,
   la palabra «mapa/plano» en un pie o rótulo, las líneas rectas, una cuadrícula dibujada y que sea una lámina (página casi sin texto).
 - Los **pines de zona** se colocan leyendo los números dibujados en el plano: funciona bien con números grandes y claros sobre fondo limpio
   (planos de mazmorra), peor con letra a mano muy pequeña, planos isométricos o escaneados. Los pines dudosos llevan «?» y «Para el narrador»
-  lista las zonas sin pin: colócalos o recolócalos en el editor con **Pines y cuadrícula…**.
+  lista las zonas sin pin: colócalos o recolócalos en el editor de mapas.
 - Los **retratos** se asignan por cercanía (misma página o pie de imagen con el nombre): cámbialos en el editor desde la galería del PDF.
   Los proyectos extraídos con versiones anteriores crean la galería al abrir el editor si el PDF sigue en el mismo sitio.
 - Los **tesoros** de otras divisas (dinares…) se muestran tal cual, sin convertir a mo.
@@ -308,3 +522,7 @@ python3 herramientas/generar_referencia.py foundryvtt_marcadeleste
 - **Errores y sugerencias:** abre una [incidencia en GitHub](https://github.com/elfonochasis/marcadeleste_pdf2modulo/issues) o escribe a [elfonochasis@gmail.com](mailto:elfonochasis@gmail.com).
 - **Sistemas y módulos para Foundry VTT** del mismo autor: [recopilatorio](https://github.com/elfonochasis/recopilatorio_foundryvtt).
 - **Apoya el proyecto** en [Ko-fi](https://ko-fi.com/elfonochasis) si te resulta útil.
+## Créditos de la interfaz
+
+Tipografía Grenze (Omnibus-Type, SIL Open Font License 1.1) e iconos Lucide (licencia ISC), incluidos en `m2f/_recursos.py`.
+Ampliación de imágenes: modelo «realesr-animevideov3» de [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD de 3 cláusulas; `data/nitidez.npz` y `data/nitidez-LICENCIA.txt`).

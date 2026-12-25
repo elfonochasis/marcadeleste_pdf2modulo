@@ -1,6 +1,6 @@
 """Imágenes del PDF: ilustraciones y mapas. Los mapas se convierten en escenas; el resto, en un diario de ilustraciones.
 También se renderizan como imagen las páginas con mapas vectoriales o escaneadas que contienen un plano."""
-import collections, io, os, re, shutil, subprocess, tempfile
+import collections, os, re, subprocess, tempfile
 from .externos import binario
 import pymupdf
 from PIL import Image
@@ -85,7 +85,13 @@ def datos_cuadricula(img):
     c = cuadricula(img)
     if not c:
         return {"tam": 100, "escala": 1, "opacidad": 0, "distancia": 1.5, "unidades": "m", "detectada": False}
-    return {"tam": 100, "escala": round(100 / c, 4), "opacidad": 0, "distancia": 1.5, "unidades": "m", "detectada": True, "casilla_px": c}
+    from .laminas import encajar_cuadricula
+    ox = oy = 0
+    try:
+        c, ox, oy, _ = encajar_cuadricula(img, c)     # dónde caen las líneas, para que coincidan con las de Foundry
+    except Exception:  # noqa: BLE001
+        pass
+    return {"tam": 100, "escala": round(100 / c, 4), "opacidad": 0, "distancia": 1.5, "unidades": "m", "detectada": True, "casilla_px": c, "offset_x": ox, "offset_y": oy}
 
 
 def _puntos_eje(img):

@@ -1,4 +1,10 @@
+[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/B0B83H7BQ)
+
 # marca2foundry
+
+[![Última versión](https://img.shields.io/github/v/release/elfonochasis/marcadeleste_pdf2modulo?label=versi%C3%B3n)](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases/latest)
+![Foundry v13–v14](https://img.shields.io/badge/Foundry-v13%20%E2%80%93%20v14-orange)
+[![Descargas](https://img.shields.io/github/downloads/elfonochasis/marcadeleste_pdf2modulo/total?label=descargas)](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases)
 
 Convierte una aventura en PDF de **Aventuras en la Marca del Este** o **Crónicas de la Marca** (las del [Codex de la Marca](https://codexdelamarca.com/))
 en un **módulo de Foundry VTT** (versión 14, compatible con la 13) para el sistema [La Marca del Este](https://github.com/elfonochasis/foundryvtt_marcadeleste).
@@ -511,6 +517,11 @@ git clone https://github.com/elfonochasis/foundryvtt_marcadeleste
 python3 herramientas/generar_referencia.py foundryvtt_marcadeleste
 ```
 
+## Soporte y otros proyectos
+
+- **Errores y sugerencias:** abre una [incidencia en GitHub](https://github.com/elfonochasis/marcadeleste_pdf2modulo/issues) o escribe a [elfonochasis@gmail.com](mailto:elfonochasis@gmail.com).
+- **Sistemas y módulos para Foundry VTT** del mismo autor: [recopilatorio](https://github.com/elfonochasis/recopilatorio_foundryvtt).
+- **Apoya el proyecto** en [Ko-fi](https://ko-fi.com/elfonochasis) si te resulta útil.
 ## Créditos de la interfaz
 
 Tipografía Grenze (Omnibus-Type, SIL Open Font License 1.1) e iconos Lucide (licencia ISC), incluidos en `m2f/_recursos.py`.

@@ -3,7 +3,7 @@ y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; 
 import contextlib, json, os, re, shutil, sys, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import almacen, extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, reproceso, biblioteca as bib
+from . import almacen, aprender, extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, reproceso, biblioteca as bib
 from .pagina import PAGINA
 from .foundry import PERMISO, slug, VISIBILIDAD
 from .registro import Registro
@@ -285,6 +285,8 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._json({"proyectos": self._proyectos(), "papelera": len(self._papelera())})
             if partes == ["api", "ajustes"]:
                 return self._json({"visibilidad": bib.ajustes().get("visibilidad") or {}, "reprocesar_solo": bool(bib.ajustes().get("reprocesar_solo"))})
+            if partes == ["api", "aprendido"]:
+                return self._json(aprender.estado())
             if partes == ["api", "espacio"]:
                 return self._json(almacen.espacio(self.servidor_carpeta, codex.CARPETA))
             if partes == ["api", "informe"]:
@@ -463,7 +465,7 @@ class Manejador(BaseHTTPRequestHandler):
                 with almacen.CANDADO:             # comprobar y guardar, sin que otra pestaña se cuele en medio
                     if base and not q.get("forzar") and os.path.exists(pj) and informe.marca(pj) != base:
                         return self._json({"error": "El proyecto ha cambiado en el disco desde que abriste el editor", "conflicto": True}, 409)
-                    almacen.guardar_proyecto(c, datos)
+                    almacen.guardar_proyecto(c, datos); aprender.apuntar(c, datos)
                     return self._json({"ok": True, "base": informe.marca(pj)})
             if partes == ["api", "importar"]:
                 z = os.path.join(self.servidor_carpeta, f".subida-{threading.get_ident()}.zip")
@@ -502,6 +504,9 @@ class Manejador(BaseHTTPRequestHandler):
                 if not c:
                     return self._json({"error": "proyecto no encontrado"}, 404)
                 return self._json(self._imagen(c, partes[3], q, largo))
+            if partes == ["api", "aprendido"]:
+                d = self._datos(1 << 16); aprender.usar(str(d.get("id"))[:400], bool(d.get("activa")))
+                return self._json(aprender.estado())
             if partes == ["api", "ajustes"]:
                 d = self._datos(1 << 20)
                 if "foundry_data" in d:
@@ -511,6 +516,8 @@ class Manejador(BaseHTTPRequestHandler):
                     if r and not os.path.isdir(os.path.join(r, "modules")):
                         return self._json({"error": f"En «{r}» no hay ninguna carpeta «modules»: no parece la carpeta Data de Foundry."}, 400)
                     bib.guardar_ajustes({"foundry_data": r or None})
+                if "aprender" in d:
+                    bib.guardar_ajustes({"aprender": bool(d["aprender"])})
                 if "reprocesar_solo" in d:
                     bib.guardar_ajustes({"reprocesar_solo": bool(d["reprocesar_solo"])})
                 if isinstance(d.get("visibilidad"), dict):
@@ -1008,6 +1015,7 @@ def lanzar(carpeta=None, puerto=8765, abrir=True):
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     print(f"marca2foundry: interfaz en {url}\n  proyectos en {carpeta}\n  (cierra esta ventana o pulsa Ctrl+C para salir)")
     def al_iniciar():
+        aprender.repasar(carpeta)
         sistema.comprobar_al_iniciar(progreso=lambda *a, **k: None)
         if bib.ajustes().get("reprocesar_solo"):          # la aplicación o los compendios pueden ser más nuevos que la última vez
             _reprocesar_atrasadas(Manejador.__new__(Manejador)._proyectos())

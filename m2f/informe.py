@@ -21,7 +21,7 @@ button.p,select.addmag{padding:3px 9px;font-size:13.5px}button.p.solo{padding:4p
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
 figure{margin:0;border:1px solid var(--linea);padding:8px;border-radius:4px;background:var(--papel)}
 figure img{width:100%;height:160px;object-fit:contain;background:var(--papel2);cursor:zoom-in;margin-bottom:6px}figcaption{display:grid;gap:5px;justify-items:start}figcaption select{width:100%}
-.ficha{color:var(--tinta2);font-size:13.5px;max-width:95ch}.avisos{color:var(--ambar);background:var(--ambar-f);padding:9px 13px;max-width:95ch}ul.avisos{padding-left:30px}
+.ficha{color:var(--tinta2);font-size:13.5px;max-width:95ch}details>.ficha{margin-top:8px}.frg summary{color:var(--tinta2);font-size:13px;cursor:pointer}.avisos{color:var(--ambar);background:var(--ambar-f);padding:9px 13px;max-width:95ch}ul.avisos{padding-left:30px}
 .tag.n{background:var(--verde-f);color:var(--verde)}.tag.s{background:var(--violeta-f);color:var(--violeta)}.tag.av{background:var(--rojo-f);color:var(--rojo)}.tag.cr{background:var(--azul-f);color:var(--azul-h)}.tag a{color:inherit;text-decoration:none}
 #zoom{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}#zoom img{max-width:95vw;max-height:95vh}
 .campos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px 14px;margin:10px 0;align-items:end}.campos label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--tinta2)}
@@ -167,6 +167,8 @@ function panelSistema(a, j) {
   const ub = p.querySelector('.ubest'); if (ub) ub.onchange = () => { if (ub.checked) delete ov.bestiario; else ov.bestiario = false; ph(); sucio(); };
   p._ph = ph; ph(); return p;
 }
+// de dónde ha salido un elemento y, si una corrección anterior lo ha cambiado, cuál
+const fragmento = (x, texto, pag) => (x.aprendido ? `<div class="ficha">Aprendido de tus correcciones: ${e(x.aprendido.por)}.</div>` : '') + (texto ? `<div class="ficha">Texto del PDF${pag ? ` (pág. ${e(pag)})` : ''}: ${e(texto)}</div>` : '');
 const botPag = (n) => n ? (window.M2F_PROYECTO && window.M2F_PDF ? `<button class="verp" data-verp="${n}" title="Ver la página ${n} del PDF"><i class="i i-book-open" aria-hidden="true"></i> ${n}</button>` : `<small>pág. ${n}</small>`) : '';
 // el ojo de cada fila: lo suyo o, si no se ha tocado, lo de su tipo
 const VBASE = {...VER_BASE, ...(window.M2F_VER || {})}; P.visibilidad ??= {};
@@ -192,7 +194,7 @@ function resumenActor(a) {
 ta.appendChild($(`<datalist id="al-av"><option>Legal</option><option>Neutral</option><option>Caótico</option></datalist>`));
 const barra = $(`<div class="barra"><input type="text" placeholder="Buscar por nombre…" class="fbus"><select class="ffil"><option value="">todas</option><option value="nueva">nuevas frente al sistema</option>
   <option value="sistema">en el sistema</option><option value="bcr">en el bestiario de Crónicas</option><option value="pnj">PNJ</option><option value="cri">criaturas</option><option value="exc">excluidas</option><option value="sinret">sin retrato</option><option value="sinrev">sin comprobar</option><option value="cita">sin ficha en el módulo</option></select>
-  <button class="p pri" data-a="coteja"><i class="i i-list-checks" aria-hidden="true"></i> Comprobar con el PDF</button><button class="p" data-a="abre">Abrir todas</button><button class="p" data-a="cierra">Cerrar todas</button><span class="fcuenta ficha"></span></div>`);
+  <button class="p pri" data-a="coteja"><i class="i i-list-checks" aria-hidden="true"></i> Comprobar con el PDF</button><button class="p" data-a="nueva"><i class="i i-plus" aria-hidden="true"></i> Ficha nueva</button><button class="p" data-a="abre">Abrir todas</button><button class="p" data-a="cierra">Cerrar todas</button><span class="fcuenta ficha"></span></div>`);
 ta.appendChild(barra);
 const filtrarActores = () => { const q = barra.querySelector('.fbus').value.trim().toLowerCase(), f = barra.querySelector('.ffil').value; let n = 0;
   ta.querySelectorAll('details.actor').forEach(el => { const a = P.actores[+el.dataset.i];
@@ -203,6 +205,8 @@ const filtrarActores = () => { const q = barra.querySelector('.fbus').value.trim
 barra.querySelector('.fbus').oninput = filtrarActores; barra.querySelector('.ffil').onchange = filtrarActores;
 barra.querySelector('[data-a=abre]').onclick = () => ta.querySelectorAll('details.actor').forEach(x => { if (x.style.display !== 'none') x.open = true; });
 barra.querySelector('[data-a=coteja]').onclick = () => cotejar();
+barra.querySelector('[data-a=nueva]').onclick = () => { P.actores.push({incluir: true, carpeta: 'PNJ', notas_html: '', equipo: [], conjuros: [], datos: {nombre: 'Ficha nueva', numero: '', ca: 9, ca_asc: 10, dg: 1, caras: 8, dg_bonus: 0, pg: 4, mov: 9, mov_texto: '9 m', ataques: [], ba: 0, ts_clase: 'Guerrero', ts_nivel: 1, ts_cat: 'F', ts_texto: 'G1', moral: 7, tesoro: '', alineamiento: 'Neutral', px: 5, px_estimado: true, inteligencia: '', tamano: '', conjuros: '', especial: '', equipo: '', caracteristicas: {}, ficha: '', pnj: true, pag: null, descripcion: []}});
+  barra.querySelector('.fbus').value = barra.querySelector('.ffil').value = ''; ta.querySelectorAll('details.actor').forEach(x => x.remove()); pintarActores(); tabs.act[0].querySelector('small').textContent = P.actores.length; const f = ta.querySelector('details.actor:last-of-type'); f.open = true; sucio(); const n = f.querySelector('[data-k="datos.nombre"]'); n.focus(); n.select(); };
 // de una en una: la página del PDF a un lado y los datos leídos al otro
 function cotejar() {
   const todas = P.actores.filter(a => a.incluir !== false), quedan = () => todas.filter(a => !a.revisada && a.incluir !== false), vistas = [];
@@ -213,7 +217,7 @@ function cotejar() {
   function ve() { const d = a.datos, hechas = todas.length - quedan().length; tocadas.add(a);
     n.innerHTML = `<div class="cj-d"><div class="cj-c"><b>${hechas} de ${todas.length}</b><div class="cj-b"><i style="width:${hechas / todas.length * 100}%"></i></div><button class="mudo" data-x="cerrar" aria-label="Cerrar">${ico('x')}</button></div>
       <h2>${e(d.nombre)}</h2><div class="campos">${cam('Nombre', 'datos.nombre', 'text', 'an')}${cam('Cuántos hay', 'datos.numero', 'text')}<label>Carpeta<select data-k="carpeta"><option>PNJ</option><option>Criaturas</option></select></label>${cam('DG', 'datos.dg')}${cam('Bonif. DG', 'datos.dg_bonus')}${cam('PG', 'datos.pg')}${cam('CA', 'datos.ca')}${cam('CA ascendente', 'datos.ca_asc')}${cam('Movimiento (m)', 'datos.mov')}${cam('Moral', 'datos.moral')}${cam('PX', 'datos.px')}${cam('Tesoro', 'datos.tesoro', 'text', 'an')}</div>
-      <p class="cj-a"><b>Ataques</b> ${(d.ataques || []).map(x => `${e(x[0])} (${e(x[1] || '—')})`).join('; ') || 'ninguno'}</p><details open><summary>Lo que se ha leído</summary><p class="cj-t">${e(d.ficha)}</p></details>
+      <p class="cj-a"><b>Ataques</b> ${(d.ataques || []).map(x => `${e(x[0])} (${e(x[1] || '—')})`).join('; ') || 'ninguno'}</p><details open><summary>Lo que se ha leído</summary><p class="cj-t">${e(d.ficha || a.frase || (d.descripcion || []).join(' '))}</p></details>
       <div class="cj-p"><button class="pri" data-x="bien" title="Ctrl+Intro">${ico('check')} Está bien, siguiente</button><button data-x="luego">${ico('arrow-right')} Luego</button><button data-x="fuera">${ico('ban')} No incluir</button>${vistas.length ? `<button class="mudo" data-x="antes">${ico('arrow-left')} Anterior</button>` : ''}</div></div>
       ${conPdf && d.pag ? `<div class="cj-h"><img src="/api/pagina/${encodeURIComponent(window.M2F_PROYECTO)}/${d.pag}?ancho=1300" alt="Página ${d.pag} del PDF"></div>` : ''}`;
     enlazar(n, a); n.querySelector('.pri').focus({preventScroll: true}); }
@@ -242,7 +246,7 @@ function pintarActores() { P.actores.forEach((a, i) => {
     <label style="font-size:13px">Especial<textarea rows="2" data-k="datos.especial"></textarea></label>
     <div class="campos"><label>Retrato / token<button class="p retsel" type="button"><i class="i i-image" aria-hidden="true"></i> Elegir retrato y recorte del token</button></label>
     ${a.en_sistema ? `<label class="chk" style="grid-column:span 3"><span><input type="checkbox" data-k="usar_sistema"> en el módulo de ${NJ[ORIGEN]}, enlazar la ficha del sistema («${e(a.en_sistema.name)}») en vez de crear una</span></label>` : ''}</div>
-    <div class="ficha">Texto del PDF: ${e(d.ficha)}</div></details>`);
+    ${fragmento(a, (d.ficha || '').replace(/^Citada en la pág\. \d+: /, '') || a.frase || (d.descripcion || []).join(' '), d.pag)}</details>`);
   const res = f.querySelector('.res'), pinta = () => { res.innerHTML = resumenActor(a); };
   // los paneles se crean al abrir la ficha (hay módulos con muchas)
   f.addEventListener('toggle', () => { if (f.open && !f._paneles) { f._paneles = ['aventuras', 'cronicas'].map(j => panelSistema(a, j)); f.querySelector('.dos').append(...f._paneles); } });
@@ -334,7 +338,7 @@ function tarjetaObjeto(o, i) {
     <label style="font-size:13px">Descripción (HTML)<textarea rows="4" data-k="doc.system.description"></textarea></label>
     <div class="dbot" style="margin-top:4px"><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button></div>
     ${o.uuid_ref ? `<p class="ficha">Basado en el compendio del sistema (${e(o.uuid_ref.split('.').slice(-3, -2)[0] || '')}): los cambios de aquí se guardan en el objeto del módulo.</p>` : ''}
-    ${o.frase ? `<div class="ficha">Texto del PDF${o.pag ? ` (pág. ${o.pag})` : ''}: ${e(o.frase.slice(0, 400))}</div>` : ''}</details>`);
+    ${fragmento(o, (o.frase || '').slice(0, 400), o.pag)}</details>`);
   const res = f.querySelector('.res'), pinta = () => res.innerHTML = resumenObjeto(o);
   enlazar(f, o); incluir(o, f); pinta();
   f.addEventListener('input', pinta); f.addEventListener('change', pinta);
@@ -378,7 +382,7 @@ function tarjetaTabla(t, i) {
       <label style="grid-column:span 2">Descripción<input type="text" data-k="descripcion"></label></div>
     <table class="filas"><thead><tr><th>Desde</th><th>Hasta</th><th>Resultado</th><th>Enlace</th><th></th></tr></thead><tbody></tbody></table>
     <div class="dbot"><button class="p" data-a="add">+ Resultado</button><button class="p" data-a="renum" title="Rangos seguidos desde el mínimo del dado, uno por resultado">1, 2, 3… renumerar</button>
-      <button class="p" data-a="tira"><i class="i i-dices" aria-hidden="true"></i> Probar tirada</button><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button><span class="tirada"></span></div></details>`);
+      <button class="p" data-a="tira"><i class="i i-dices" aria-hidden="true"></i> Probar tirada</button><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button><span class="tirada"></span></div>${fragmento(t, t.frase, t.pag)}</details>`);
   const tb = f.querySelector('tbody');
   const pinta = () => { f.querySelector('.tn').textContent = t.nombre; f.querySelector('.td').textContent = t.dado; f.querySelector('.nf').textContent = `${t.filas.length} ${t.filas.length === 1 ? 'resultado' : 'resultados'}`; f.querySelector('.tp').innerHTML = `<span class="cel">${botPag(t.pag)}${botVer(t, 'tablas', P.tablas.indexOf(t))}</span>`;
     const c = cobertura(t), cb = f.querySelector('.cob'); cb.textContent = c.txt; cb.className = 'tag cob ' + (c.ok ? 'ver' : 'amb'); };
@@ -432,7 +436,7 @@ function tarjetaTesoro(t, i) {
     <div style="margin-top:6px"><b style="font-size:13px">Objetos mágicos del tesoro</b> <span class="mag"></span> <select class="addmag"><option value="">+ añadir…</option>${P.objetos.map(o => `<option value="${e(o.clave)}">${e(o.doc.name)}</option>`).join('')}</select></div>
     <label style="font-size:13px">Notas (una por línea: «30% de posibilidades de…»)<textarea rows="2" class="notas"></textarea></label>
     <div class="dbot"><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button></div>
-    ${t.frase ? `<div class="ficha">Texto del PDF: ${e(t.frase)}</div>` : ''}</details>`);
+    ${fragmento(t, t.frase, t.pag)}</details>`);
   const pinta = () => { f.querySelector('.tn').textContent = t.seccion || 'Tesoro'; t.valor_mo = valorTesoro(t);
     f.querySelector('.tv').textContent = `${t.valor_mo.toLocaleString('es')} mo`; f.querySelector('.tp').innerHTML = botPag(t.pag); f.querySelector('.to').textContent = /recompensa|ofrece|pagar[áa]|paga\b/i.test(t.frase || '') ? 'parece un pago, no un hallazgo' : t.origen === 'ficha' ? 'lo que lleva encima' : '';
     f.querySelector('.tr').textContent = [Object.entries(t.monedas).filter(([, v]) => v !== '' && v !== 0).map(([k, v]) => `${v} ${(MONEDAS.find(m => m[0] === k) || [, k])[1]}`).join(', '),

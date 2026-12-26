@@ -1,6 +1,8 @@
 """Quién sale en la aventura sin ficha propia: criaturas del bestiario que el texto cita con su número («1d4 gólems de piedra») y personajes con
 nombre propio de los que el módulo no da valores."""
 import collections, re
+from html import escape
+from types import SimpleNamespace
 
 from .fichas import norm
 
@@ -26,7 +28,7 @@ def bestiario(ref, juego):
         ws = n.split(); pl = [w if w in ("de", "del", "la", "las", "los") else w + ("s" if w[-1] in "aeiou" else "" if w[-1] == "s" else "es") for w in ws]
         i = ws.index("de") if "de" in ws else len(ws)                       # «gólems de piedra»
         ps = [w + "s" if w[-1] not in "s" else w for w in ws]                  # «gólems», «orcs»
-        for v in {n, " ".join(pl), " ".join(pl[:i] + ws[i:]), " ".join(ps[:i] + ws[i:])}:
+        for v in {n, " ".join(pl), " ".join(pl[:1] + ws[1:]), " ".join(pl[:i] + ws[i:]), " ".join(ps[:i] + ws[i:])}:
             out.setdefault(v, e)
     return out
 
@@ -36,6 +38,12 @@ PRESENTE = re.compile(r"\b(?:atac\w+|combat\w+|enfrent\w+|surg\w+|sal(?:ga|en?|i
                       r"convoca\w*|invoca\w*|al mando|capitanead\w+|llamad\w+|hostil\w*|derrot\w+|emboscad\w+|sorprend\w+|jinetes?|probabilidad\w*|posibilidad\w*)\b|\bDG\b|\bPG\b", re.I)
 ACTUA = re.compile(r"\s+(?:\w+\s+){0,3}?(?:atac\w+|surg\w+|sal(?:e|ta|dr[aá]|tar[aá])|emerg\w+|aparec\w+|acech\w+|duerm\w+|encadenad\w+|vigila\w*|guarda\w*|custodia\w*|patrulla\w*)\b", re.I)      # «un gusano púrpura surgirá del pozo»
 RE_CORTA = re.compile(r"(?:\b(?:de\s+)?(\d+(?:\s*a\s*\d+)?|\d*d\d+(?:\s*\+\s*\d+)?|una?|" + "|".join(NUM) + r")\s+)?([A-Za-zÁÉÍÓÚáéíóúñ][A-Za-zÁÉÍÓÚáéíóúñü ]{3,40}?)\s*\((CA\s*:?\s*-?\d[^()]*?\bPG\s*:?\s*\d[^()]*?\b(?:ATQ?|DG|D|Daño)\b[^()]*)\)", re.I)
+
+
+SUELTA = re.compile(r"\s*(\d*[dD]\d+(?:\s*[x×+]\s*\d+)?)\s+([A-Za-zÁÉÍÓÚáéíóúñ]{4,}(?:\s+(?:de\s+)?[a-záéíóúñ]{4,})?)\s*(?:[.,;:(*]|$)")
+NO_CRIATURA = re.compile(r"(?:dia|hora|turno|asalto|semana|mes|ano|minuto|metro|kilo|pie|punto|gema|joya|poci|pergamin|moneda|racion|objeto|arma|armadura|escudo|flecha|virote|miembro|habitante|persona|pj|pg|pv|dano|vez|vec|nivel|libro|carta|cofre|saco|barril|trampa|"
+                         r"pieza|piedra|diamante|perla|rubi|esmeralda|zafiro|cantidad|resultado|tirada|dado|hexagono|legua|milla|botella|frasco|vial|llave|hierba|planta|fruta|seta|arbol|puerta|sala|casa|barco|bote|canoa|carro|baul|anillo|varita|personaje|jugador|"
+                         r"aventurero|heroe|victima|superviviente|herido|muerto|cadaver|huella|ruido|grito)\w{0,3}\b")
 
 
 def _singular(n):
@@ -101,6 +109,16 @@ def criaturas(pars, actores, ref, juego, excluir=(), filas=()):
             if veces > 1 and not v["numero"]:                # «el vrock Grazumbro»
                 a["datos"]["nombre"] = f"{nom}, {a['datos']['nombre'].lower()}"
             out.append(a)
+    # «5d10 pirañas»: están en la tabla de encuentros, pero ni el módulo ni el compendio dicen cómo son
+    for t, pag in filas:
+        m = SUELTA.match(t); n = _singular(m.group(2)).strip() if m else ""; r = raiz(norm(n))
+        if not m or not r or r in raices or NO_CRIATURA.match(norm(n)) or any(norm(m.group(2)).startswith(b + " ") or norm(m.group(2)) == b for b in bes) or any(raiz(norm(a["datos"]["nombre"])).startswith(r) for a in out):
+            continue
+        cual = {raiz(w) for w in re.findall(r"\w{4,}", norm(t[m.end(2):m.end(2) + 25]))}      # «2d10 arañas gigantes, cangrejo» es la araña cangrejo
+        if any(raiz(k).split()[0] == r.split()[0] and cual & set(raiz(k).split()[1:]) for k in {*hay, *(norm(a["datos"]["nombre"]) for a in out)} if k):
+            continue
+        raices.add(r); a = _persona(n[:1].upper() + n[1:], "", 0, [SimpleNamespace(tipo="texto", texto=t, pag=pag)], [m.group(2)], "", None)
+        a["datos"].update(pnj=False, numero=re.sub(r"\s", "", m.group(1))); a.update(carpeta="Criaturas", frase=t[:400], notas_html=f"<p>{escape(t[:400])}</p><p><em>Sale en una tabla de la pág. {pag}. Ni el módulo ni el compendio dan su ficha: pon tú los valores.</em></p>"); out.append(a)
     return out
 
 
@@ -173,7 +191,7 @@ def personajes(pars, seccion_de, actores, titulo="", ref=None, juego="aventuras"
                     nombrados.add(n)
             if re.search(rf"\b(?:{TRATO})\w*\s+a\s+$", antes, re.I):       # «localizarán a Ubayd»: la «a» personal solo va con personas
                 s += 2
-            if re.match(r"\s+y\s+su\s+(?:familia|espos|marid|mujer|hij|herman|padre|madre)|\s+(?:es|era|fue)\s+(?:el|la|su|un[ao]?)\s+(?:\w+\s+)?(?:" + OFICIO + r")\b|\s*\((?!señor)(?:" + OFICIO + r")\b", tras, re.I) or re.search(r"\bfantasma de\s+$", antes):
+            if re.match(r"\s+y\s+su\s+(?:familia|espos|marid|mujer|hij|herman|padre|madre)|\s+(?:es|era|fue)\s+(?:el|la|su|un[ao]?)\s+(?:\w+\s+)?(?:" + OFICIO + r")\b|\s*\((?!señor)(?:" + OFICIO + r")\b", tras, re.I) or re.search(r"\bfantasma de\s+$", antes) or re.match(r",?\s+(?:pues\s+)?as[ií] se llama", tras):
                 s += 3
             if s < 2 and (re.match(r"\s+(?:se\s+|l[eoa]s?\s+|no\s+){0,2}(?!había)\w{2,}(?:ó|aba|ía|[aei]rá)\b", tras) or re.search(rf"\b(?:{SUYO})\s+de\s+$", antes, re.I)):      # «Godrin arrojó…», «el diario de Meirón»
                 s += 1
@@ -213,7 +231,7 @@ def personajes(pars, seccion_de, actores, titulo="", ref=None, juego="aventuras"
         i = min((prim[n] for n in ns if n in prim), key=lambda x: (-min(x[1], 2), x[0]))[0]; of = next((ofi[n] for n in ns if n in ofi), "")
         out.append((men, _persona(g, of, i, pars, ns, titulo, seccion_de)))
     out.sort(key=lambda x: -x[0])
-    return [a for _, a in out[:30]]
+    return [a for _, a in out[:60]]
 
 
 def _comunes(pars):
@@ -236,5 +254,5 @@ def _persona(nombre, oficio, i, pars, alias, titulo, seccion_de):
     d = {"nombre": nombre, "numero": "", "ca": 9, "ca_asc": 10, "dg": 1, "caras": 6, "dg_bonus": 0, "pg": 4, "mov": 9, "mov_texto": "9 m", "ataques": [["Arma improvisada", "1d4", ""]], "ba": 0, "ts_clase": "Guerrero", "ts_nivel": 1, "ts_cat": "F",
          "ts_texto": "G1", "moral": 7, "tesoro": "", "alineamiento": "Neutral", "px": 5, "px_estimado": True, "inteligencia": "", "tamano": "", "conjuros": "", "especial": "", "equipo": "", "caracteristicas": {}, "descripcion": [desc],
          "ficha": "", "pag": pag, "pnj": True}
-    return {"incluir": True, "carpeta": "PNJ", "datos": d, "equipo": [], "sin_ficha": True, "oficio": oficio,
+    return {"incluir": True, "carpeta": "PNJ", "datos": d, "equipo": [], "sin_ficha": True, "frase": desc, "oficio": oficio,
             "notas_html": (f"<p><em>{escape(oficio[:1].upper() + oficio[1:])}</em></p>" if oficio else "") + f"<p>{escape(desc)}</p><p><em>Fuente: {escape(titulo)}, pág. {pag}. El módulo no da su ficha: los valores son los de una persona corriente.</em></p>"}

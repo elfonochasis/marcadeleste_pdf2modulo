@@ -7,6 +7,8 @@ from m2f.estructura import Parrafo
 
 from m2f.sistema import cargar_referencia
 REF = cargar_referencia()
+from m2f import aprender
+aprender.ARCHIVO = os.path.join(tempfile.gettempdir(), f"m2f-pruebas-{os.getpid()}", "aprendido.json")      # lo que haya aprendido el usuario no cambia las pruebas
 
 
 class Fichas(unittest.TestCase):
@@ -244,8 +246,8 @@ class Deteccion(unittest.TestCase):
         from m2f.citados import criaturas
         ps = self.par("El vrock Grazumbro ataca a quien entra. Si el vrock Grazumbro sobrevive, acechará en el túnel. Hay un 30% de probabilidad de que el vrock esté aquí.", "Un tapiz con dragones blancos adorna la sala.",
                       "Los comerciantes del zoco no saben nada.", "Una estatua del gólem de piedra.", "La puerta (CA 6, PG 20) está cerrada.", "Un oso negro sale de la cueva.")
-        x = {a["datos"]["nombre"]: a["datos"] for a in criaturas(ps, [], self.ref(), "aventuras", (), [("1d4 osos pardos", 7), ("1 Chuul (CA -2; PG 88; AT 2; D 3D6/3D6)", 7), ("De 2 a 4 hombres cangrejo (CA 2; PG 24; AT 2; D 2D6/2D6)", 7), ("La cripta está protegida por 1d10 esqueletos y un tumulario", 8)])}
-        self.assertEqual(sorted(x), ["Chuul", "Grazumbro, vrock", "Hombre cangrejo", "Oso negro", "Oso pardo", "Tumulario"]); self.assertEqual((x["Oso pardo"]["numero"], x["Chuul"]["ca"], x["Chuul"]["pg"], x["Hombre cangrejo"]["numero"]), ("1d4", -2, 88, "2-4"))
+        x = {a["datos"]["nombre"]: a["datos"] for a in criaturas(ps, [], self.ref(), "aventuras", (), [("1d4 osos pardos", 7), ("1 Chuul (CA -2; PG 88; AT 2; D 3D6/3D6)", 7), ("5d10 pirañas", 7), ("2d10 osos gigantes, pardo", 7), ("1d6 turnos de espera", 7), ("De 2 a 4 hombres cangrejo (CA 2; PG 24; AT 2; D 2D6/2D6)", 7), ("La cripta está protegida por 1d10 esqueletos y un tumulario", 8)])}
+        self.assertEqual(sorted(x), ["Chuul", "Grazumbro, vrock", "Hombre cangrejo", "Oso negro", "Oso pardo", "Piraña", "Tumulario"]); self.assertEqual((x["Oso pardo"]["numero"], x["Chuul"]["ca"], x["Chuul"]["pg"], x["Hombre cangrejo"]["numero"]), ("1d4", -2, 88, "2-4"))
         self.assertEqual([a[1] for a in x["Hombre cangrejo"]["ataques"]], ["2d6", "2d6"])
 
     def test_un_nombre_mas_completo_no_es_una_perdida(self):
@@ -285,6 +287,58 @@ class Deteccion(unittest.TestCase):
         self.assertEqual(t("Guarda 70 mp y dos zafiros sin tallar (con un valor de 3000 mo cada uno).")[0][0], 6007)
         self.assertEqual(t("En esta sala hay 18 gemas de un valor de 500 monedas de oro cada una (total 9.000 mo).")[0][0], 9000)
         self.assertEqual(t("La carta ofrece bebidas:", ("lista", "- Cerveza: 4 mp (jarra), 2 mo (barril)"), sec="Bebidas"), []); self.assertEqual(t("Venderá cualquier objeto de 75 mo o menos."), [])
+
+
+class Aprender(unittest.TestCase):
+    """Las correcciones de unas aventuras cambian la conversión de las siguientes."""
+    def setUp(self):
+        t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.addCleanup(setattr, aprender, "ARCHIVO", aprender.ARCHIVO); aprender.ARCHIVO = os.path.join(t.name, "aprendido.json")
+
+    def per(self, n, f="Habla con los héroes.", **k):
+        return {"incluir": True, "carpeta": "PNJ", "sin_ficha": True, "frase": f, "datos": {"nombre": n, "ficha": "", "pag": 1}, **k}
+
+    def obj(self, n, f="", **k):
+        return {"incluir": True, "clave": n.lower(), "doc": {"name": n, "type": "equipment"}, "frase": f, **k}
+
+    def corrige(self, titulo, base, cambia):
+        import copy
+        from unittest import mock
+        base = {"titulo": titulo, "actores": [], "objetos": [], "tablas": [], "tesoros": [], **base}; mio = copy.deepcopy(base); cambia(mio)
+        with mock.patch("m2f.reproceso._base", return_value=base):
+            aprender.apuntar("", mio)
+        return mio
+
+    def test_nombres(self):
+        def cambia(p):
+            p["actores"][0]["incluir"] = False; p["actores"][1]["datos"]["nombre"] = "Dinarius"; p["actores"].append(self.per("Sshud", datos={"nombre": "Sshud", "dg": 9, "ficha": ""}, retrato="x.webp")); p["objetos"][0]["doc"]["type"] = "weapon"; del p["objetos"][1]
+        self.corrige("A", {"actores": [self.per("Rostros"), self.per("Dinarlus"), self.per("Mormi")], "objetos": [self.obj("Carcaj de Weit"), self.obj("Espada +1", uuid_ref="u")]}, cambia)
+        sabe = aprender.Aprendido("B"); x = sabe.aplicar("actores", [self.per("Rostros"), self.per("Dinarlus"), self.per("Mormi")]); o = sabe.aplicar("objetos", [self.obj("Carcaj de Weit"), self.obj("Espada +1", uuid_ref="u")])
+        self.assertEqual([(a["datos"]["nombre"], a["incluir"]) for a in x], [("Rostros", False), ("Dinarius", True), ("Mormi", True)]); self.assertIn("«A»", x[0]["aprendido"]["por"])
+        self.assertEqual([(y["doc"]["type"], y["incluir"]) for y in o], [("weapon", True), ("equipment", True)])      # la espada +1 es del compendio: quitarla una vez no basta
+        y = sabe.buscar("actores", [Parrafo("texto", "Vortrok invoca a Sshud. Luego huye.", [], 7)], x)[-1]; self.assertEqual((y["datos"]["dg"], y["datos"]["pag"], y["frase"]), (9, 7, "Vortrok invoca a Sshud.")); self.assertNotIn("retrato", y)
+        self.corrige("C", {"objetos": [self.obj("Espada +1", uuid_ref="u")]}, lambda p: p["objetos"].clear())
+        self.assertFalse(aprender.Aprendido("B").aplicar("objetos", [self.obj("Espada +1", uuid_ref="u")])[0]["incluir"])
+
+    def test_se_desaprende_y_no_se_refuerza_sola(self):
+        quita = lambda p: p["actores"][0].update(incluir=False)  # noqa: E731
+        self.corrige("A", {"actores": [self.per("Rostros")]}, quita); base = {"actores": aprender.Aprendido("B").aplicar("actores", [self.per("Rostros")])}
+        self.corrige("B", base, lambda p: None); self.assertEqual([r["de"] for r in aprender.reglas()], [["A"]])      # en B lo quitó la regla, no el usuario
+        self.corrige("B", base, quita_no := (lambda p: p["actores"][0].update(incluir=True))); self.assertEqual(aprender.reglas(), [])      # en B se vuelve a incluir: ya no está claro
+        self.corrige("B", {"actores": [self.per("Rostros")]}, lambda p: None); self.assertEqual(len(aprender.reglas()), 1)
+        propia = aprender.Aprendido("A").aplicar("actores", [self.per("Rostros")]); self.assertFalse(propia[0]["incluir"])                  # al volver a extraer A se conserva…
+        self.corrige("A", {"actores": propia}, lambda p: None); self.assertEqual(len(aprender.reglas()), 1); self.assertTrue(aprender.Aprendido("A", propio=False).aplicar("actores", [self.per("Rostros")])[0]["incluir"])
+        i = aprender.estado()["reglas"][0]["id"]; aprender.usar(i, False); self.assertTrue(aprender.Aprendido("B").aplicar("actores", [self.per("Rostros")])[0]["incluir"])
+        self.assertEqual(quita_no(base), None)
+
+    def test_pistas(self):
+        tes = lambda f: {"incluir": True, "seccion": "", "frase": f, "pag": 1}  # noqa: E731
+        ts = [tes(f"Recompensa: {n}00 mo por {q}.") for n, q in enumerate(("volver", "avisar", "luchar", "cazar"), 1)] + [tes(f"Un cofre con {n} mo bajo el suelo.") for n in range(1, 31)]
+        def cambia(p):
+            for t in p["tesoros"][:4]:
+                t["incluir"] = False
+        self.corrige("A", {"tesoros": ts}, cambia); x = aprender.Aprendido("B").aplicar("tesoros", [tes("Recompensa: 50 mo y un caballo."), tes("Un arcón con 50 mo.")])
+        self.assertEqual([t["incluir"] for t in x], [False, True]); self.assertIn("«recompensa»", x[0]["aprendido"]["por"])
+        self.corrige("A", {"tesoros": ts}, lambda p: p["tesoros"][0].update(incluir=False)); self.assertEqual([r for r in aprender.reglas() if r["que"] == "pista"], [])      # una vez es casualidad
 
 
 class Reprocesar(unittest.TestCase):

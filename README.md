@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.11.0 && git push origin v2.11.0
+git tag v2.12.0 && git push origin v2.12.0
 ```
 
 ### Ejecutar sin compilar
@@ -390,7 +390,22 @@ Todo son propuestas: quita lo que sobre en el editor.
   fichas de 3.5 y 5e («gran maza +8») no son objetos.
 - **Tesoros**: una lista de monedas, gemas y joyas es un solo tesoro con su total. Los precios de tiendas y posadas no cuentan.
 
-Los proyectos anteriores lo aprovechan al **reprocesarlos**.
+- Lo que sale en una tabla de encuentros y no tiene ficha ni en el módulo ni en el compendio («5d10 pirañas») se propone con valores de relleno: ponle los suyos.
+
+Al abrir un elemento se ve debajo el **texto del PDF** del que ha salido, con su página: fichas, objetos, tablas y tesoros, y en imágenes y mapas, el texto que tienen al lado.
+Lo que falte se añade a mano con «Ficha nueva», «Objeto nuevo»… Los proyectos anteriores aprovechan todo esto al **reprocesarlos**.
+
+### Aprende de tus correcciones
+
+Al guardar en el editor, el programa compara lo que salió del PDF con lo que has dejado, y lo tiene en cuenta en las conversiones siguientes:
+
+- **Lo que quitas** sale sin marcar en la próxima aventura, y al abrirlo dice por qué. Nada se borra. Si está en los compendios o tiene ficha en el módulo, hace falta quitarlo en dos aventuras.
+- **Lo que renombras**, cambias de carpeta o de tipo sale ya cambiado.
+- **Lo que añades** se busca en el texto de las demás aventuras, con los valores que le pusiste.
+- **Pistas**: si quitas muchos elementos cuyo texto comparte una palabra que no está en los que dejas (por ejemplo, los tesoros con «recompensa»), los parecidos salen sin marcar.
+
+Si deshaces una corrección, se olvida. Las reglas están en «Ajustes → Lo aprendido de tus correcciones», donde se apagan una a una o todas. Se guardan en tu ordenador
+(`~/.marca2foundry/aprendido.json`, con trozos del texto de las aventuras) y no se envían a ningún sitio. La primera vez se aprende de los proyectos que ya tenías corregidos.
 
 ### Reprocesar con una versión mejor
 

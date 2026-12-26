@@ -236,8 +236,12 @@ def _sin_huecos(t):
     return bool(m) and sorted(v for f in t.get("filas") or [] for v in range(f["rango"][0], f["rango"][1] + 1)) == list(range(n, n * int(m[2]) + 1))
 
 
+def _cuenta(x):
+    return x.get("incluir") is not False or bool((x.get("aprendido") or {}).get("fuera"))      # lo que sobra por una corrección del usuario no es una pérdida
+
+
 def medir(pr):
-    si = lambda k: [x for x in pr.get(k) or [] if x.get("incluir") is not False]  # noqa: E731
+    si = lambda k: [x for x in pr.get(k) or [] if _cuenta(x)]  # noqa: E731
     act = si("actores"); mapas = [x for x in si("imagenes") if x.get("tipo") == "mapa"]
     return {"fichas": len(act), "conjuros": sum(1 for a in act for c in a.get("conjuros") or [] if c.get("uuid_ref")), "objetos": len(si("objetos")), "tablas": len(si("tablas")), "completas": sum(map(_sin_huecos, si("tablas"))), "tesoros": len(si("tesoros")),
             "mapas": len(mapas), "pines": sum(len(x.get("zonas") or []) for x in mapas), "retratos": sum(1 for a in act if a.get("retrato")), "imagenes": len(si("imagenes"))}
@@ -259,7 +263,7 @@ def _parrafos_que_faltan(antes, despues):
 def comparar(antes, despues):
     """→ (qué gana, qué pierde), en palabras."""
     a, d = medir(antes), medir(despues); gana, pierde = [], []
-    va, vd = ([x for x in p.get("actores") or [] if x.get("incluir") is not False] for p in (antes, despues)); quedan = _emparejar(va, vd, CLAVES["actores"])
+    va, vd = ([x for x in p.get("actores") or [] if _cuenta(x)] for p in (antes, despues)); quedan = _emparejar(va, vd, CLAVES["actores"])
     palabras = lambda x: set(re.findall(r"\w{3,}", norm(x["datos"].get("nombre") or "")))  # noqa: E731
     otra = lambda x: (x.get("citada") or x.get("sin_ficha")) and any(palabras(x) <= palabras(y) or palabras(y) and palabras(y) <= palabras(x) for y in vd)  # noqa: E731 – «Rusticci» es ahora «Delmar Rusticci»
     fuera = [x["datos"]["nombre"] for i, x in enumerate(va) if i not in quedan and not otra(x)]      # una a una: tres de más no tapan una que falta
@@ -289,7 +293,7 @@ def reprocesar(c, progreso=lambda *a, **k: None, forzar=False):
     try:
         reg = Registro(os.path.join(tmp, "registro.txt"), salida=progreso); reg.tty = True      # para poder cancelar en cualquier página
         ex.extraer(pdf, tmp, juego=pr.get("juego") or "aventuras", ocr=a.get("ocr") or "auto", imagenes_on=a.get("imagenes", bool(pr.get("imagenes") or pr.get("galeria"))),
-                   ref=ref, progreso=reg)
+                   ref=ref, progreso=reg, propio=False)
         nuevo = almacen.leer(os.path.join(tmp, "proyecto.json"))
         with almacen.CANDADO:
             mio = almacen.leer(os.path.join(c, "proyecto.json"))      # otra vez: puede haberse guardado en el editor mientras tanto

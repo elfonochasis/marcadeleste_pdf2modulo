@@ -97,7 +97,7 @@ def abrir_pdf(ruta):
             raise ErrorPDF("El PDF no tiene páginas.")
 
 
-def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, ref=None, progreso=None, forzar=False):
+def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, ref=None, progreso=None, forzar=False, propio=True):
     from .registro import Registro
     os.makedirs(salida, exist_ok=True)
     reg = progreso if isinstance(progreso, Registro) else Registro(os.path.join(salida, "registro.txt"))
@@ -160,6 +160,8 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
                                "filas": [{"rango": f["rango"], "texto": f["celdas"][0]} for f in t["filas"]]})
             tablas_html[k] = {"dado": t["dado"], "columnas": ["Resultado"], "filas": [{"rango": f["rango"], "celdas": f["celdas"]} for f in t["filas"]]}
             lista_idx[t["inicio"]] = (k, t["fin"])
+        for t in tablas_out:
+            h = tablas_html[t["grupo"]]; t["frase"] = (". ".join(filter(None, [h.get("titulo"), " | ".join([h["dado"], *(c for c in h["columnas"] if not re.match(r"Columna \d", c))])])) + ". " + "; ".join(("{}" if f["rango"][0] == f["rango"][1] else "{}-{}").format(*f["rango"]) + " " + " | ".join(f["celdas"]) for f in h["filas"]))[:2000]
         for t in tablas_out:                              # «Equipo» (el apartado) + «Rumores» (la columna): manda lo que dice la tabla
             col = re.sub(r"(?i)^(?:n[º.o]*|tirada|resultado del?|tipo de)\s+", "", t["columna"]).strip()
             m_ = re.match(r"(?i)(rumor|encuentro|suceso|evento|clima|tesoro|objeto|complicaci|reacci|criatura|monstruo|nombre)", col)
@@ -174,6 +176,8 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
                 t["nombre"] = f"{t['nombre']} ({n_t[t['nombre']]})"
     progreso(f"  tablas aleatorias: {len(tablas_out)}; otras tablas: {len(cuadros)}")
 
+    from .aprender import Aprendido
+    sabe = Aprendido(titulo, propio)                       # lo corregido en el editor en otras conversiones
     # 4) fichas de criaturas y PNJ
     ref = ref or {}
     cat = objetos.Catalogo(ref, juego) if ref else None
@@ -229,6 +233,9 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             if cri or per:
                 progreso(f"  sin ficha en el módulo: {len(cri)} criaturas del bestiario y {len(per)} personajes")
 
+    with reg.etapa("lo aprendido"):
+        sabe.buscar("actores", pars, sabe.aplicar("actores", actores)); sabe.aplicar("tablas", tablas_out)
+
     # 5) objetos
     objs = []
     with reg.etapa("objetos"):
@@ -243,9 +250,10 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
                     if e["magico"] and norm(e["doc"]["name"]) not in nombres:
                         nombres.add(norm(e["doc"]["name"]))
                         objs.append({"incluir": True, "clave": norm(e["doc"]["name"]), "doc": e["doc"], "uuid_ref": e["uuid_ref"], "pag": a["datos"]["pag"],
-                                     "frase": f"Equipo de {a['datos']['nombre']}.", "puntos": 3})
+                                     "frase": f"Equipo de {a['datos']['nombre']}: {a['datos']['equipo'][:360]}", "puntos": 3})
         else:
             reg.aviso("objetos", "no hay datos de referencia del sistema (data/referencia.json): no se buscan objetos")
+            sabe.buscar("objetos", pars, sabe.aplicar("objetos", objs))
     progreso(f"  objetos: {len(objs)}")
 
     # 6) imágenes y mapas
@@ -305,11 +313,15 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     tesoros_out = []
     with reg.etapa("tesoros"):
         tesoros_out = enriquecer.tesoros(pars, seccion_de, actores, excluir=set(par_ficha))
+        sabe.aplicar("tesoros", tesoros_out)
         # los objetos mágicos que nombra cada tesoro (para enlazarlos)
         for t in tesoros_out:
             fn = norm(t["frase"])
             t["magicos"] = [o["clave"] for o in objs if len(o["clave"]) > 5 and re.sub(r"\s*\+\d", "", o["clave"]) in fn]
         progreso(f"  tesoros: {len(tesoros_out)} (≈ {round(sum(t['valor_mo'] for t in tesoros_out)):,} mo)".replace(",", "."))
+
+    if sabe.n:
+        progreso(f"  aprendido de tus correcciones: {sabe.n} {'cambio' if sabe.n == 1 else 'cambios'}")
 
     # el texto que el OCR leyó dentro de un plano (rótulos sueltos) no va al diario
     pags_plano = {im["pag"] for im in imgs if im.get("pagina_completa") and im["tipo"] == "mapa"}

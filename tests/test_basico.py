@@ -341,6 +341,33 @@ class Aprender(unittest.TestCase):
         self.corrige("A", {"tesoros": ts}, lambda p: p["tesoros"][0].update(incluir=False)); self.assertEqual([r for r in aprender.reglas() if r["que"] == "pista"], [])      # una vez es casualidad
 
 
+class Tokens(unittest.TestCase):
+    def test_quitar_el_fondo(self):
+        """Fondo blanco con un marco negro que tiene un hueco de 1 px: se quita lo de fuera, no lo blanco de dentro, y el borde suavizado queda a medias."""
+        import shutil, subprocess
+        from m2f import ed_tokens
+        if not shutil.which("node"):
+            self.skipTest("hace falta node")
+        js = ed_tokens.JS; js = js[js.index("function colorFondo"):js.index("const alfaDe")] + """
+          globalThis.ImageData = class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } }; const W = 40, H = 40, S = new Uint8ClampedArray(W * H * 4).fill(255), pon = (x, y, v) => S.fill(v, (y * W + x) * 4, (y * W + x) * 4 + 3);
+          for (let i = 10; i < 30; i++) for (const k of [10, 11, 28, 29]) { pon(i, k, 0); pon(k, i, 0); } for (let i = 10; i < 30; i++) pon(9, i, 128); [9, 10, 11].forEach(x => pon(x, 20, 255));
+          const saca = (cierra) => { const M = new Uint16Array(W * H).fill(255), f = colorFondo(S, M, W, H), n = quitaColor(S, M, W, H, f.col, 30, cierra), D = compon(S, M, W, H, f.col).data, p = (x, y) => [...D.slice((y * W + x) * 4, (y * W + x) * 4 + 4)]; return {parte: f.parte, fuera: p(0, 0)[3], dentro: p(20, 20)[3], linea: p(10, 15), borde: p(9, 15)}; };
+          console.log(JSON.stringify([saca(2), saca(0)]));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True); self.assertEqual(r.stderr, ""); con, sin = json.loads(r.stdout)
+        self.assertEqual((con["parte"], con["fuera"], con["dentro"], con["linea"]), (1, 0, 255, [0, 0, 0, 255])); self.assertEqual(sin["dentro"], 0)      # sin cerrar huecos se cuela
+        self.assertEqual(con["borde"][:3], [0, 0, 0]); self.assertAlmostEqual(con["borde"][3], 127, delta=2)      # sin halo blanco
+
+    def test_el_token_hecho_llega_al_modulo(self):
+        from m2f.foundry import Modulo
+        e = next(x for x in REF["actores"] if x["doc"]["name"] == "Troll" and x["juego"] == "aventuras")
+        d = {**fichas.analizar("CA: 4 [15]; DG: 6 (30 PG); Mov: 36 m; Ataque: 1 garra; Daño: 1d6; Salvación: G6; Moral: 10; Al: Caótico; PX: 650", "Troll"), "pag": 1, "numero": "2"}
+        M = Modulo({"titulo": "Prueba", "id_modulo": "marca-prueba", "juego": "aventuras"}, REF)
+        a = {"datos": d, "carpeta": "Criaturas", "token": "propias/token-troll.webp", "token_hecho": {"marco": "liso"}}; doc = M.actor(a, REF.get("clases", {}), "modules/x/assets"); M.como_en_sistema(doc, e["uuid"])
+        t = doc["prototypeToken"]; self.assertEqual((t["texture"]["src"], t["ring"]["enabled"]), ("modules/x/assets/propias/token-troll.webp", False))      # el aro de Foundry taparía el marco
+        self.assertEqual((doc["system"]["special"], doc["system"]["count"], len(doc["items"])), (e["doc"]["system"]["special"], "2", len(e["doc"]["items"])))
+        self.assertTrue(all(i["_key"] == f"!actors.items!{doc['_id']}.{i['_id']}" for i in doc["items"])); self.assertNotEqual(doc["_id"], e["doc"]["_id"])
+
+
 class Reprocesar(unittest.TestCase):
     """Volver a extraer con una versión mejor sin perder lo que se cambió en el editor."""
     def pr(self, fichas=("Orco", "Trol"), **mas):

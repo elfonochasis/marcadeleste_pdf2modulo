@@ -180,10 +180,21 @@ class Modulo:
         doc = {"_id": _id, "name": d["nombre"], "type": "npc", "img": img, "system": sistema, "items": items, "effects": [],
                "folder": self.carpeta("actores", "PNJ" if pnj else "Criaturas"), "sort": 0,
                "prototypeToken": {"name": d["nombre"], "actorLink": pnj, "disposition": 0 if pnj else -1, "displayName": 20, "displayBars": 20,
-                                  "bar1": {"attribute": "hp"}, "texture": {"src": token_img}, "ring": {"enabled": bool(a.get("token"))}},
+                                  "bar1": {"attribute": "hp"}, "texture": {"src": token_img}, "ring": {"enabled": bool(a.get("token")) and not (a.get("token_hecho") or {}).get("marco")}},
                "ownership": {"default": PERMISO[visibilidad(self.pr, "actores", a)]}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": d.get("pag")}}, "_stats": STATS, "_key": f"!actors!{_id}"}
         self.docs["actores"].append(doc)
         return doc
+
+    def como_en_sistema(self, doc, uuid):
+        """Deja en `doc` los datos de la ficha del compendio (con su nombre, su número y su token)."""
+        r = self._ref_doc(uuid)
+        if not r:
+            return
+        nuevo = copy.deepcopy(r["system"]); nuevo["count"] = doc["system"].get("count") or nuevo.get("count", ""); doc["system"] = nuevo; doc["items"] = []
+        if doc["img"] in IMG.values():
+            doc["img"] = r.get("img") or doc["img"]
+        for j, o in enumerate(r.get("items") or []):
+            o = copy.deepcopy(o); iid = mkid(doc["_id"], "sis", j, o["name"]); o.update({"_id": iid, "_stats": STATS, "_key": f"!actors.items!{doc['_id']}.{iid}"}); doc["items"].append(o)
 
     def _bestiario(self, a, d, items, _id, notas, juego):
         """Ficha del bestiario de `juego` para una criatura de un módulo del otro reglamento: sus valores, con el nombre, el número

@@ -191,7 +191,7 @@ def _rutas_malas(x, clave=""):
         return any(_rutas_malas(v, k) for k, v in x.items())
     if isinstance(x, list):
         return any(_rutas_malas(v, clave) for v in x)
-    return isinstance(x, str) and clave in ("archivo", "min", "portada", "retrato", "token", "imagen", "src", "origen") and (".." in x.replace("\\", "/").split("/") or re.match(r"[/\\]|[A-Za-z]:", x) is not None)
+    return isinstance(x, str) and clave in ("archivo", "min", "portada", "retrato", "token", "imagen", "src", "origen", "fondo_de") and (".." in x.replace("\\", "/").split("/") or re.match(r"[/\\]|[A-Za-z]:", x) is not None)
 
 
 def importar(base, paquete, slug):

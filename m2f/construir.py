@@ -164,6 +164,9 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     # Retratos elegidos o cambiados en el editor: se recorta su token
     from .enriquecer import recortar_token
     for a in pr.get("actores", []):
+        if a.get("token_hecho") and a.get("token") and os.path.exists(os.path.join(assets_src, a["token"])):      # hecho en el editor: tal cual
+            continue
+        a.pop("token_hecho", None)
         if a.get("retrato") and (a.get("retrato_cambiado") or not a.get("token") or not os.path.exists(os.path.join(assets_src, a["token"]))):
             try:
                 a["token"] = recortar_token(os.path.join(assets_src, a["retrato"]), assets_src, a["datos"]["nombre"], a.get("recorte"))
@@ -177,12 +180,15 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
         if not a.get("incluir", True):
             continue
         try:
-            if a.get("usar_sistema") and a.get("en_sistema"):
+            del_sistema = a.get("usar_sistema") and a.get("en_sistema")
+            if del_sistema and not a.get("token_hecho"):
                 # se usa la ficha del compendio del sistema: los enlaces apuntan a ella y no se crea copia
                 actores[k] = {"name": a["datos"]["nombre"], "uuid": a["en_sistema"]["uuid"], "_id": None, "doc": None, "a": a}
                 enl.anadir(a["datos"]["nombre"], a["en_sistema"]["uuid"])
                 continue
             doc = M.actor(a, ref.get("clases", {}), f"modules/{M.id}/assets")
+            if del_sistema:                                # con su propio token: una copia de la ficha del compendio
+                M.como_en_sistema(doc, a["en_sistema"]["uuid"])
         except Exception as e:  # noqa: BLE001
             progreso(f"  ⚠ actor «{a.get('datos', {}).get('nombre')}» omitido: {e}"); continue
         actores[k] = {"name": doc["name"], "uuid": M.uuid("actores", "Actor", doc["_id"]), "_id": doc["_id"], "doc": doc, "a": a}

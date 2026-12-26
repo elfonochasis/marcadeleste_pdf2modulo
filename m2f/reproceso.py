@@ -120,7 +120,7 @@ def _lista(tipo, base, mio, nuevo):
             if tipo == "tablas":
                 y = {**y, "grupo": n[mn[k]].get("grupo")}
             if tipo == "actores" and x.get("retrato_cambiado"):
-                y = {**y, **{q: x.get(q) for q in ("retrato", "token", "recorte")}}
+                y = {**y, **{q: x.get(q) for q in ("retrato", "token", "recorte", "token_hecho") if q in x}}
             out[mn[k]] = y
         elif i is None or _lim(x) != _lim(b[i]):
             poner(k)
@@ -128,7 +128,7 @@ def _lista(tipo, base, mio, nuevo):
         dados = {y.get("retrato") for y in out}
         for k, j in idx.items():
             if m[k].get("retrato") and not out[j].get("retrato") and not m[k].get("retrato_cambiado") and m[k]["retrato"] not in dados:
-                out[j] = {**out[j], **{q: m[k][q] for q in ("retrato", "token", "recorte") if q in m[k]}}
+                out[j] = {**out[j], **{q: m[k][q] for q in ("retrato", "token", "recorte", "token_hecho") if q in m[k]}}
     for i in set(range(len(b))) - set(mb.values()):
         if i in bn:                                        # lo quitó el usuario: vuelve a salir, pero excluido
             out[bn[i]] = {**out[bn[i]], "incluir": False}

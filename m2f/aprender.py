@@ -15,7 +15,7 @@ ARCHIVO = os.path.join(almacen.USUARIO, "aprendido.json")
 NOMBRE = {"ficha": "la ficha", "criatura": "la criatura", "personaje": "el personaje", "objeto": "el objeto", "tabla": "la tabla", "tesoro": "el tesoro"}
 SIN_NOMBRE = re.compile(r"^(?:ficha nueva|objeto nuevo|tabla nueva|tesoro nuevo)|\(copia\)", re.I)      # como salen del botón «nuevo» del editor
 VACIAS = set("para como pero este esta estos estas entre sobre desde hasta cuando donde tiene tienen cada todo toda todos todas otro otra otros otras unos unas muy mas ellos ellas sera puede pueden".split())
-DE_OTRO = ("retrato", "token", "recorte", "retrato_cambiado", "imagen", "_id", "uid", "clave_foundry", "revisada", "aprendido", "ver")      # no sirve en otra aventura
+DE_OTRO = ("retrato", "token", "recorte", "token_hecho", "retrato_cambiado", "imagen", "_id", "uid", "clave_foundry", "revisada", "aprendido", "ver")      # no sirve en otra aventura
 
 
 def _clase(tipo, x):

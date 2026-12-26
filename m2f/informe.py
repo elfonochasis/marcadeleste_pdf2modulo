@@ -3,7 +3,7 @@ interfaz gráfica (guarda directamente y construye el módulo)."""
 import html, json, os, re
 
 from .biblioteca import ajustes
-from . import ed_diario, ed_imagenes, ed_mapas, ed_unir
+from . import ed_diario, ed_imagenes, ed_mapas, ed_tokens, ed_unir
 from .estilo import CSS, JS, JS_TEMA
 
 PLANTILLA = r"""<!doctype html><html lang="es"><link rel="icon" href="/favicon.svg"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Editar: __TITULO__</title>
@@ -26,7 +26,7 @@ figure img{width:100%;height:160px;object-fit:contain;background:var(--papel2);c
 #zoom{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}#zoom img{max-width:95vw;max-height:95vh}
 .campos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px 14px;margin:10px 0;align-items:end}.campos label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--tinta2)}
 .campos label input:not([type=checkbox]),.campos label select{width:100%;color:var(--tinta)}.campos input[type=color]{height:31px;padding:2px}.ataque{display:flex;gap:6px;margin:4px 0;max-width:560px}.ataque input:first-child{flex:1}
-h3 small,legend small{font-family:var(--texto);font-weight:400;font-size:13px}.retr,.mret{width:46px;height:46px;border-radius:50%;background:var(--papel2) no-repeat;vertical-align:middle}.retr{object-fit:cover}.mret{display:inline-block}
+h3 small,legend small{font-family:var(--texto);font-weight:400;font-size:13px}.retr,.mret{width:46px;height:46px;border-radius:50%;background:var(--papel2) no-repeat;vertical-align:middle}.retr{object-fit:cover}.retr.tk{border-radius:0;background:none;object-fit:contain}.mret{display:inline-block}
 .bloques{font-size:13px;color:var(--tinta2);max-height:260px;overflow:auto;border:1px solid var(--linea);padding:6px;margin-top:4px}
 details.actor,details.card{border:1px solid var(--linea);border-radius:4px;margin:6px 0;background:var(--papel);padding:0 14px}details[open].actor,details[open].card{padding-bottom:14px;border-color:var(--azul)}
 details.actor>summary,details.card>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;line-height:1.4;min-height:44px;padding:6px 0}details.actor>summary::-webkit-details-marker,details.card>summary::-webkit-details-marker{display:none}
@@ -69,9 +69,6 @@ __ED_CSS__</style>
 <button onclick="guardar()" id="bguardar" title="Ctrl+S"><i class="i i-save" aria-hidden="true"></i> <span>Guardar proyecto.json</span></button><button class="pri" id="bconstruir" style="display:none" onclick="construir()"></button></header>
 <main id="cont"></main></div><label id="l-id" hidden>Identificador en Foundry<input type="text" id="idmod"></label>
 __ED_HTML__
-<div class="modal" id="mret"><div class="caja"><h3><span id="mr-t"></span><button id="mr-sin">Sin retrato</button><button id="mr-no">Cancelar</button><button class="pri" id="mr-ok">Usar</button></h3>
-<div class="cuerpo"><div class="gal" id="mr-gal"></div><div class="lienzo" id="mr-l" style="flex:1.2;display:flex;align-items:center;justify-content:center">
-<div style="position:relative;overflow:hidden" id="mr-in"><img id="mr-img" style="display:block;max-width:100%;max-height:80vh"><div class="rec" id="mr-rec"><i></i></div></div></div></div></div></div>
 <script id="datos" type="application/json">__DATOS__</script>
 <script>
 __JS__
@@ -118,6 +115,7 @@ const SK = [['veneno', 'Veneno/muerte'], ['varitas', 'Varitas'], ['paralisis', '
 const CLASES = ['Guerrero', 'Ladrón', 'Mago', 'Clérigo', 'Elfo', 'Enano', 'Halfling', 'Druida', 'Explorador', 'Paladín', 'Asesino', 'Bárbaro', 'Bardo', 'Místico'];
 const ta = pestana('act', 'PNJ y criaturas', P.actores.length);
 function miniRetrato(a) {
+  if (a.token_hecho && a.token) return `<img class="retr tk" alt="" loading="lazy" src="${mini(a.token)}">`;
   if (!a.retrato) return '';
   const r = a.recorte;
   if (r && r.lado && r.w) { const k = 46 / r.lado; return `<span class="mret" style="background-image:url('assets/${e(a.retrato)}');background-size:${r.w * k}px ${r.h * k}px;background-position:${-r.x * k}px ${-r.y * k}px"></span>`; }
@@ -194,7 +192,7 @@ function resumenActor(a) {
 ta.appendChild($(`<datalist id="al-av"><option>Legal</option><option>Neutral</option><option>Caótico</option></datalist>`));
 const barra = $(`<div class="barra"><input type="text" placeholder="Buscar por nombre…" class="fbus"><select class="ffil"><option value="">todas</option><option value="nueva">nuevas frente al sistema</option>
   <option value="sistema">en el sistema</option><option value="bcr">en el bestiario de Crónicas</option><option value="pnj">PNJ</option><option value="cri">criaturas</option><option value="exc">excluidas</option><option value="sinret">sin retrato</option><option value="sinrev">sin comprobar</option><option value="cita">sin ficha en el módulo</option></select>
-  <button class="p pri" data-a="coteja"><i class="i i-list-checks" aria-hidden="true"></i> Comprobar con el PDF</button><button class="p" data-a="nueva"><i class="i i-plus" aria-hidden="true"></i> Ficha nueva</button><button class="p" data-a="abre">Abrir todas</button><button class="p" data-a="cierra">Cerrar todas</button><span class="fcuenta ficha"></span></div>`);
+  <button class="p pri" data-a="coteja"><i class="i i-list-checks" aria-hidden="true"></i> Comprobar con el PDF</button><button class="p" data-a="nueva"><i class="i i-plus" aria-hidden="true"></i> Ficha nueva</button>${SERV ? `<button class="p" data-a="tokens">${ico('users')} Hacer los tokens</button>` : ''}<button class="p" data-a="abre">Abrir todas</button><button class="p" data-a="cierra">Cerrar todas</button><span class="fcuenta ficha"></span></div>`);
 ta.appendChild(barra);
 const filtrarActores = () => { const q = barra.querySelector('.fbus').value.trim().toLowerCase(), f = barra.querySelector('.ffil').value; let n = 0;
   ta.querySelectorAll('details.actor').forEach(el => { const a = P.actores[+el.dataset.i];
@@ -205,8 +203,9 @@ const filtrarActores = () => { const q = barra.querySelector('.fbus').value.trim
 barra.querySelector('.fbus').oninput = filtrarActores; barra.querySelector('.ffil').onchange = filtrarActores;
 barra.querySelector('[data-a=abre]').onclick = () => ta.querySelectorAll('details.actor').forEach(x => { if (x.style.display !== 'none') x.open = true; });
 barra.querySelector('[data-a=coteja]').onclick = () => cotejar();
+if (SERV) barra.querySelector('[data-a=tokens]').onclick = generarTokens;
 barra.querySelector('[data-a=nueva]').onclick = () => { P.actores.push({incluir: true, carpeta: 'PNJ', notas_html: '', equipo: [], conjuros: [], datos: {nombre: 'Ficha nueva', numero: '', ca: 9, ca_asc: 10, dg: 1, caras: 8, dg_bonus: 0, pg: 4, mov: 9, mov_texto: '9 m', ataques: [], ba: 0, ts_clase: 'Guerrero', ts_nivel: 1, ts_cat: 'F', ts_texto: 'G1', moral: 7, tesoro: '', alineamiento: 'Neutral', px: 5, px_estimado: true, inteligencia: '', tamano: '', conjuros: '', especial: '', equipo: '', caracteristicas: {}, ficha: '', pnj: true, pag: null, descripcion: []}});
-  barra.querySelector('.fbus').value = barra.querySelector('.ffil').value = ''; ta.querySelectorAll('details.actor').forEach(x => x.remove()); pintarActores(); tabs.act[0].querySelector('small').textContent = P.actores.length; const f = ta.querySelector('details.actor:last-of-type'); f.open = true; sucio(); const n = f.querySelector('[data-k="datos.nombre"]'); n.focus(); n.select(); };
+  barra.querySelector('.fbus').value = barra.querySelector('.ffil').value = ''; repintarActores(); tabs.act[0].querySelector('small').textContent = P.actores.length; const f = ta.querySelector('details.actor:last-of-type'); f.open = true; sucio(); const n = f.querySelector('[data-k="datos.nombre"]'); n.focus(); n.select(); };
 // de una en una: la página del PDF a un lado y los datos leídos al otro
 function cotejar() {
   const todas = P.actores.filter(a => a.incluir !== false), quedan = () => todas.filter(a => !a.revisada && a.incluir !== false), vistas = [];
@@ -244,7 +243,7 @@ function pintarActores() { P.actores.forEach((a, i) => {
     <b style="font-size:13px">Ataques</b> <small class="ficha">(con el bestiario del otro reglamento se usan los suyos)</small><div class="ataques"></div><button class="p" data-a="add">+ Ataque</button>
     <div style="margin-top:6px"><b style="font-size:13px">Conjuros</b> <span class="conj"></span></div>
     <label style="font-size:13px">Especial<textarea rows="2" data-k="datos.especial"></textarea></label>
-    <div class="campos"><label>Retrato / token<button class="p retsel" type="button"><i class="i i-image" aria-hidden="true"></i> Elegir retrato y recorte del token</button></label>
+    <div class="campos"><label>Retrato / token<button class="p retsel" type="button"><i class="i i-image" aria-hidden="true"></i> Elegir el retrato y hacer el token</button></label>
     ${a.en_sistema ? `<label class="chk" style="grid-column:span 3"><span><input type="checkbox" data-k="usar_sistema"> en el módulo de ${NJ[ORIGEN]}, enlazar la ficha del sistema («${e(a.en_sistema.name)}») en vez de crear una</span></label>` : ''}</div>
     ${fragmento(a, (d.ficha || '').replace(/^Citada en la pág\. \d+: /, '') || a.frase || (d.descripcion || []).join(' '), d.pag)}</details>`);
   const res = f.querySelector('.res'), pinta = () => { res.innerHTML = resumenActor(a); };
@@ -263,6 +262,7 @@ function pintarActores() { P.actores.forEach((a, i) => {
 });
   filtrarActores(); }
 alAbrir('act', pintarActores);
+const repintarActores = () => { if (!pintada('act')) return; const abiertas = new Set([...ta.querySelectorAll('details.actor[open]')].map(x => x.dataset.i)); ta.querySelectorAll('details.actor').forEach(x => x.remove()); pintarActores(); ta.querySelectorAll('details.actor').forEach(x => { if (abiertas.has(x.dataset.i)) x.open = true; }); };
 
 // ---------- utilidades de listas con tarjetas
 function barraLista(t, opciones, onFiltro, botones) {
@@ -492,50 +492,6 @@ window.addEventListener('keydown', (ev) => {
   if (ev.altKey && /^[1-9]$/.test(ev.key)) { const bs = document.querySelectorAll('nav button'); const b = bs[+ev.key - 1]; if (b) { ev.preventDefault(); b.click(); } }
 });
 
-// ---------- retrato y token: cualquier imagen del PDF, con recorte
-const R_ = {a: null, cb: null, archivo: null, rec: null, w: 0, h: 0};
-function elegirRetrato(a, cb, sinRecorte) {
-  R_.a = a; R_.cb = cb; R_.archivo = a.retrato || null; R_.rec = a.recorte ? {...a.recorte} : null; R_.sinRecorte = !!sinRecorte;
-  g$('mr-t').textContent = sinRecorte ? `Elige ${a.datos.nombre}` : `Retrato de ${a.datos.nombre} · elige una imagen y ajusta el círculo del token (arrástralo; esquina o rueda del ratón para el tamaño)`;
-  const pag = a.datos.pag || 0, vistos = new Set();
-  const gl = P.galeria || [];
-  // las ilustraciones ya extraídas que también están en la galería (misma página y proporción) no se repiten
-  const dup = (i) => gl.some(q => q.pag === i.pag && Math.abs(q.ancho / q.alto - i.ancho / i.alto) < 0.05 * (i.ancho / i.alto));
-  const items = [...gl, ...P.imagenes.filter(i => i.tipo !== 'mapa' && !dup(i)).map(i => ({archivo: i.archivo, min: i.archivo, pag: i.pag}))]
-    .filter(i => !vistos.has(i.archivo) && vistos.add(i.archivo)).sort((p, q) => Math.abs(p.pag - pag) - Math.abs(q.pag - pag) || p.pag - q.pag);
-  const gal = g$('mr-gal'); gal.innerHTML = items.length ? '' : '<p>No hay imágenes. Vuelve a extraer el PDF para tener la galería.</p>';
-  items.forEach(it => { const f = $(`<figure class="${it.archivo === R_.archivo ? 'sel' : ''}"><img src="assets/${e(it.min)}" loading="lazy"><small>pág. ${it.pag}</small></figure>`);
-    f.onclick = () => { gal.querySelectorAll('.sel').forEach(z => z.classList.remove('sel')); f.classList.add('sel'); R_.archivo = it.archivo; R_.rec = null; cargarRecorte(); }; gal.appendChild(f); });
-  g$('mret').classList.add('on'); cargarRecorte();
-}
-function cargarRecorte() {
-  const img = g$('mr-img'), rec = g$('mr-rec');
-  if (!R_.archivo) { img.removeAttribute('src'); rec.style.display = 'none'; return; }
-  rec.style.display = R_.sinRecorte ? 'none' : 'block';
-  img.onload = () => { R_.w = img.naturalWidth; R_.h = img.naturalHeight;
-    if (!R_.rec || R_.rec.w !== R_.w) { const l = Math.min(R_.w, R_.h); R_.rec = {x: Math.round((R_.w - l) / 2), y: R_.h > R_.w * 1.15 ? Math.round(Math.min(R_.h - l, R_.h * 0.04)) : 0, lado: l, w: R_.w, h: R_.h}; }
-    pintarRecorte(); };
-  img.src = `assets/${R_.archivo}`;
-}
-function pintarRecorte() { const img = g$('mr-img'), k = img.clientWidth / R_.w, r = R_.rec, rec = g$('mr-rec');
-  Object.assign(rec.style, {left: r.x * k + 'px', top: r.y * k + 'px', width: r.lado * k + 'px', height: r.lado * k + 'px'}); }
-g$('mr-rec').onpointerdown = (ev) => {
-  ev.preventDefault(); const rec = g$('mr-rec'), k = g$('mr-img').clientWidth / R_.w, r = R_.rec, x0 = ev.clientX, y0 = ev.clientY, ini = {...r};
-  const tam = ev.target.tagName === 'I'; rec.setPointerCapture(ev.pointerId);
-  rec.onpointermove = (m) => { const dx = (m.clientX - x0) / k, dy = (m.clientY - y0) / k;
-    if (tam) r.lado = Math.max(16, Math.round(ini.lado + Math.max(dx, dy))); else { r.x = Math.round(ini.x + dx); r.y = Math.round(ini.y + dy); }
-    pintarRecorte(); };
-  rec.onpointerup = () => { rec.onpointermove = null; };
-};
-g$('mr-in').addEventListener('wheel', (ev) => { if (!R_.rec) return; ev.preventDefault(); const r = R_.rec, d = Math.round(r.lado * (ev.deltaY > 0 ? 0.08 : -0.08));
-  r.x -= Math.round(d / 2); r.y -= Math.round(d / 2); r.lado = Math.max(16, r.lado + d); pintarRecorte(); }, {passive: false});
-const cerrarRet = () => g$('mret').classList.remove('on');
-g$('mr-no').onclick = cerrarRet;
-g$('mr-sin').onclick = () => { const a = R_.a; a.retrato = null; a.token = null; a.recorte = null; a.retrato_cambiado = true; cerrarRet(); R_.cb && R_.cb(); };
-g$('mr-ok').onclick = () => { const a = R_.a; if (!R_.archivo) { cerrarRet(); return; } a.retrato = R_.archivo; a.recorte = R_.rec; a.token = null; a.retrato_cambiado = true;
-  cerrarRet(); R_.cb && R_.cb(); aviso(R_.sinRecorte ? 'Imagen elegida' : 'Retrato elegido: el token se recortará al construir'); };
-window.addEventListener('keydown', (ev) => { if (ev.key !== 'Escape' || M_.x || document.querySelector('dialog[open]')) return; if (g$('mimg').classList.contains('on')) g$('mimg').classList.remove('on'); else cerrarRet(); });
-
 alAbrir('img', pintarImagenes);
 // qué se crea: módulo, mundo o los dos
 (() => { const c = g$('crear'); c.value = P.crear || 'modulo'; c.onchange = () => { P.crear = c.value; sucio(); etiqConstruir(); aviso({modulo: 'Se creará el módulo', mundo: 'Se creará un mundo de Foundry con la aventura cargada', ambos: 'Se crearán el módulo y un mundo'}[c.value]); }; })();
@@ -673,7 +629,7 @@ def generar(carpeta, servidor_id=None):
         pass
     from .sanear import proyecto as sanear
     datos = json.dumps(sanear(pr), ensure_ascii=False).replace("<", "\\u003c")      # ni «</script» ni «<!--» pueden cortar la página
-    pagina = PLANTILLA.replace("__TITULO__", html.escape(pr["titulo"])).replace("__ED_CSS__", ed_imagenes.CSS + ed_mapas.CSS + ed_unir.CSS + ed_diario.CSS).replace("__ED_HTML__", _ico(ed_mapas.HTML + ed_imagenes.HTML + ed_unir.HTML)).replace("__ED_JS__", ed_imagenes.JS + ed_mapas.JS + ed_unir.JS + ed_diario.JS).replace("__TEMA__", JS_TEMA).replace("__BASE__", CSS).replace("__JS__", JS).replace("__DATOS__", datos)
+    pagina = PLANTILLA.replace("__TITULO__", html.escape(pr["titulo"])).replace("__ED_CSS__", ed_imagenes.CSS + ed_mapas.CSS + ed_tokens.CSS + ed_unir.CSS + ed_diario.CSS).replace("__ED_HTML__", _ico(ed_mapas.HTML + ed_imagenes.HTML + ed_tokens.HTML + ed_unir.HTML)).replace("__ED_JS__", ed_imagenes.JS + ed_mapas.JS + ed_tokens.JS + ed_unir.JS + ed_diario.JS).replace("__TEMA__", JS_TEMA).replace("__BASE__", CSS).replace("__JS__", JS).replace("__DATOS__", datos)
     if servidor_id:
         pagina = pagina.replace("<script id=\"datos\"", f"<script>window.M2F_PROYECTO = {json.dumps(servidor_id)}; window.M2F_PDF = {json.dumps(bool(pdf_de(carpeta, pr)))}; window.M2F_VER = {json.dumps(ajustes().get('visibilidad') or {})}; window.M2F_BASE = '{marca(os.path.join(carpeta, 'proyecto.json'))}';</script><script id=\"datos\"", 1)
         return pagina

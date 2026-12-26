@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.12.0 && git push origin v2.12.0
+git tag v2.13.0 && git push origin v2.13.0
 ```
 
 ### Ejecutar sin compilar
@@ -440,6 +440,21 @@ Todo se crea **oculto a los jugadores**, salvo la escena de portada. En el Resum
 puestas en los mapas, fichas, objetos, tablas) si queda oculto, limitado o visible, y el **ojo** de cada fila lo cambia para un solo elemento o página. Lo que elijas en
 **Ajustes** vale para todas las aventuras que no digan otra cosa. La página de tesoros y «Para el narrador» no se enseñan nunca. En un módulo, un compendio
 se abre a los jugadores solo si todo lo que contiene es visible; los permisos se aplican al importar la aventura.
+
+### Quitar el fondo de una imagen
+
+En **Imágenes**, «…» → «Quitar el fondo…» abre la imagen ya sin él. Con «Tolerancia» y «Cerrar huecos del dibujo» (para que no se cuele dentro de una figura) se ajusta viendo
+el resultado, y lo que falte se repasa con la varita, el pincel de borrar y el de restaurar. El fondo verde deja ver los restos. La rueda acerca y el botón derecho desplaza.
+Para varias a la vez, elígelas y pulsa «Quitar el fondo»: solo cambia las que tienen el fondo de un color. Funciona por color, así que una escena pintada hay que recortarla
+a mano. La imagen original se conserva y se puede recuperar.
+
+### Hacer los tokens
+
+En cada ficha, «Elegir el retrato y hacer el token» deja escoger la imagen, encuadrarla, girarla, quitarle el fondo y ponerle marco (cuatro incluidos, o uno tuyo en PNG con el centro
+transparente), color de fondo y que la figura sobresalga por arriba. El token sale en Foundry tal como se ve.
+
+«Hacer los tokens», arriba en «PNJ y criaturas», los hace **todos de una vez**, con un color de marco para personajes y otro para criaturas, y con las iniciales de quien no tiene retrato.
+Las criaturas que usan la ficha del compendio y no tienen retrato conservan su icono; si les haces un token, el módulo lleva una copia de esa ficha con él.
 
 ### Unir varias imágenes en un mapa
 

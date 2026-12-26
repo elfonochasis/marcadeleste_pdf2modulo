@@ -3,7 +3,7 @@ y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; 
 import contextlib, json, os, re, shutil, sys, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import almacen, aprender, extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, reproceso, biblioteca as bib
+from . import almacen, aprender, ia, extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, reproceso, biblioteca as bib
 from .pagina import PAGINA
 from .foundry import PERMISO, slug, VISIBILIDAD
 from .registro import Registro
@@ -287,6 +287,14 @@ class Manejador(BaseHTTPRequestHandler):
                 return self._json({"visibilidad": bib.ajustes().get("visibilidad") or {}, "reprocesar_solo": bool(bib.ajustes().get("reprocesar_solo"))})
             if partes == ["api", "aprendido"]:
                 return self._json(aprender.estado())
+            if partes[:2] == ["api", "ia"] and len(partes) in (2, 3):
+                r = ia.estado()
+                if len(partes) == 3:                       # cuánto texto se mandaría
+                    c = self._carpeta(partes[2])
+                    if not c:
+                        return self._json({"error": "proyecto no encontrado"}, 404)
+                    r["caracteres"] = sum(len(p.texto) for p in ia.parrafos(almacen.leer(os.path.join(c, "proyecto.json"))))
+                return self._json(r)
             if partes == ["api", "espacio"]:
                 return self._json(almacen.espacio(self.servidor_carpeta, codex.CARPETA))
             if partes == ["api", "informe"]:
@@ -507,6 +515,27 @@ class Manejador(BaseHTTPRequestHandler):
             if partes == ["api", "aprendido"]:
                 d = self._datos(1 << 16); aprender.usar(str(d.get("id"))[:400], bool(d.get("activa")))
                 return self._json(aprender.estado())
+            if partes == ["api", "ia"]:                    # guardar; con `probar`, además, comprobar la clave y el modelo
+                d = self._datos(1 << 16)
+                try:
+                    r = ia.guardar(d)
+                    if d.get("probar"):
+                        c = ia.config(); r["modelos"] = ia.modelos(c)
+                        if c["servicio"] == "local" and not c["modelo"] and len(r["modelos"]) == 1:
+                            r = {**ia.guardar({"modelo": r["modelos"][0]}), "modelos": r["modelos"]}; c = ia.config()
+                        r["funciona"] = ia.lista(c) and ia.probar(c)
+                    return self._json(r)
+                except ia.ErrorIA as e:
+                    return self._json({"error": str(e)}, 400)
+            if partes[:2] == ["api", "ia"] and len(partes) == 3:
+                p = next((p for p in self._proyectos() if p["id"] == urllib.parse.unquote(partes[2])), None)
+                if not p:
+                    return self._json({"error": "proyecto no encontrado"}, 404)
+                if not ia.lista(ia.config()):
+                    return self._json({"error": "Falta elegir el modelo o poner la clave en Ajustes"}, 400)
+                if not TRABAJOS.get(p["id"], {"terminado": True})["terminado"]:
+                    return self._json({"error": "El proyecto ya se está convirtiendo"}, 409)
+                return self._json({"id": _repasar_ia(p)})
             if partes == ["api", "ajustes"]:
                 d = self._datos(1 << 20)
                 if "foundry_data" in d:
@@ -862,6 +891,12 @@ def _lanzar(pid, pdf, carpeta, opciones, preparar=None, extra=None, titulo=None)
                     pj.update(datos_extra); codex.arreglar_titulo(pj, (datos_extra.get("codex") or {}).get("titulo"))
                     almacen.escribir(rp, pj, indent=1)
                 informe.generar(carpeta)
+                if ia.config()["auto"] and ia.lista(ia.config()):
+                    estado["fase"] = "Repasando con IA"; estado["progreso"] = None
+                    try:
+                        salida("Repaso con IA: " + ia.resumen(ia.reforzar(carpeta, sistema.cargar_referencia(), salida)))
+                    except ia.ErrorIA as e:                # la aventura ya está extraída: sigue sin el repaso
+                        salida(f"  ⚠ repaso con IA: {e}")
                 estado["fase"] = "Construyendo el módulo"; estado["progreso"] = None
                 co.construir(carpeta, progreso=salida, para=opciones.get("para"))
             estado["fase"] = "Listo"
@@ -902,6 +937,33 @@ def _construir_varios(proyectos, pid, titulo, biblioteca=None):
                 estado["error"] = f"Han fallado {len(fallos)}: {', '.join(fallos)}"
         except Cancelado:
             estado["error"] = f"Cancelado ({hechos} construidas)"
+        estado["fase"] = "Listo"; estado["terminado"] = True; estado["duracion"] = round(time.time() - estado["inicio"])
+    threading.Thread(target=trabajo, daemon=True).start()
+    return pid
+
+
+def _repasar_ia(p):
+    pid = "ia-" + p["id"]
+    if pid in TRABAJOS and not TRABAJOS[pid]["terminado"]:
+        return pid
+    estado = {"fase": "Repasando con IA", "mensajes": [], "terminado": False, "error": None, "inicio": time.time(), "titulo": f"Repaso con IA de «{p['titulo']}»", "progreso": None}
+    TRABAJOS[pid] = estado
+    def lee(t):
+        if estado.get("cancelar"):
+            raise Cancelado()
+        estado["mensajes"].append(t.strip()); m = re.search(r"(\d+) de (\d+)$", t)
+        if m:
+            estado["progreso"] = round(100 * (int(m[1]) - 1) / int(m[2]))
+    def trabajo():
+        try:
+            with _turno(estado, "Repasando con IA"):
+                estado["mensajes"].append(ia.resumen(ia.reforzar(p["carpeta"], sistema.cargar_referencia(), lee)))
+        except Cancelado:
+            estado["error"] = "Cancelado"
+        except Exception as e:  # noqa: BLE001
+            estado["error"] = str(e)
+            if not isinstance(e, ia.ErrorIA):
+                almacen.anotar_error(f"repaso con IA de {p['titulo']}")
         estado["fase"] = "Listo"; estado["terminado"] = True; estado["duracion"] = round(time.time() - estado["inicio"])
     threading.Thread(target=trabajo, daemon=True).start()
     return pid

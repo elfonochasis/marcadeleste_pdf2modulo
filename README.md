@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.13.0 && git push origin v2.13.0
+git tag v2.14.0 && git push origin v2.14.0
 ```
 
 ### Ejecutar sin compilar
@@ -406,6 +406,20 @@ Al guardar en el editor, el programa compara lo que salió del PDF con lo que ha
 
 Si deshaces una corrección, se olvida. Las reglas están en «Ajustes → Lo aprendido de tus correcciones», donde se apagan una a una o todas. Se guardan en tu ordenador
 (`~/.marca2foundry/aprendido.json`, con trozos del texto de las aventuras) y no se envían a ningún sitio. La primera vez se aprende de los proyectos que ya tenías corregidos.
+
+### Repaso con IA (opcional)
+
+Las reglas no lo ven todo. En «Ajustes → Repaso con IA» puedes elegir **Claude**, **Qwen** o **Nvidia** con tu propia clave, o un modelo que tengas **en este ordenador** con Ollama o LM Studio.
+«Guardar y probar» comprueba la clave y carga la lista de modelos de tu cuenta. Después, en cada proyecto, «…» → «Repasar con IA…», o márcalo para todas las conversiones nuevas.
+
+- El modelo lee la aventura ya extraída y dice qué personajes, criaturas, objetos y tesoros faltan o sobran.
+- Lo que añade tiene que estar **citado literalmente** en el texto; si no, se descarta. Lo que cree que sobra solo se deja sin marcar, y nunca toca una ficha del módulo ni lo que has dado por revisado.
+- Cada propuesta dice en el editor que viene del repaso. Antes de cambiar nada se guarda una copia («Copias anteriores»), y al reprocesar se conserva sin volver a pagar.
+- **El texto de la aventura se envía al servicio que elijas**, que lo cobra en tu cuenta y tiene sus propias condiciones. Sin configurarlo, no se envía nada. La clave se guarda sin cifrar en `~/.marca2foundry/ia.json`.
+- Las claves de Qwen dependen de la región: si la tuya no es de Singapur, cambia la dirección.
+- En local hace falta un modelo capaz y una buena tarjeta gráfica. Con Ollama, sube el contexto a 8192 o más.
+
+No hay un modelo incluido en el programa: los que caben (NER en español, GLiNER, Qwen de 2.000 millones de parámetros) se probaron con estas aventuras y daban más ruido que aciertos, a cambio de entre 300 MB y 1,3 GB.
 
 ### Reprocesar con una versión mejor
 

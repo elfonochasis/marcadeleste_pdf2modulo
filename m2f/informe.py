@@ -166,7 +166,7 @@ function panelSistema(a, j) {
   p._ph = ph; ph(); return p;
 }
 // de dónde ha salido un elemento y, si una corrección anterior lo ha cambiado, cuál
-const fragmento = (x, texto, pag) => (x.aprendido ? `<div class="ficha">Aprendido de tus correcciones: ${e(x.aprendido.por)}.</div>` : '') + (texto ? `<div class="ficha">Texto del PDF${pag ? ` (pág. ${e(pag)})` : ''}: ${e(texto)}</div>` : '');
+const fragmento = (x, texto, pag) => (x.aprendido ? `<div class="ficha">${x.aprendido.ia ? 'Repaso con IA' : 'Aprendido de tus correcciones'}: ${e(x.aprendido.por)}.</div>` : '') + (texto ? `<div class="ficha">Texto del PDF${pag ? ` (pág. ${e(pag)})` : ''}: ${e(texto)}</div>` : '');
 const botPag = (n) => n ? (window.M2F_PROYECTO && window.M2F_PDF ? `<button class="verp" data-verp="${n}" title="Ver la página ${n} del PDF"><i class="i i-book-open" aria-hidden="true"></i> ${n}</button>` : `<small>pág. ${n}</small>`) : '';
 // el ojo de cada fila: lo suyo o, si no se ha tocado, lo de su tipo
 const VBASE = {...VER_BASE, ...(window.M2F_VER || {})}; P.visibilidad ??= {};

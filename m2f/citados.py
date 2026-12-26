@@ -118,8 +118,15 @@ def criaturas(pars, actores, ref, juego, excluir=(), filas=()):
         if any(raiz(k).split()[0] == r.split()[0] and cual & set(raiz(k).split()[1:]) for k in {*hay, *(norm(a["datos"]["nombre"]) for a in out)} if k):
             continue
         raices.add(r); a = _persona(n[:1].upper() + n[1:], "", 0, [SimpleNamespace(tipo="texto", texto=t, pag=pag)], [m.group(2)], "", None)
-        a["datos"].update(pnj=False, numero=re.sub(r"\s", "", m.group(1))); a.update(carpeta="Criaturas", frase=t[:400], notas_html=f"<p>{escape(t[:400])}</p><p><em>Sale en una tabla de la pág. {pag}. Ni el módulo ni el compendio dan su ficha: pon tú los valores.</em></p>"); out.append(a)
+        out.append(sin_datos(a, re.sub(r"\s", "", m.group(1)), t[:400], pag))
     return out
+
+
+def sin_datos(a, numero, frase, pag):
+    """La ficha de relleno de `_persona`, para una criatura que nadie dice cómo es."""
+    a["datos"].update(pnj=False, numero=numero)
+    a.update(carpeta="Criaturas", frase=frase, notas_html=f"<p>{escape(frase)}</p><p><em>Sale en la pág. {pag}. Ni el módulo ni el compendio dan su ficha: pon tú los valores.</em></p>")
+    return a
 
 
 def _del_bestiario(v):

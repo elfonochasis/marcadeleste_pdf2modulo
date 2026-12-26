@@ -72,6 +72,8 @@ def apuntes(base, mio, previos=()):
         par = {i: i for i in range(min(len(b), len(m)))} if tipo == "actores" else _emparejar(b, m, claves[tipo])      # las fichas no se quitan de la lista
         for i, x in enumerate(b):
             y = m[par[i]] if i in par else None; si = y is not None and y.get("incluir") is not False; a = x.get("aprendido") or {}; t = _clase(tipo, x)
+            if not si and y is not None and (y.get("aprendido") or {}).get("ia"):      # lo dejó sin marcar el modelo, no el usuario
+                continue
             antes = _sin_reglas(tipo, x); de = nombre(tipo, antes)
             if a.get("nuevo") or a and si == (x.get("incluir") is not False) and (not si or nombre(tipo, y) == nombre(tipo, x) and _grupo(tipo, y) == _grupo(tipo, x)):
                 q = prev.get((t, norm(de)))
@@ -91,7 +93,7 @@ def apuntes(base, mio, previos=()):
             usados = set(par.values())
             for j, y in enumerate(m):
                 n = nombre(tipo, y).strip()
-                if j not in usados and y.get("incluir") is not False and len(n) > 3 and not SIN_NOMBRE.search(n):
+                if j not in usados and not (y.get("aprendido") or {}).get("ia") and y.get("incluir") is not False and len(n) > 3 and not SIN_NOMBRE.search(n):
                     t = _clase(tipo, y); out.append({"t": t, "n": n, "nuevo": _limpio(y)}); tocadas.add(t)
     return [p for p in out if p["t"] in tocadas]
 

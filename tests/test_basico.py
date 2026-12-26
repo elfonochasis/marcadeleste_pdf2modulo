@@ -10,6 +10,9 @@ REF = cargar_referencia()
 from m2f import aprender
 aprender.ARCHIVO = os.path.join(tempfile.gettempdir(), f"m2f-pruebas-{os.getpid()}", "aprendido.json")      # lo que haya aprendido el usuario no cambia las pruebas
 
+from m2f import ia
+ia.ARCHIVO = os.path.join(os.path.dirname(aprender.ARCHIVO), "ia.json")      # ni se usa su clave
+
 
 class Fichas(unittest.TestCase):
     def test_formato_punto_y_coma(self):
@@ -366,6 +369,57 @@ class Tokens(unittest.TestCase):
         t = doc["prototypeToken"]; self.assertEqual((t["texture"]["src"], t["ring"]["enabled"]), ("modules/x/assets/propias/token-troll.webp", False))      # el aro de Foundry taparía el marco
         self.assertEqual((doc["system"]["special"], doc["system"]["count"], len(doc["items"])), (e["doc"]["system"]["special"], "2", len(e["doc"]["items"])))
         self.assertTrue(all(i["_key"] == f"!actors.items!{doc['_id']}.{i['_id']}" for i in doc["items"])); self.assertNotEqual(doc["_id"], e["doc"]["_id"])
+
+
+class RepasoIA(unittest.TestCase):
+    """Con un servicio de mentira que contesta lo que se le dice: [(código, respuesta)]."""
+    def setUp(self):
+        import http.server, threading
+        t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.addCleanup(setattr, ia, "ARCHIVO", ia.ARCHIVO); ia.ARCHIVO = os.path.join(t.name, "ia.json"); self.vistas, self.guion = [], []
+        class M(http.server.BaseHTTPRequestHandler):
+            def do_POST(m):
+                d = json.loads(m.rfile.read(int(m.headers["Content-Length"]))); self.vistas.append((m.path, dict(m.headers), d)); cod, r = self.guion.pop(0) if len(self.guion) > 1 else self.guion[0]; b = json.dumps(r).encode()
+                m.send_response(cod); m.send_header("Content-Length", str(len(b))); m.send_header("Retry-After", "0")
+                if cod == 302:
+                    m.send_header("Location", "/v1/otro")
+                m.end_headers(); m.wfile.write(b)
+            def log_message(m, *a):
+                pass
+        s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), M); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown); self.url = f"http://127.0.0.1:{s.server_address[1]}/v1"
+
+    def pr(self):
+        a = lambda n, **k: {"incluir": True, "carpeta": "PNJ", "datos": {"nombre": n, "ficha": "", "pag": 1}, "sin_ficha": True, **k}  # noqa: E731
+        return {"titulo": "Prueba", "juego": "aventuras", "actores": [a("Rostros"), a("Mormi"), a("Zegarog", sin_ficha=False)], "objetos": [], "tablas": [], "tesoros": [], "diario": [{"nombre": "La cripta", "pag": 3, "bloques": [
+            {"t": "p", "html": "Rostros de piedra miran a Mormi y a Zegarog. La cazadora <b>Simara Riotruto</b> vigila la puerta.", "pag": 3}, {"t": "p", "html": "Dos trolls duermen sobre 300 mo. En un nicho está el Ojo de Sanna.", "pag": 4}]}]}
+
+    BIEN = {"faltan": [{"tipo": "personaje", "nombre": "Simara Riotruto", "parrafo": 2, "cita": "la cazadora Simara Riotruto", "detalle": "cazadora"}, {"tipo": "criatura", "nombre": "Troll", "parrafo": 3, "cita": "Dos trolls duermen", "detalle": "2"},
+                       {"tipo": "objeto", "nombre": "Ojo de Sanna", "parrafo": 1, "cita": "el Ojo de Sanna", "detalle": ""}, {"tipo": "tesoro", "nombre": "tesoro", "parrafo": 3, "cita": "sobre 300 mo", "detalle": ""},
+                       {"tipo": "personaje", "nombre": "Gandalf", "parrafo": 2, "cita": "Gandalf el gris", "detalle": "mago"}, {"tipo": "personaje", "nombre": "Mormi", "parrafo": 2, "cita": "miran a Mormi", "detalle": ""}, "ruido"],
+            "sobran": [{"tipo": "personaje", "nombre": "Rostros", "motivo": "son <caras> talladas"}, {"tipo": "personaje", "nombre": "Zegarog", "motivo": "no"}]}
+
+    def test_anade_lo_citado_y_nada_mas(self):
+        ia.guardar({"servicio": "claude", "clave": "sk-1"}); c = {**ia.config(), "url": self.url}
+        self.guion = [(529, {}), (200, {"stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": "…"}, {"type": "text", "text": json.dumps(self.BIEN)}], "usage": {"input_tokens": 900, "output_tokens": 100}})]
+        p = self.pr(); r = ia.preguntar(c, p, lambda *a: None); ruta, cab, d = self.vistas[-1]; self.assertEqual((ruta, cab["Authorization"], d["output_config"]["format"]["type"], r["tokens"], len(self.vistas)), ("/v1/messages", "Bearer sk-1", "json_schema", 1000, 2))
+        self.assertIn("- personaje: Rostros", d["messages"][0]["content"]); h = ia.aplicar(p, r, REF, "m")
+        self.assertEqual((h["mas"], h["menos"]), (["Simara Riotruto", "Troll", "Ojo de Sanna", "tesoro"], ["Rostros"]))      # Gandalf no está en el texto, Mormi ya estaba y Zegarog tiene ficha
+        x = {a["datos"]["nombre"]: a for a in p["actores"]}; self.assertEqual((x["Troll"]["datos"]["numero"], x["Troll"]["datos"]["pag"], bool(x["Troll"]["en_sistema"]), x["Simara Riotruto"]["oficio"]), ("2", 4, True, "cazadora"))
+        self.assertEqual((x["Rostros"]["incluir"], p["tesoros"][0]["valor_mo"], p["objetos"][0]["pag"]), (False, 300, 4)); self.assertEqual(ia.aplicar(p, r, REF, "m"), {"mas": [], "menos": []})      # otra vez no repite nada
+        self.assertEqual(aprender.apuntes(self.pr(), p), [])                                      # lo que hace el modelo no es una corrección del usuario
+
+    def test_los_compatibles_con_openai(self):
+        ia.guardar({"servicio": "nvidia", "clave": "nv-1"}); c = {**ia.config(), "url": self.url}; bien = {"choices": [{"finish_reason": "stop", "message": {"content": "<think>{no}</think>```json\n" + json.dumps(self.BIEN) + "\n```"}}], "usage": {"total_tokens": 7}}
+        self.guion = [(400, {"error": {"message": "response_format"}}), (200, bien)]; r = ia.preguntar(c, self.pr(), lambda *a: None); self.assertEqual((len(r["faltan"]), "response_format" in self.vistas[0][2], "response_format" in self.vistas[1][2], self.vistas[1][0]), (5, True, False, "/v1/chat/completions"))
+        self.guion = [(200, {"choices": [{"finish_reason": "length", "message": {"content": "{"}}]}), (200, bien)]; self.vistas.clear(); r = ia.preguntar(c, self.pr(), lambda *a: None); self.assertEqual((len(self.vistas), r["fallos"]), (3, []))      # no cabe: en dos mitades
+        self.guion = [(401, {"detail": "bad key nv-1"})]; r = ia.preguntar(c, self.pr(), lambda *a: None); self.assertIn("no acepta la clave", r["fallos"][0]); self.assertNotIn("nv-1", r["fallos"][0])
+        self.guion = [(302, {})]; self.vistas.clear(); r = ia.preguntar(c, self.pr(), lambda *a: None); self.assertEqual({v[0] for v in self.vistas}, {"/v1/chat/completions"})      # la clave no sigue los desvíos
+
+    def test_la_clave_no_sale(self):
+        e = ia.guardar({"servicio": "qwen", "clave": " sk-secreta\n"}); self.assertNotIn("secreta", json.dumps(e)); self.assertTrue(e["servicios"]["qwen"]["clave"]); self.assertEqual(ia.config()["clave"], "sk-secreta")
+        if os.name == "posix":
+            self.assertEqual(os.stat(ia.ARCHIVO).st_mode & 0o777, 0o600)
+        ia.guardar({"modelo": "qwen-max"}); self.assertEqual(ia.config()["clave"], "sk-secreta"); self.assertFalse(ia.lista(ia.config("claude"))); self.assertRaises(ia.ErrorIA, ia.guardar, {"url": "http://ejemplo.com/v1"})
+        ia.guardar({"url": "https://ejemplo.com/v1"}); self.assertEqual(ia.config()["clave"], "")      # otra dirección: la clave no se manda allí
 
 
 class Reprocesar(unittest.TestCase):

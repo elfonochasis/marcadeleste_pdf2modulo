@@ -7,6 +7,7 @@ import html, json, math, os, random, re, shutil, time
 from functools import lru_cache
 
 from . import liga_lee as ll, liga_param as lp
+from .almacen import DatoInvalido
 from .fichas import norm
 
 FORMATO = 1
@@ -1158,9 +1159,9 @@ def guardar(c, f):
 
 def validar_estructura(f):
     if not isinstance(f, dict) or f.get("rama") not in RAMAS or int(f.get("rango") or 0) not in RANGOS:
-        raise ValueError("Los datos recibidos no son una Ficha de Liga")
+        raise DatoInvalido("Los datos recibidos no son una Ficha de Liga")
     for k in ("criaturas", "encuentros", "lotes", "hitos", "criterios", "objetivos", "ambiguedades", "pregenerados"):
         if not isinstance(f.get(k), list):
-            raise ValueError(f"A la Ficha le falta «{k}»")
+            raise DatoInvalido(f"A la Ficha le falta «{k}»")
     f["parametros"] = lp.solo_cambios(f.get("parametros"))
     return f

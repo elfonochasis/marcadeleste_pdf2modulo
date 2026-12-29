@@ -5,6 +5,7 @@ import io, math, os, re, time
 
 from PIL import Image, ImageEnhance, ImageOps
 
+from .almacen import DatoInvalido
 from .nitidez import a_tamano, suavizar
 
 PROPIAS = "propias"
@@ -16,7 +17,7 @@ def ruta_segura(assets, rel):
     base = os.path.realpath(assets)
     r = os.path.realpath(os.path.join(base, rel or ""))
     if not r.startswith(base + os.sep) or not os.path.isfile(r):
-        raise ValueError("Esa imagen no está en el proyecto")
+        raise DatoInvalido("Esa imagen no está en el proyecto")
     return r
 
 
@@ -40,7 +41,7 @@ def subir(assets, datos, nombre):
     try:
         img = Image.open(io.BytesIO(datos)); img.load()
     except Exception as e:  # noqa: BLE001
-        raise ValueError(f"«{nombre}» no es una imagen que se pueda leer") from e
+        raise DatoInvalido(f"«{nombre}» no es una imagen que se pueda leer") from e
     return _nueva(ImageOps.exif_transpose(img), assets, nombre)
 
 
@@ -61,7 +62,7 @@ def editar(assets, archivo, giro=0, recorte=None, brillo=1, contraste=1, gris=Fa
         W, H = img.size
         caja = (round(x * W), round(y * H), round(min(1, x + w) * W), round(min(1, y + h) * H))
         if caja[2] - caja[0] < 8 or caja[3] - caja[1] < 8:
-            raise ValueError("El recorte es demasiado pequeño")
+            raise DatoInvalido("El recorte es demasiado pequeño")
         img = img.crop(caja)
     alfa = img.getchannel("A") if img.mode == "RGBA" else None
     rgb = img.convert("RGB")
@@ -83,7 +84,7 @@ def nitida(assets, archivo):
         img = o.convert("RGBA" if o.mode in ("RGBA", "LA", "PA") else "RGB")
     M = max(img.size)
     if M >= 3000:
-        raise ValueError("La imagen ya tiene mucha resolución: no hace falta ampliarla")
+        raise DatoInvalido("La imagen ya tiene mucha resolución: no hace falta ampliarla")
     return _nueva(a_tamano(img, min(4096, max(2 * M, 1024))), assets, archivo)
 
 
@@ -98,7 +99,7 @@ def pagina(pdf, n, cache, ancho=1100):
         return f
     with pymupdf.open(pdf) as d:
         if not 1 <= n <= len(d):
-            raise ValueError(f"El PDF tiene {len(d)} páginas")
+            raise DatoInvalido(f"El PDF tiene {len(d)} páginas")
         p = d[n - 1]; k = ancho / p.rect.width
         pix = suavizar(p).get_pixmap(matrix=pymupdf.Matrix(k, k), alpha=False)
         img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
@@ -112,12 +113,12 @@ def recorte_pagina(pdf, n, recorte, assets, ppp=220):
     import pymupdf
     with pymupdf.open(pdf) as d:
         if not 1 <= n <= len(d):
-            raise ValueError(f"El PDF tiene {len(d)} páginas")
+            raise DatoInvalido(f"El PDF tiene {len(d)} páginas")
         p = d[n - 1]; R = p.rect
         x, y, w, h = (max(0.0, min(1.0, float(v))) for v in (recorte or [0, 0, 1, 1]))
         clip = pymupdf.Rect(R.x0 + x * R.width, R.y0 + y * R.height, R.x0 + min(1, x + w) * R.width, R.y0 + min(1, y + h) * R.height)
         if clip.width < 8 or clip.height < 8:
-            raise ValueError("El recorte es demasiado pequeño")
+            raise DatoInvalido("El recorte es demasiado pequeño")
         k = min(max(72, min(400, float(ppp))) / 72, MAXIMO / max(clip.width, clip.height))
         pix = suavizar(p).get_pixmap(matrix=pymupdf.Matrix(k, k), clip=clip, alpha=False)
         img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
@@ -295,21 +296,21 @@ def unir(assets, piezas, fondo="#ffffff"):
     """Junta varias imágenes en un solo mapa. Cada pieza: {archivo, x, y, ancho, alto, giro} en unidades cualesquiera; `ancho` y `alto` son los
     de la pieza ya girada. Se dibujan en orden y al tamaño en que ninguna pierde detalle. → {archivo, min, ancho, alto}"""
     if not 2 <= len(piezas) <= 40:
-        raise ValueError("Para unir hacen falta entre 2 y 40 imágenes")
+        raise DatoInvalido("Para unir hacen falta entre 2 y 40 imágenes")
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", fondo or ""):
-        raise ValueError("El color de fondo no es válido")
+        raise DatoInvalido("El color de fondo no es válido")
     l = []
     for q in piezas:
         r = ruta_segura(assets, q["archivo"]); x, y, w, h = (float(q[k]) for k in ("x", "y", "ancho", "alto")); g = int(q.get("giro") or 0) % 360
         if g % 90 or not all(math.isfinite(v) for v in (x, y, w, h)) or w <= 0 or h <= 0:
-            raise ValueError("La colocación de una pieza no es válida")
+            raise DatoInvalido("La colocación de una pieza no es válida")
         with Image.open(r) as im:
             real = im.height if g % 180 else im.width
         l.append((r, x, y, w, h, g, real))
     x0, y0 = min(p[1] for p in l), min(p[2] for p in l); W, H = max(p[1] + p[3] for p in l) - x0, max(p[2] + p[4] for p in l) - y0
     k = min(max(p[6] / p[3] for p in l), MAX_UNION / max(W, H))
     if min(W, H) * k < 1:
-        raise ValueError("Las piezas están demasiado lejos unas de otras")
+        raise DatoInvalido("Las piezas están demasiado lejos unas de otras")
     lienzo = Image.new("RGB", (max(1, round(W * k)), max(1, round(H * k))), fondo)
     for r, x, y, w, h, g, _ in l:
         with Image.open(r) as im:

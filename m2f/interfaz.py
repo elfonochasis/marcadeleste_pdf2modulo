@@ -226,6 +226,8 @@ class Manejador(BaseHTTPRequestHandler):
         """Contesta a un error: los previstos, con su mensaje; los demás se anotan en el registro."""
         if isinstance(e, Peticion):
             return self._json({"error": str(e), **e.mas}, e.codigo)
+        if isinstance(e, almacen.DatoInvalido):
+            return self._json({"error": str(e)}, 400)
         almacen.anotar_error(f"{self.command} {self.path.split('?')[0]}")
         try:
             return self._json({"error": str(e) or type(e).__name__}, 500)

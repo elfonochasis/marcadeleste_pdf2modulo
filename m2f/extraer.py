@@ -467,7 +467,7 @@ def _basura(p, voc):
     """Lo que el OCR «lee» en dibujos, planos y logotipos: «MARE 2 97 RA», «Ye m yz a]: . y Y»."""
     if not all(l.ocr for l in p.lineas) and len(re.sub(r"\W", "", p.texto)) > 2:
         return False
-    if re.search(r"\b(?:CA|DG|PG)\s*:?\s*\d|\d*d\d|^\s*\d{1,2}(?:\s*[-–]\s*\d+)?\s+[A-ZÁÉÍÓÚ][a-záéíóú]{2}", p.texto):      # fichas y filas de tablas
+    if re.search(r"\b(?:CA|DG|PG)\s*:?\s*\d|\d*d\d|^\s*\d{1,2}(?:\s*[-–]\s*\d+)?\s+[A-ZÁÉÍÓÚ][a-záéíóú]{2}|(?i:^\s*(?:autor|texto|maquetaci[oó]n|ilustraci[oó]n|portada|cartograf[ií]a|correcci[oó]n|edici[oó]n)(?:e?s)?(?: \w+){0,2}\s*:)", p.texto):      # fichas, filas de tablas y créditos (nombres propios que no están en el vocabulario)
         return False
     ws = re.findall(r"\S+", p.texto); pal = [w.lower().strip(".,;:()«»“”\"'¿?¡!") for w in ws]; buenas = [w for w in pal if len(w) > 2 and (w in voc or w.rstrip("s") in voc or re.sub("es$", "", w) in voc)]
     letras = sum(len(w) for w in pal if re.fullmatch(r"[a-záéíóúñü-]+", w))

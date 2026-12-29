@@ -104,7 +104,9 @@ def conjuros_de(texto, catalogo, clase=None):
 # ---------------------------------------------------------------- retratos
 def retratos(actores, imgs, assets, progreso=lambda *a, **k: None):
     """Asigna a cada actor la ilustración de su página (o la que lo nombra) y recorta un token cuadrado."""
-    usadas = set()
+    usadas = set(); raices = lambda t: {re.sub(r"(?<=\w{3})e?s$", "", w) for w in re.findall(r"\w+", norm(t))}      # palabras enteras: «rata» no está en «tratase»  # noqa: E731
+    largas = lambda t: raices(" ".join(re.findall(r"[^\W\d]{4,}", t)))  # noqa: E731
+    texto = [(largas(im.get("nombre", "")), raices(im.get("texto_cerca", ""))) for im in imgs]
     cands = [k for k, im in enumerate(imgs) if im["tipo"] != "mapa" and not im.get("pagina_completa") and 0.02 <= im.get("cobertura", 1) <= 0.55]
     por_pag = {}
     for a in actores:
@@ -112,16 +114,19 @@ def retratos(actores, imgs, assets, progreso=lambda *a, **k: None):
     orden = sorted(actores, key=lambda a: (a["carpeta"] != "PNJ",))
     for a in orden:
         d = a["datos"]
-        palabras = [w for w in re.findall(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]{4,}", d["nombre"])][:2]
+        nombre = largas(d["nombre"]); palabras = raices(" ".join(re.findall(r"[^\W\d]{4,}", d["nombre"])[:2]))
         mejor, mp = None, 0
         for k in cands:
             if k in usadas:
                 continue
             im = imgs[k]
             p = 0
-            cerca = norm(im.get("texto_cerca", "") + " " + im.get("nombre", ""))
-            if palabras and all(norm(w) in cerca for w in palabras[:1]):
+            if palabras and palabras <= texto[k][0] <= nombre:        # el pie de la lámina es su nombre («Guarida de Muertenegra» no es Muertenegra)
                 p += 3
+            elif palabras and palabras <= texto[k][1] and abs(im["pag"] - (d.get("pag") or 0)) <= 1:          # sale en el texto de al lado
+                p += 1.5
+            if im.get("ancho", 0) > 1.2 * im.get("alto", 1):          # apaisada: suele ser una escena, no un retrato
+                p -= 1.5
             if im["pag"] == d.get("pag"):
                 p += 2 if len(por_pag.get(d.get("pag"), [])) == 1 else 1
             elif abs(im["pag"] - (d.get("pag") or 0)) == 1:
@@ -168,7 +173,7 @@ def recortar_token(ruta, assets, nombre, recorte=None):
 
 
 # ---------------------------------------------------------------- tesoros
-NUM = {"un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "doce": 12, "veinte": 20, "cien": 100}
+NUM = {"un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "doce": 12, "veinte": 20, "veinticuatro": 24, "cien": 100}
 MONEDA = {"mo": ("oro", 1), "po": ("oro", 1), "oro": ("oro", 1), "mp": ("plata", 0.1), "pp": ("plata", 0.1), "plata": ("plata", 0.1),
           "mc": ("cobre", 0.01), "pc": ("cobre", 0.01), "cobre": ("cobre", 0.01), "me": ("electro", 0.5), "pe": ("electro", 0.5), "electro": ("electro", 0.5),
           "mpt": ("platino", 5), "ppt": ("platino", 5), "platino": ("platino", 5)}
@@ -179,7 +184,7 @@ PRECIO = re.compile(r"\b(precios?\b|cuesta|cuestan|coste|cobra[rn]?|pag(?:a|ar|a
 
 def _n(t):
     t = t.lower().replace(".", "")
-    return int(t) if t.isdigit() else NUM.get(t, 1)
+    return int(t) if t.isdigit() else _UNID.get(t, 1)
 
 
 GEMAS = r"gemas?|piedras?\s+preciosas?|perlas?|rub[ií](?:es)?|esmeraldas?|zafiros?|diamantes?|amatistas?|[oó]palos?|topacios?|granates?|jades?|[aá]mbar(?:es)?|turquesas?|aguamarinas?|onix|[oó]nices"
@@ -216,14 +221,48 @@ def _media_dados(t):
     return int(m.group(1)) * (int(m.group(2)) + 1) / 2 * int(m.group(3) or 1)
 
 
+_UNID = {**NUM, "once": 11, "trece": 13, "catorce": 14, "quince": 15, "dieciséis": 16, "dieciseis": 16, "diecisiete": 17, "dieciocho": 18, "diecinueve": 19,
+         "veinticinco": 25, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60, "setenta": 70, "ochenta": 80, "noventa": 90, "ciento": 100,
+         "doscientas": 200, "trescientas": 300, "cuatrocientas": 400, "quinientas": 500, "seiscientas": 600, "setecientas": 700, "ochocientas": 800, "novecientas": 900}
+_LETRA = "|".join(sorted([*_UNID, "mil"], key=len, reverse=True))
+RE_LETRAS = re.compile(rf"\b((?:{_LETRA})(?:\s+(?:y\s+)?(?:{_LETRA}))*)(?=\s+(?:mo|mp|mc|monedas?|piezas?)\b)", re.I)
+
+
+def _cifra(m):
+    """«tres mil quinientas» → «3500»."""
+    total = parte = 0
+    for p in m.group(1).lower().split():
+        if p == "mil":
+            total += max(parte, 1) * 1000; parte = 0
+        elif p != "y":
+            parte += _UNID[p]
+    return str(total + parte)
+
+
+# lo que abre el objeto en su frase: «hay dos trompetas de…», «y un hermoso incensario de…»; no «el interior de una crátera»
+RE_ABRE = re.compile(rf"(?<!\bde )(?<!\ben )(?<!\bcon (?=un))(?<!\ba )(?<!\bsobre )\b(\d+|{'|'.join(_UNID)})\s+(?!d[ea]\b)([^\W\d]\w+(?:\s+\w+)*)", re.I)
+RE_CADA = re.compile(r"cada un[oa] de est[oa]s (\w+)[^.]*?(\d+)\s*mo\b[^.;)]*?\btotal de (\w+)[^.;)]*", re.I)
+
+
 def tesoro_de_frase(frase):
     """Monedas (también en dados: «2d20 mp»), objetos de valor con su precio («2 ópalos, con valor 1.000 mo cada uno»),
     gemas y joyas sin precio («5 gemas, 1 joya») y probabilidades («30% de posibilidades de 5 objetos mágicos»)."""
-    mon, objs, usado, notas = {}, [], [], []; frase = re.sub(r"(\d)\.\s(\d{3})\b", r"\1.\2", frase)      # «1. 500 mo»
+    mon, objs, usado, notas = {}, [], [], []; frase = re.sub(r"(\d)\.\s(\d{3})\b", r"\1.\2", RE_LETRAS.sub(_cifra, frase))      # «1. 500 mo»
     frase = re.sub(r"\((?:cada un[oa] )?(?:con (?:un )?valor de|valorad[oa]s? en|por (?:un )?valor de)\s+(?:unas\s+)?(?=\d)", "(", re.sub(r"\((?:en\s+|un\s+)?total[^)]*\)", "", frase))      # «18 gemas de 500 mo cada una (total 9.000 mo)» no son 18.000
+    m = RE_CADA.search(frase)                        # «cada uno de estos albarelos… costando 50 mo, para un total de veinticuatro»
+    if m and (m.group(3).isdigit() or m.group(3).lower() in _UNID):
+        cant, vu = _UNID.get(m.group(3).lower()) or int(m.group(3)), int(m.group(2))
+        objs.append({"cantidad": cant, "que": m.group(1).lower(), "valor_unidad": vu, "valor": vu * cant, "unidad": "mo", "tipo": _tipo_valioso(m.group(1))})
+        usado.append(m.span())
     for m in RE_VALOR.finditer(frase):
+        if any(a <= m.start(3) < b for a, b in usado):
+            continue
         que = m.group(2).strip()
         cant0 = m.group(1)
+        if not cant0 and "(" in m.group(0):            # el nombre es más largo que lo que cabe en la expresión: se busca dónde empieza
+            abre = list(RE_ABRE.finditer(re.split(r"[.;:()]", frase[:m.end(2)])[-1]))
+            if abre:
+                cant0, que = abre[-1].group(1), " ".join(re.split(r"\s+(?:sobre|que|depositad[oa]s?|colgad[oa]s?|ancl\w+)\b", abre[-1].group(2))[0].split()[:8])
         # «en uno de ellos hay un anillo de oro (50 mo)»: el objeto empieza después del verbo
         trozos = re.split(r"\b(?:hay|tiene[n]?|lleva[n]?|encuentra[n]?|guarda[n]?|contiene[n]?|esconde[n]?|es|son|est[aá]n?)\s+", que, flags=re.I)
         if len(trozos) > 1:
@@ -232,6 +271,8 @@ def tesoro_de_frase(frase):
             if mq:
                 cant0, que = mq.group(1), mq.group(2)
         partes = re.split(r"\s+(?:y|e|o|mo|mp|mc|po|pp)\s+", que)
+        if cant0 and len(partes) > 1 and not re.match(r"(?:mo|mp|mc|po|pp|mpt|un|una|dos|tres|cuatro|cinco|\d+)\b", que + " ", re.I) and not re.match(r"(?:un|una|dos|tres|cuatro|cinco|\d+)\s", partes[-1], re.I):
+            partes = [que]                  # «ocho anillos de oro y plata (300 mo)»: la «y» es del mismo objeto
         if len(partes) > 1:                 # «10 mp y un collar de perlas (500 mo)»: solo lo último es el objeto
             que, cant0 = partes[-1], None
             mq = re.match(r"(un|una|dos|tres|cuatro|cinco|\d+)\s+(.*)", que)
@@ -246,6 +287,9 @@ def tesoro_de_frase(frase):
             if q2 == que:
                 break
             que = q2
+        if cant0 and re.match(r"parejas? de ", que, re.I) and m.group(5):      # «dos parejas de cálices (75 mo cada uno)»
+            cant0, que = str(_n(cant0) * 2), que.split(" de ", 1)[1]
+        que = re.sub(r"(?i)^\w+(?:mos|[aeiá]n|[aei]r)\s+(?:un|una|el|la|los|las)\s+", "", que)      # «si exceptuamos la máscara», «encontrar un símbolo»
         if re.match(r"(?:mo|mp|mc|po|pp|m[aá]s|menos|otr[oa]s?|d[ií]as?|horas?|turnos?|asaltos?|semanas?|a[ñn]os?|metros?)\b", que, re.I):   # «125 mo más (625 mo en total)»: ni es un objeto ni se suma otra vez
             if re.match(r"en\s+total", m.group(5) or "", re.I):
                 usado.append((m.start(3), m.end()))
@@ -310,7 +354,7 @@ def tesoros(pars, seccion_de, actores, excluir=(), fuente=""):
         for c, v in mon.items():
             x = t["monedas"].get(c)
             t["monedas"][c] = v if x is None else x + v if isinstance(x, (int, float)) and isinstance(v, (int, float)) else f"{x} + {v}"
-        t["objetos"] += objs; t["notas"] += notas; t["frase"] = (t["frase"] + " " + frase)[:600]; t["valor_mo"] = valor_tesoro(t["monedas"], t["objetos"])
+        t["objetos"] += objs; t["notas"] += notas; t["frase"] = (t["frase"] + " " + frase)[:1500]; t["valor_mo"] = valor_tesoro(t["monedas"], t["objetos"])
     for i, p in enumerate(pars):
         if p.tipo == "titulo" or i in excluir:
             intro = abierta = None; continue

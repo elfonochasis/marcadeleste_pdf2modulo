@@ -18,11 +18,11 @@ Opciones: --juego aventuras|cronicas  --para aventuras|cronicas|ambos  --ocr aut
           --instalar [RUTA|auto]  (copia el módulo a la carpeta Data/modules de Foundry)
           --abrir (abre revision.html)  --forzar (re-extrae aunque hayas editado proyecto.json)  -v (trazas de error)
 """
-import argparse, glob, os, re, subprocess, sys, time, webbrowser
+import argparse, glob, os, re, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "2.14.0"
+VERSION = "2.15.0"
 
 
 def _ref():
@@ -47,13 +47,13 @@ def diagnostico():
             __import__(mod); linea(True, f"módulo {pip}")
         except ImportError:
             linea(False, f"módulo {pip}", ("(opcional) mejora la detección de mapas y cuadrículas: " if mod == "numpy" else "") + f"pip install {pip}")
-    from m2f.externos import binario
+    from m2f.externos import binario, ejecutar
     node = binario("node")
-    v = (subprocess.run([node, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout or "").strip() if node else ""
+    v = (ejecutar([node, "--version"]).stdout or "").strip() if node else ""
     linea(bool(node) and int((v.lstrip("v").split(".") or ["0"])[0] or 0) >= 18, f"Node.js {v or '(no encontrado)'}", "Instala Node.js 18+ (https://nodejs.org) para compilar los compendios")
     linea(os.path.isdir(os.path.join(RAIZ, "node_modules", "@foundryvtt")), "CLI de Foundry (node_modules)", "(opcional) se instala sola la primera vez; o ejecuta «npm install» aquí")
     tess = binario("tesseract")
-    langs = (subprocess.run([tess, "--list-langs"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout or "") if tess else ""
+    langs = (ejecutar([tess, "--list-langs"]).stdout or "") if tess else ""
     linea(bool(tess), "Tesseract OCR", "(opcional) necesario para PDF escaneados y para reconocer mapas")
     if tess:
         linea("spa" in langs.split(), "Tesseract: idioma español (spa)", "(opcional) instala el paquete de idioma «spa» de Tesseract")

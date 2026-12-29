@@ -3,6 +3,7 @@ Todo vive en «.competicion», dentro de la carpeta de proyectos, para no mezcla
 import io, json, os, re, shutil, threading, time, traceback, urllib.parse
 
 from . import almacen, liga, liga_doc, liga_param as lp, extraer as ex, informe, laminas, sistema
+from .almacen import DatoInvalido
 from .foundry import slug
 from .registro import Registro
 
@@ -242,9 +243,9 @@ def sin_publicar(c, f):
 def publicar(c, f, version, nota, fecha=None):
     """Guarda una copia fija de la ficha con su número de versión y sus cambios."""
     if not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){1,2}", version or ""):
-        raise ValueError("La versión se escribe con números y puntos, por ejemplo 1.0")
+        raise DatoInvalido("La versión se escribe con números y puntos, por ejemplo 1.0")
     if any(x["version"] == version for x in f.get("versiones") or []):
-        raise ValueError(f"La versión {version} ya está publicada: usa un número nuevo")
+        raise DatoInvalido(f"La versión {version} ya está publicada: usa un número nuevo")
     cambios = sin_publicar(c, f); f["version"] = version
     f.setdefault("versiones", []).append({"version": version, "fecha": fecha or time.strftime("%Y-%m-%d"), "nota": (nota or "").strip()[:600], "cambios": (cambios or [])[:40]})
     d = os.path.join(c, "versiones"); os.makedirs(d, exist_ok=True); ruta = os.path.join(d, version + ".json")
@@ -260,7 +261,7 @@ def dividir(base, c, tandas):
     f = liga.leer(c); pr = proyecto(c); todas = liga.secciones(pr); ref = sistema.cargar_referencia(); r = liga.carpeta_base(base)
     validas = {s["id"] for s in todas}; tandas = [[x for x in t if x in validas] for t in tandas]; tandas = [t for t in tandas if t]
     if not 2 <= len(tandas) <= 26:
-        raise ValueError("Hacen falta entre 2 y 26 capítulos con algún apartado. Si salen más, quita antes lo que no se vaya a jugar.")
+        raise DatoInvalido("Hacen falta entre 2 y 26 capítulos con algún apartado. Si salen más, quita antes lo que no se vaya a jugar.")
     ids = [os.path.basename(c)]; hechas = []
     for k, t in enumerate(tandas):
         g = json.loads(json.dumps(f)); g["alcance"] = {"fuera": liga.fuera_de(todas, t)}; g["capitulo"] = "abcdefghijklmnopqrstuvwxyz"[k]; g["prueba"] = {"hecha": False, "master": "", "notas": ""}

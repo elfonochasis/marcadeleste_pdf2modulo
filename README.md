@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.14.0 && git push origin v2.14.0
+git tag v2.15.0 && git push origin v2.15.0
 ```
 
 ### Ejecutar sin compilar
@@ -384,6 +384,7 @@ Todo son propuestas: quita lo que sobre en el editor.
 
 - **Criaturas**: las que tienen ficha en el módulo, las fichas cortas del texto («1 chuul (CA -2; PG 88; AT 2…)») y las del bestiario que salen con su número
   («1d4 gólems de piedra»), en una tabla de encuentros o haciendo algo («un gusano púrpura surgirá del pozo»). Las de estatuas, tapices y comparaciones no cuentan.
+- **Retratos**: la ilustración con su nombre al pie, la que está junto al texto que lo nombra o la única de su página. Ante la duda se queda sin retrato, y lo eliges tú.
 - **Personajes con nombre** sin ficha: los que el texto trata como personas (tienen oficio o familia, hablan, actúan). Salen con los valores de una persona corriente y lo
   que se cuenta de ellos.
 - **Objetos mágicos**: también los que tienen nombre propio («Espada de Khaboras») y los de una enumeración («una poción de volar y otra de fuerza»). Los ataques de las
@@ -515,7 +516,8 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 - Fichas duplicadas: se queda la más completa; si dos criaturas se llaman igual pero tienen datos distintos, se conservan las dos.
 - Imágenes repetidas o vacías se descartan; los rótulos que el OCR lee dentro de un plano no pasan al diario.
 - Los mapas con cuadrícula dibujada se detectan y la escena se escala para que la casilla mida 100 px (1,5 m).
-- Pruebas de regresión: `python3 -m unittest discover tests`.
+- Las ilustraciones a una tinta (color directo) salen en positivo, como en el PDF.
+- Pruebas de regresión: `python3 -m unittest discover tests`. No leen ni tocan tus ajustes, tus claves ni tu registro de errores.
 
 ## Qué reconoce
 
@@ -535,12 +537,12 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
   e incluso erratas del libro en los rangos. Las cantidades de los resultados (`1d3 Sagas cetrinas`) se tiran en Foundry al sacar el resultado,
   y los resultados que nombran una criatura u objeto del módulo (o del bestiario) enlazan con ella. También listas numeradas tras un «tira 1d6».
 - **Tesoros**: monedas (también en dados: `2d20 mp`, `monedas de plata (2d20)`), objetos de valor con su precio («2 ópalos, con valor 1.000 mo cada uno»,
-  «una gema de 100 mo», «un collar de perlas (500 mo)»), gemas y joyas sin precio, probabilidades («30% de posibilidades de…») y los objetos mágicos
+  «una gema de 100 mo», «un collar de perlas (500 mo)»), también con las cifras en letra («tres mil monedas de oro»), gemas y joyas sin precio, probabilidades («30% de posibilidades de…») y los objetos mágicos
   que se citan junto a ellos. Se descartan listas de precios, costes de contratación y sueldos.
 - **Objetos**: armas y armaduras mágicas (`espada larga +2`, `cota de malla +1`, sobre la base del compendio), objetos mágicos del compendio, pociones,
   pergaminos (con el conjuro enlazado), varitas y bastones (con sus cargas), cantidades (`poción de curación x3`, `3 dagas +1`) y el equipo de los PNJ.
 - **Títulos y texto para leer**: por tipo y tamaño de letra; el texto para leer se detecta por recuadros sombreados o párrafos en cursiva.
-- **Mapas**: imágenes con números de zona (OCR), con «mapa/plano/planta/nivel» cerca, páginas con planos vectoriales o escaneados,
+- **Mapas**: imágenes con números de zona (OCR), con «mapa/plano/planta/nivel» cerca, páginas con planos vectoriales o escaneados, planos isométricos (muros a 30°),
   las láminas del final del módulo (página casi sin texto, con su título encima: «Aldea de hombres lagarto») y planos con los números
   de las zonas escritos como texto (entonces los pines van exactamente sobre cada número). Si el plano se llama como una sección
   («Base rastilona»), sus pines enlazan con las zonas de esa sección.

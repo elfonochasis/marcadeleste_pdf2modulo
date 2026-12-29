@@ -4,7 +4,9 @@ El catálogo se lee del código fuente de la web (github.com/diacritica/codexlmd
 y, si GitHub no responde, de la tabla de https://codexdelamarca.com/allposts/. Las descargas salen de la web del Códex
 (con el repositorio de GitHub como réplica). Los .zip se abren con Python; los .rar, con 7-Zip, unrar o bsdtar (el «tar» de
 Windows 10+ y de macOS lo es)."""
-import html, io, json, os, re, shutil, subprocess, tempfile, time, unicodedata, urllib.parse, urllib.request, zipfile
+import html, io, json, os, re, shutil, tempfile, time, unicodedata, urllib.parse, urllib.request, zipfile
+
+from .externos import ejecutar
 
 WEB = "https://codexdelamarca.com"
 REPO = "diacritica/codexlmde"
@@ -162,11 +164,10 @@ def _por_git(progreso):
     tmp = tempfile.mkdtemp(prefix="m2f-codex-")
     try:
         env = {**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"}
-        r = subprocess.run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse", f"https://github.com/{REPO}.git", tmp],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=180)
+        r = ejecutar(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse", f"https://github.com/{REPO}.git", tmp], env=env, timeout=180)
         if r.returncode:
             raise RuntimeError(r.stderr.strip()[-200:])
-        subprocess.run(["git", "-C", tmp, "sparse-checkout", "set", "--no-cone", f"/{RUTA}/*.md"], capture_output=True, env=env, timeout=180)
+        ejecutar(["git", "-C", tmp, "sparse-checkout", "set", "--no-cone", f"/{RUTA}/*.md"], env=env, timeout=180)
         d = os.path.join(tmp, RUTA)
         out = []
         for n in sorted(os.listdir(d)):
@@ -314,7 +315,7 @@ def herramienta_rar():
     tar = shutil.which("tar")
     if tar:
         try:
-            v = subprocess.run([tar, "--version"], capture_output=True, text=True, timeout=10).stdout
+            v = ejecutar([tar, "--version"], timeout=10).stdout
             if "bsdtar" in v or "libarchive" in v:
                 return tar
         except Exception:  # noqa: BLE001
@@ -352,7 +353,7 @@ def abrir_paquete(ruta, progreso=lambda *a, **k: None):
             else:
                 cmd = [h, "-xf", ruta, "-C", dest]
             progreso("Descomprimiendo…")
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+            r = ejecutar(cmd, timeout=600)
             if r.returncode and not any(f.lower().endswith(".pdf") for _, _, fs in os.walk(dest) for f in fs):
                 raise RuntimeError("No se ha podido descomprimir el .rar: " + (r.stderr or r.stdout).strip()[-200:])
         else:

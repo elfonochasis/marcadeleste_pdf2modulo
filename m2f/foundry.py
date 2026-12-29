@@ -1,6 +1,6 @@
 """Generación de los documentos de Foundry (v13/v14, sistema «marca-del-este») y del módulo con sus compendios."""
-import math, copy, hashlib, html, json, os, re, shutil, subprocess, zipfile
-from .externos import binario
+import math, copy, hashlib, html, json, os, re, shutil, zipfile
+from .externos import binario, ejecutar
 from .fichas import gsave, SK, norm
 
 SYS = "marca-del-este"
@@ -495,8 +495,10 @@ def compilar(destino, raiz_herramienta, origen=None, salida=None):
         npm = binario("npm") or shutil.which("npm.cmd")
         if not npm:
             raise RuntimeError("Falta la CLI de Foundry (node_modules) y no encuentro npm para instalarla.")
-        subprocess.run([npm, "install", "--silent"], cwd=raiz_herramienta, check=True)
-    r = subprocess.run([binario("node"), script, destino] + ([origen, salida] if origen else []), cwd=raiz_herramienta, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = ejecutar([npm, "install", "--silent"], cwd=raiz_herramienta)
+        if r.returncode:
+            raise RuntimeError("npm no ha podido instalar la CLI de Foundry (¿hay conexión a internet?): " + (r.stderr or r.stdout).strip()[-400:])
+    r = ejecutar([binario("node"), script, destino] + ([origen, salida] if origen else []), cwd=raiz_herramienta)
     if r.returncode != 0:
         raise RuntimeError("Error al compilar los compendios:\n" + (r.stdout or "") + (r.stderr or ""))
     return r.stdout or ""

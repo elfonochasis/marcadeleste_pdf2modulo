@@ -63,7 +63,7 @@ dialog.pal{width:min(660px,calc(100vw - 32px));margin-top:10vh}dialog.pal input{
 __ED_CSS__</style>
 <aside><a class="volver" href="/" id="volver"><i class="i i-arrow-left" aria-hidden="true"></i> Proyectos</a><nav id="nav" class="salas" aria-label="Partes de la aventura"></nav>
 <div class="bajo"><button id="b-tema" title="Cambiar entre claro y oscuro" aria-label="Cambiar entre claro y oscuro"><i class="i i-moon" aria-hidden="true"></i></button></div></aside><div class="pag">
-<header><input id="titulo" aria-label="Título de la aventura" title="Título de la aventura"><span id="est" role="status"></span><button id="b-pal" title="Buscar en toda la aventura (Ctrl+K)"><i class="i i-search" aria-hidden="true"></i> Buscar</button>
+<header><h1 class="oculto">Editor de la aventura</h1><input id="titulo" aria-label="Título de la aventura" title="Título de la aventura"><span id="est" role="status"></span><button id="b-pal" title="Buscar en toda la aventura (Ctrl+K)"><i class="i i-search" aria-hidden="true"></i> Buscar</button>
 <label>Crear <select id="crear"><option value="modulo">módulo</option><option value="mundo">mundo</option><option value="ambos">módulo y mundo</option></select></label>
 <label>para <select id="para"><option value="aventuras">Aventuras</option><option value="cronicas">Crónicas</option><option value="ambos">los dos reglamentos</option></select></label>
 <button onclick="guardar()" id="bguardar" title="Ctrl+S"><i class="i i-save" aria-hidden="true"></i> <span>Guardar proyecto.json</span></button><button class="pri" id="bconstruir" style="display:none" onclick="construir()"></button></header>
@@ -190,7 +190,7 @@ function resumenActor(a) {
     <span class="d">${e(d.px)}${d.px_estimado ? '<small title="No venían en el PDF: son una estimación">estimados</small>' : ''}</span><span class="cel">${botPag(d.pag)}${botVer(a, 'actores', P.actores.indexOf(a))}</span></span>`;
 }
 ta.appendChild($(`<datalist id="al-av"><option>Legal</option><option>Neutral</option><option>Caótico</option></datalist>`));
-const barra = $(`<div class="barra"><input type="text" placeholder="Buscar por nombre…" class="fbus"><select class="ffil"><option value="">todas</option><option value="nueva">nuevas frente al sistema</option>
+const barra = $(`<div class="barra"><input type="text" placeholder="Buscar por nombre…" class="fbus" aria-label="Buscar por nombre"><select class="ffil" aria-label="Qué fichas se ven"><option value="">todas</option><option value="nueva">nuevas frente al sistema</option>
   <option value="sistema">en el sistema</option><option value="bcr">en el bestiario de Crónicas</option><option value="pnj">PNJ</option><option value="cri">criaturas</option><option value="exc">excluidas</option><option value="sinret">sin retrato</option><option value="sinrev">sin comprobar</option><option value="cita">sin ficha en el módulo</option></select>
   <button class="p pri" data-a="coteja"><i class="i i-list-checks" aria-hidden="true"></i> Comprobar con el PDF</button><button class="p" data-a="nueva"><i class="i i-plus" aria-hidden="true"></i> Ficha nueva</button>${SERV ? `<button class="p" data-a="tokens">${ico('users')} Hacer los tokens</button>` : ''}<button class="p" data-a="abre">Abrir todas</button><button class="p" data-a="cierra">Cerrar todas</button><span class="fcuenta ficha"></span></div>`);
 ta.appendChild(barra);
@@ -266,7 +266,7 @@ const repintarActores = () => { if (!pintada('act')) return; const abiertas = ne
 
 // ---------- utilidades de listas con tarjetas
 function barraLista(t, opciones, onFiltro, botones) {
-  const b = $(`<div class="barra"><input type="text" class="fbus" placeholder="Buscar…"><select class="ffil"><option value="">todos</option>${opciones.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
+  const b = $(`<div class="barra"><input type="text" class="fbus" placeholder="Buscar…" aria-label="Buscar"><select class="ffil" aria-label="Qué se ve"><option value="">todos</option>${opciones.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
     ${botones.map(([id, n]) => `<button class="p" data-b="${id}">${ico('plus')} ${n}</button>`).join('')}<button class="p" data-b="abre">Abrir todos</button><button class="p" data-b="cierra">Cerrar todos</button><span class="fcuenta ficha"></span></div>`);
   const f = () => onFiltro(b.querySelector('.fbus').value.trim().toLowerCase(), b.querySelector('.ffil').value, b.querySelector('.fcuenta'));
   b.querySelector('.fbus').oninput = f; b.querySelector('.ffil').onchange = f;
@@ -380,7 +380,7 @@ function tarjetaTabla(t, i) {
   const f = $(`<details class="card tbl" data-i="${i}"><summary><input type="checkbox" class="inc" aria-label="Incluir en Foundry" title="Incluir en Foundry" onclick="event.stopPropagation()"> <span class="fil f-tab"><b class="tn"></b><span class="td"></span><span><span class="tag cob"></span></span><span class="nf"></span><span class="tp"></span></span></summary>
     <div class="campos"><label style="grid-column:span 3">Nombre<input type="text" data-k="nombre"></label><label>Dado / fórmula<input type="text" data-k="dado" placeholder="1d20"></label>
       <label style="grid-column:span 2">Descripción<input type="text" data-k="descripcion"></label></div>
-    <table class="filas"><thead><tr><th>Desde</th><th>Hasta</th><th>Resultado</th><th>Enlace</th><th></th></tr></thead><tbody></tbody></table>
+    <table class="filas"><thead><tr><th>Desde</th><th>Hasta</th><th>Resultado</th><th>Enlace</th><th><span class="oculto">Acciones</span></th></tr></thead><tbody></tbody></table>
     <div class="dbot"><button class="p" data-a="add">+ Resultado</button><button class="p" data-a="renum" title="Rangos seguidos desde el mínimo del dado, uno por resultado">1, 2, 3… renumerar</button>
       <button class="p" data-a="tira"><i class="i i-dices" aria-hidden="true"></i> Probar tirada</button><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button><span class="tirada"></span></div>${fragmento(t, t.frase, t.pag)}</details>`);
   const tb = f.querySelector('tbody');
@@ -431,7 +431,7 @@ function tarjetaTesoro(t, i) {
   const f = $(`<details class="card tes" data-i="${i}"><summary><input type="checkbox" class="inc" aria-label="Incluir en Foundry" title="Incluir en Foundry" onclick="event.stopPropagation()"> <span class="fil f-tes"><span><b class="tn"></b><small class="to"></small></span><span class="tr"></span><span class="d tv"></span><span class="tp"></span></span></summary>
     <div class="campos"><label style="grid-column:span 3">Dónde<input type="text" data-k="seccion"></label><label>Página<input type="number" data-k="pag"></label></div>
     <div class="campos"><b class="sub">Monedas (número o dados: 2d20, 3d6x10)</b>${MONEDAS.map(([k, ab]) => `<label>${k} (${ab})<input type="text" data-m="${k}"></label>`).join('')}</div>
-    <b style="font-size:13px">Objetos de valor</b><table class="filas"><thead><tr><th>Cant.</th><th>Qué</th><th>Valor c/u (mo)</th><th>Tipo</th><th></th></tr></thead><tbody></tbody></table>
+    <b style="font-size:13px">Objetos de valor</b><table class="filas"><thead><tr><th>Cant.</th><th>Qué</th><th>Valor c/u (mo)</th><th>Tipo</th><th><span class="oculto">Acciones</span></th></tr></thead><tbody></tbody></table>
     <button class="p" data-a="add">+ Objeto de valor</button>
     <div style="margin-top:6px"><b style="font-size:13px">Objetos mágicos del tesoro</b> <span class="mag"></span> <select class="addmag"><option value="">+ añadir…</option>${P.objetos.map(o => `<option value="${e(o.clave)}">${e(o.doc.name)}</option>`).join('')}</select></div>
     <label style="font-size:13px">Notas (una por línea: «30% de posibilidades de…»)<textarea rows="2" class="notas"></textarea></label>
@@ -503,7 +503,7 @@ let pintarPortada = () => {};
     <div class="res2"><div><h3>Presentación</h3><div class="prs"><div><div id="pp"></div><div class="pp-b"><button class="p" id="pp-elegir">${ico('image')} Elegir</button> <button class="p" id="pp-auto" title="La del Códex o la primera página del PDF">Automática</button></div></div>
       <div id="pp-c"><label>Descripción<textarea id="pp-desc" rows="8" placeholder="Si la dejas vacía se usa ${P.codex ? 'el resumen del Códex' : 'el primer párrafo largo de la aventura'}."></textarea></label></div></div>
       <label class="k-l"><input type="checkbox" id="pp-esc"> Crear una escena con la portada<small>En un mundo es la que se abre al empezar.</small></label>
-      <h3>Lo que ven los jugadores</h3><p class="ficha">Se aplica a todo lo de cada tipo. Para cambiar un solo elemento, usa el ojo de su fila.</p><div id="pver"></div><div id="fr"></div></div><div><h3>Por revisar</h3><ul class="revision"></ul><div id="p-copias" hidden><h3>Copias anteriores</h3><p class="ficha">El proyecto se guarda aparte cada vez que empiezas a cambiarlo. Puedes volver a como estaba.</p><button id="b-copias">${ico('history')} Ver las copias</button></div><h3>Teclas</h3><p class="ficha"><kbd>Ctrl</kbd> <kbd>K</kbd> busca en toda la aventura. <kbd>Ctrl</kbd> <kbd>S</kbd> guarda. <kbd>/</kbd> filtra la lista abierta. <kbd>Alt</kbd> <kbd>1</kbd> a <kbd>8</kbd> cambia de parte. Los cambios sin guardar se conservan en el navegador.</p></div></div>
+      <h3>Lo que ven los jugadores</h3><p class="ficha">Se aplica a todo lo de cada tipo. Para cambiar un solo elemento, usa el ojo de su fila.</p><div id="pver"></div><div id="fr" tabindex="0" role="region" aria-label="Cómo lo ven los jugadores"></div></div><div><h3>Por revisar</h3><ul class="revision"></ul><div id="p-copias" hidden><h3>Copias anteriores</h3><p class="ficha">El proyecto se guarda aparte cada vez que empiezas a cambiarlo. Puedes volver a como estaba.</p><button id="b-copias">${ico('history')} Ver las copias</button></div><h3>Teclas</h3><p class="ficha"><kbd>Ctrl</kbd> <kbd>K</kbd> busca en toda la aventura. <kbd>Ctrl</kbd> <kbd>S</kbd> guarda. <kbd>/</kbd> filtra la lista abierta. <kbd>Alt</kbd> <kbd>1</kbd> a <kbd>8</kbd> cambia de parte. Los cambios sin guardar se conservan en el navegador.</p></div></div>
     ${(P.avisos || []).length ? `<h3>Avisos de la extracción</h3><ul class="avisos">${P.avisos.map(a => `<li><b>${e(a.etapa)}</b>: ${e(a.mensaje)}</li>`).join('')}</ul>` : ''}`;
   const li = g$('l-id'); li.hidden = false; g$('pp-c').appendChild(li);
   const pinta = () => { g$('pp').style.backgroundImage = P.portada ? `url("assets/${P.portada}")` : SERV ? `url("/api/portada/${encodeURIComponent(window.M2F_PROYECTO)}")` : (P.galeria && P.galeria[0] ? `url("assets/${P.galeria[0].min}")` : 'none'); };

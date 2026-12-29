@@ -1,7 +1,7 @@
 """Imágenes del PDF: ilustraciones y mapas. Los mapas se convierten en escenas; el resto, en un diario de ilustraciones.
 También se renderizan como imagen las páginas con mapas vectoriales o escaneadas que contienen un plano."""
 import collections, os, re, subprocess, tempfile
-from .externos import binario
+from .externos import binario, ejecutar
 import pymupdf
 from PIL import Image
 
@@ -46,6 +46,24 @@ def _eje(img):
         return 0.0
     ang = np.degrees(np.arctan2(gy[m], gx[m])) % 180
     return float(((ang < 6) | (ang > 174) | ((ang > 84) & (ang < 96))).mean())
+
+
+def isometrico(img):
+    """¿Es un plano isométrico (muros a 30° y a 150°)? No tiene ni cuadrícula ni muros rectos que lo delaten."""
+    try:
+        import numpy as np
+    except ImportError:
+        return False
+    im = img.convert("L"); f = 900 / max(im.size)
+    a = np.asarray(im.resize((max(3, int(im.width * f)), max(3, int(im.height * f)))), dtype=float)
+    gx = (a[1:-1, 2:] - a[1:-1, :-2]) * 2 + a[:-2, 2:] - a[:-2, :-2] + a[2:, 2:] - a[2:, :-2]
+    gy = (a[2:, 1:-1] - a[:-2, 1:-1]) * 2 + a[2:, 2:] - a[:-2, 2:] + a[2:, :-2] - a[:-2, :-2]
+    m = np.hypot(gx, gy) > 120
+    if m.sum() < 500:
+        return False
+    linea = (np.degrees(np.arctan2(gy[m], gx[m])) + 90) % 180
+    # en 239 imágenes de 17 aventuras: los planos isométricos dan 0,083 o más y ninguna ilustración pasa de 0,058
+    return bool(min(((linea >= 24) & (linea < 34)).mean(), ((linea >= 146) & (linea < 156)).mean()) >= 0.07)
 
 
 def cuadricula(img):
@@ -99,11 +117,17 @@ def _puntos_eje(img):
     return 2 if e > 0.6 else 1 if e > 0.35 else 0
 
 
-def _pix_a_pil(pix):
+def _a_rgb(pix):
+    """Sin transparencia y en gris o RGB. Las tintas planas («DeviceN», «Separation») de un solo canal parecen grises, pero van al revés: 0 es el papel."""
     if pix.alpha:
         pix = pymupdf.Pixmap(pix, 0)
-    if pix.colorspace and pix.colorspace.n not in (1, 3):
+    if pix.colorspace and (pix.colorspace.n not in (1, 3) or re.match(r"DeviceN|Separation|Indexed", pix.colorspace.name or "")):
         pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+    return pix
+
+
+def _pix_a_pil(pix):
+    pix = _a_rgb(pix)
     modo = "L" if pix.n == 1 else "RGB"
     return Image.frombytes(modo, (pix.width, pix.height), pix.samples)
 
@@ -146,7 +170,7 @@ def _ocr_numeros_sin_cache(img):
         salida = ""
         for psm in ("11", "12"):
             try:
-                salida += subprocess.run([binario("tesseract"), p, "-", "--psm", psm, "tsv"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60).stdout or ""
+                salida += ejecutar([binario("tesseract"), p, "-", "--psm", psm, "tsv"], timeout=60).stdout or ""
             except subprocess.TimeoutExpired:
                 pass
     nums = set(); palabras = 0; pos = []
@@ -228,8 +252,7 @@ def numeros_componentes(img):
             with open(os.path.join(td, f"l{v}.txt"), "w") as fl:
                 fl.write("\n".join(lista))
             try:
-                out = subprocess.run([binario("tesseract"), os.path.join(td, f"l{v}.txt"), "-", "--psm", psm, "-c", "tessedit_char_whitelist=0123456789", "tsv"],
-                                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180).stdout or ""
+                out = ejecutar([binario("tesseract"), os.path.join(td, f"l{v}.txt"), "-", "--psm", psm, "-c", "tessedit_char_whitelist=0123456789", "tsv"], timeout=180).stdout or ""
             except subprocess.TimeoutExpired:
                 continue
             for row in out.splitlines():
@@ -351,7 +374,7 @@ def _leyenda(lineas, bb, minimo=0):
     """Pie o título de la lámina: línea corta justo encima o debajo de la imagen («Aldea de hombres lagarto»)."""
     cands = []
     for t, r, tam in lineas:
-        if tam < minimo or NUM_ZONA.fullmatch(t) or len(t.split()) > 8 or t.endswith((".", ",", ";")) or not re.search(r"[A-Za-zÁÉÍÓÚáéíóúñ]{3}", t):
+        if tam < minimo or t[:1].islower() or NUM_ZONA.fullmatch(t) or len(t.split()) > 8 or t.endswith((".", ",", ";")) or not re.search(r"[A-Za-zÁÉÍÓÚáéíóúñ]{3}", t):
             continue
         solape = min(r.x1, bb.x1) - max(r.x0, bb.x0)
         if solape < 0.3 * min(r.width, bb.width):
@@ -464,19 +487,22 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
             else:
                 ancho, alto = _guardar(img, ruta)
             cerca = _texto_cerca(page, bb)
-            nums, pal, pos = _ocr_numeros(img) if ocr_mapas and cob > 0.12 else (set(), 0, [])
+            eje = _eje(img) if cob > 0.12 else 0
+            # en un dibujo pequeño y sin muros rectos (una chimenea rayada), los «números» son trazos
+            nums, pal, pos = _ocr_numeros(img) if ocr_mapas and cob > (0.12 if eje >= 0.3 else 0.15) else (set(), 0, [])
             zt = zonas_texto(lineas, bb, claves) if claves else []
             pie = _leyenda(lineas, bb, (getattr(doc, "cuerpo", 10) or 10) * 1.25)
             # lámina: página casi sin texto (los planos del final del módulo), con la imagen grande
             lamina = palabras_pag - len((pie or "").split()) < 40 and cob >= 0.25 and 1 < pn < len(pdf) - 2
             titulos = {norm_t(t) for t in titulos_por_pagina.values() if t}
             pie_es_lugar = bool(pie) and any(norm_t(pie) in t or t in norm_t(pie) for t in titulos if len(t) > 4)
-            eje = _eje(img) if cob > 0.12 else 0
             # una cuadrícula dibujada es la mejor señal de que es un plano
             rejilla = 3 if cob > 0.2 and eje >= 0.3 and min(img.size) >= 300 and cuadricula(img) else 0
+            if not rejilla and cob > 0.3 and isometrico(img):
+                rejilla = 3
             puntos = (_puntos_numeros(_nums_fiables(nums, pos, eje, lamina), claves) + _palabras(cerca) + (1 if cob > 0.5 else 0) + (2 if eje > 0.6 else 1 if eje > 0.35 else 0) + rejilla
                       - (2 if pn == 0 or pn == len(pdf) - 1 else 0) + (3 if len(zt) >= 3 else 0) + (2 if lamina else 0) + (1 if lamina and pie else 0) + (1 if lamina and pie_es_lugar else 0))
-            leyenda = next((l.strip() for l in cerca.splitlines() if PALABRAS_MAPA.search(l) and len(l.strip()) < 60), "") or (pie if lamina or pie_es_lugar else "")
+            leyenda = next((l.strip() for l in cerca.splitlines() if PALABRAS_MAPA.search(l) and len(l.strip()) < 60 and not l.strip()[0].islower()), "") or (pie if lamina or pie_es_lugar else "")
             out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums),
                         "tipo": "mapa" if puntos >= 3 else "ilustracion", "nombre": leyenda or (f"Mapa (pág. {pn + 1})" if puntos >= 3 else titulo or f"Ilustración (pág. {pn + 1})"), "pagina_completa": False,
                         "zonas": zt if len(zt) >= 3 else zonas_de(pos, claves), **({"zonas_texto": True} if len(zt) >= 3 else {}), "bbox": [round(v, 1) for v in bb], "cobertura": round(cob, 3), "transparente": img.mode == "RGBA",
@@ -529,11 +555,7 @@ def galeria(ruta_pdf, carpeta_assets, progreso=lambda *a, **k: None, minimo=64):
                 if smask[0] == "xref":
                     try:
                         mask = pymupdf.Pixmap(pdf, int(smask[1].split()[0]))
-                        if pix.alpha:
-                            pix = pymupdf.Pixmap(pix, 0)
-                        if pix.colorspace and pix.colorspace.n not in (1, 3):
-                            pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
-                        pix = pymupdf.Pixmap(pix, mask)
+                        pix = pymupdf.Pixmap(_a_rgb(pix), mask)
                     except Exception:  # noqa: BLE001
                         pass
                 if pix.alpha:

@@ -10,6 +10,10 @@ CADA = 300               # al guardar a mano, una copia como mucho cada 5 minuto
 SIN_COPIAR = (".paginas", ".minis", ".vista", ".historial", "mundo", "extras")
 
 
+class DatoInvalido(ValueError):
+    """Lo que ha llegado no vale y el mensaje dice por qué: se le enseña a quien lo ha mandado y no se anota como un fallo del programa."""
+
+
 # ---------------------------------------------------------------- archivos
 def escribir(ruta, datos, **k):
     """Escribe texto, bytes o JSON en un archivo aparte y lo pone en su sitio de una vez: si se corta la luz o se llena el disco, queda el anterior."""
@@ -95,7 +99,7 @@ def _resumen(pr):
 
 def leer_copia(c, nombre):
     if nombre not in _copias(c):
-        raise ValueError("Esa copia ya no existe")
+        raise DatoInvalido("Esa copia ya no existe")
     with gzip.open(os.path.join(c, ".historial", nombre), "rb") as f:
         return json.loads(f.read().decode("utf-8"))
 
@@ -131,7 +135,7 @@ def volver_a(c, nombre):
             except (OSError, ValueError, EOFError):
                 continue
         if pr is None:
-            raise ValueError("No queda ninguna copia que se pueda leer. Vuelve a extraer el PDF.")
+            raise DatoInvalido("No queda ninguna copia que se pueda leer. Vuelve a extraer el PDF.")
         malo = os.path.join(c, "proyecto.json")
         if os.path.exists(malo):                          # no se copia encima del .bak bueno
             os.replace(malo, os.path.join(c, "proyecto-estropeado.json"))
@@ -202,16 +206,16 @@ def importar(base, paquete, slug):
         with zipfile.ZipFile(paquete) as z:
             fs = [m for m in z.infolist() if not m.is_dir()]
             if "proyecto.json" not in {m.filename for m in fs}:
-                raise ValueError("El .zip no es una copia de un proyecto. Los módulos y mundos construidos se instalan en Foundry, no se abren aquí.")
+                raise DatoInvalido("El .zip no es una copia de un proyecto. Los módulos y mundos construidos se instalan en Foundry, no se abren aquí.")
             if len(fs) > MAX_ARCHIVOS or sum(m.file_size for m in fs) > MAX_PAQUETE:
-                raise ValueError("El .zip es demasiado grande para ser una copia de un proyecto")
+                raise DatoInvalido("El .zip es demasiado grande para ser una copia de un proyecto")
             if z.getinfo("proyecto.json").file_size > 200 << 20:
-                raise ValueError("Los datos del proyecto son demasiado grandes")
+                raise DatoInvalido("Los datos del proyecto son demasiado grandes")
             pr = json.loads(z.read("proyecto.json").decode("utf-8"))
             if not isinstance(pr, dict) or not isinstance(pr.get("actores"), list) or not isinstance(pr.get("diario"), list) or not pr.get("titulo"):
-                raise ValueError("Los datos del .zip no son un proyecto de marca2foundry")
+                raise DatoInvalido("Los datos del .zip no son un proyecto de marca2foundry")
             if _rutas_malas(pr):
-                raise ValueError("El proyecto apunta a archivos de fuera de su carpeta: no se abre")
+                raise DatoInvalido("El proyecto apunta a archivos de fuera de su carpeta: no se abre")
             os.makedirs(os.path.join(tmp, "assets")); pdf = None
             for m in fs:
                 n = m.filename
@@ -236,7 +240,7 @@ def importar(base, paquete, slug):
         escribir(os.path.join(tmp, "proyecto.json"), sanear.proyecto(pr), indent=1); os.rename(tmp, d)
         return pid, pr["titulo"]
     except (zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as e:
-        raise ValueError("El .zip está dañado o incompleto") from e
+        raise DatoInvalido("El .zip está dañado o incompleto") from e
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -1,7 +1,7 @@
 """Lectura del PDF: líneas con posición, fuente y estilo, en orden de lectura (una o dos columnas).
 Las páginas sin capa de texto (escaneadas o con el texto incrustado como imagen) se pasan por OCR (tesseract, español)."""
-import collections, os, re, subprocess, tempfile, unicodedata
-from .externos import binario
+import collections, os, re, tempfile, unicodedata
+from .externos import binario, ejecutar
 from dataclasses import dataclass, field
 import pymupdf
 
@@ -196,7 +196,7 @@ def _ocr_pagina(page, pn, dpi=300, minimo=60):
     pix = page.get_pixmap(dpi=dpi)
     with tempfile.TemporaryDirectory() as td:
         img = os.path.join(td, "p.png"); pix.save(img)
-        r = subprocess.run([binario("tesseract"), img, "-", "-l", "spa", "--psm", "3", "tsv"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = ejecutar([binario("tesseract"), img, "-", "-l", "spa", "--psm", "3", "tsv"])
     filas = collections.OrderedDict()
     k = 72.0 / dpi
     confs = []

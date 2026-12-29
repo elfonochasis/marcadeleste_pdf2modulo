@@ -1,17 +1,15 @@
 """Pruebas de regresión de los analizadores (sin PDF). Ejecuta: python3 -m unittest discover tests"""
-import contextlib, io, json, os, re, sys, tempfile, time, unittest
+import atexit, contextlib, io, json, os, re, shutil, sys, tempfile, time, unittest
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RAIZ)
+CASA = tempfile.mkdtemp(prefix="m2f-pruebas-"); atexit.register(shutil.rmtree, CASA, ignore_errors=True)
+os.environ.update(HOME=CASA, USERPROFILE=CASA)      # ni leen ni escriben en los ajustes, el registro o los proyectos del usuario
 from m2f import fichas, tablas, objetos, validar
 from m2f.estructura import Parrafo
 
 from m2f.sistema import cargar_referencia
 REF = cargar_referencia()
-from m2f import aprender
-aprender.ARCHIVO = os.path.join(tempfile.gettempdir(), f"m2f-pruebas-{os.getpid()}", "aprendido.json")      # lo que haya aprendido el usuario no cambia las pruebas
-
-from m2f import ia
-ia.ARCHIVO = os.path.join(os.path.dirname(aprender.ARCHIVO), "ia.json")      # ni se usa su clave
+from m2f import aprender, ia  # noqa: F401
 
 
 class Fichas(unittest.TestCase):
@@ -67,6 +65,74 @@ class Objetos(unittest.TestCase):
         self.assertEqual(nombres["Espada larga +2"]["system"]["bonus"], 2)
         self.assertIn("Bastón de Luz", nombres)
         self.assertTrue(any(n.startswith("Cota de malla") and n.endswith("+1") for n in nombres))
+
+
+class Revision(unittest.TestCase):
+    """Fallos encontrados en la revisión de la 2.15."""
+    def test_cifras_en_letra_y_nombres_largos(self):
+        from m2f.enriquecer import tesoro_de_frase as t
+        cosas = lambda f: [(o["cantidad"], o["que"], o["valor"]) for o in t(f)[1]]
+        self.assertEqual(t("El duque otorgará diez mil monedas de oro.")[0], {"oro": 10000})
+        self.assertEqual(t("Hay dos mil quinientas monedas de plata y 30 mo.")[0], {"plata": 2500, "oro": 30})
+        self.assertEqual(cosas("Nada de valor, si exceptuamos la máscara funeraria de oro, valorada en tres mil monedas de oro."), [(1, "máscara funeraria de oro", 3000)])
+        self.assertEqual(cosas("Hay dos parejas de cálices de cuarzo pulido (75 mo cada uno)"), [(4, "cálices de cuarzo pulido", 300)])
+        self.assertEqual(cosas("En la pared hay dos trompetas de plata sobre escarpias doradas ancladas a la pared (150 mo cada una)."), [(2, "trompetas de plata", 300)])
+        self.assertEqual(cosas("ocho anillos de oro y plata (300 mo)"), [(8, "anillos de oro y plata", 300)])
+        self.assertEqual(t("Hay 70 mp, y dos zafiros (3000 mo cada uno)")[0], {"plata": 70})
+
+    def test_plano_isometrico(self):
+        from PIL import Image, ImageDraw
+        from m2f.imagenes import isometrico
+        def dibujo(dx, dy):
+            im = Image.new("RGB", (900, 900), "white"); d = ImageDraw.Draw(im)
+            for k in range(100, 800, 60):
+                d.line((k, 450, k + dx, 450 + dy), fill="black", width=3); d.line((k, 450, k + dx, 450 - dy), fill="black", width=3)
+            return im
+        self.assertTrue(isometrico(dibujo(173, 100)))        # muros a 30°
+        self.assertFalse(isometrico(dibujo(200, 0)))
+        self.assertFalse(isometrico(dibujo(100, 100)))
+
+    def test_tinta_plana_no_sale_en_negativo(self):
+        import pymupdf
+        from m2f.imagenes import _pix_a_pil
+        d = pymupdf.open(); d.new_page(); f, x = d.get_new_xref(), d.get_new_xref()
+        d.update_object(f, "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 1] /N 1 >>")
+        d.update_object(x, f"<< /Type /XObject /Subtype /Image /Width 8 /Height 8 /BitsPerComponent 8 /ColorSpace [/DeviceN [/Black] /DeviceCMYK {f} 0 R] >>")
+        d.update_stream(x, bytes([0] * 32 + [255] * 32))
+        im = _pix_a_pil(pymupdf.Pixmap(d, x)).convert("L")
+        self.assertGreater(im.getpixel((0, 0)), 240)          # sin tinta: el papel
+        self.assertLess(im.getpixel((0, 7)), 60)
+
+    def test_retratos(self):
+        from unittest import mock
+        from m2f import enriquecer as e
+        act = lambda n, p, c="Criaturas": {"carpeta": c, "datos": {"nombre": n, "pag": p}}
+        im = lambda a, p, nombre="", cerca="", w=600, h=800: {"archivo": a, "pag": p, "nombre": nombre, "texto_cerca": cerca, "ancho": w, "alto": h, "tipo": "ilustracion", "cobertura": 0.3}
+        A = [act("Rata gigante", 6), act("Jalea ocre", 6), act("Trol marino", 13), act("Trucha", 13), act("Elfos oscuros", 21), act("Orco", 21), act("Serpiente gigante", 44)]
+        I = [im("carro", 7, "Cámara de la cuadriga", "esculpido cual si se tratase de una serpiente"), im("trol", 13, "Trol marino"), im("elfo", 20, "Túnel", "aquí esperan los elfos oscuros"), im("paisaje", 21, "", "un orco vigila", 1200, 600)]
+        with mock.patch.object(e, "recortar_token", return_value="t"):
+            e.retratos(A, I, "")
+        self.assertEqual({a["datos"]["nombre"]: a["retrato"] for a in A if a.get("retrato")}, {"Trol marino": "trol", "Elfos oscuros": "elfo"})
+
+    def test_creditos_leidos_por_ocr(self):
+        from types import SimpleNamespace as N
+        from m2f.extraer import _basura
+        p = lambda t: N(texto=t, tipo="texto", lineas=[N(ocr=True)])
+        self.assertFalse(_basura(p("Autor: Jorge Gonzalez Conde Maquetación: Anonimo Ilustración de portada: Bing IA"), {"autor"}))
+        self.assertTrue(_basura(p("MARE 2 97 RA"), {"autor"}))
+
+    def test_ordenes_externas(self):
+        from unittest import mock
+        from m2f import externos
+        self.assertEqual(externos.ejecutar([sys.executable, "-c", "print('ñ')"], env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout.strip(), "ñ")
+        with mock.patch.object(externos.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True), mock.patch.object(externos.subprocess, "run") as r:
+            externos.ejecutar(["node"], timeout=5)
+        self.assertEqual((r.call_args.kwargs["creationflags"], r.call_args.kwargs["timeout"]), (0x08000000, 5))
+
+    def test_no_toca_los_datos_del_usuario(self):
+        from m2f import almacen, aprender, ia, sistema
+        for r in (almacen.ERRORES, aprender.ARCHIVO, ia.ARCHIVO, sistema.USUARIO):
+            self.assertTrue(r.startswith(CASA), r)
 
 
 class Validacion(unittest.TestCase):
@@ -892,7 +958,7 @@ class Interfaz(unittest.TestCase):
         c, x = self.pide(f"/api/liga/{fid}/guardar?base={os.stat(r).st_mtime_ns}", cuerpo); self.assertEqual((c, x["calculo"]["codigo"]), (200, "AME-R1-04"))
         self.assertEqual(self.pide(f"/api/liga/{fid}/guardar?base=1", cuerpo)[0], 409)
         with contextlib.redirect_stderr(io.StringIO()):        # el error es a propósito: que su traza no asuste al compilar
-            self.assertEqual(self.pide(f"/api/liga/{fid}/guardar", b'{"rama": "x"}')[0], 500)
+            self.assertEqual(self.pide(f"/api/liga/{fid}/guardar", b'{"rama": "x"}')[0], 400)
         x = self.pide(f"/api/liga/{fid}/accion?que=cambiar&rango=2", cuerpo)[1]; self.assertEqual(x["ficha"]["pregenerados"][0]["nivel"], 5); self.assertTrue(18540 <= x["calculo"]["tesoro"] <= 22660)
         self.assertEqual((x["ficha"]["adaptador"], x["ficha"]["parametros"]), ("Ana", {"criterios_min": 8}))
         self.assertEqual(self.pide(f"/api/liga/{fid}/documento.json")[1]["rank"], 2)

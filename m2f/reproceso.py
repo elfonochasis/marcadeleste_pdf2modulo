@@ -119,16 +119,17 @@ def _lista(tipo, base, mio, nuevo):
             idx[k] = mn[k]; y = _tres(b[i] if i is not None else {}, x, n[mn[k]])
             if tipo == "tablas":
                 y = {**y, "grupo": n[mn[k]].get("grupo")}
+            if tipo == "actores" and not base and not x.get("retrato_cambiado"):      # sin la extracción de partida todo parece del usuario, pero este lo puso el programa
+                y = {**y, **{q: n[mn[k]].get(q) for q in ("retrato", "token", "recorte") if q in x or q in n[mn[k]]}}
+            if tipo == "imagenes" and re.match(r"(?:Ilustración|Página|Mapa) \(?(?:pág\. )?\d+\)?$", x.get("nombre") or ""):
+                y = {**y, "nombre": n[mn[k]].get("nombre")}
             if tipo == "actores" and x.get("retrato_cambiado"):
                 y = {**y, **{q: x.get(q) for q in ("retrato", "token", "recorte", "token_hecho") if q in x}}
             out[mn[k]] = y
+        elif tipo == "tesoros" and not base and x.get("frase") and any(x["frase"][:80] in (y.get("frase") or "") for y in n):
+            continue                                       # ahora forma parte de un tesoro mayor
         elif i is None or _lim(x) != _lim(b[i]):
             poner(k)
-    if tipo == "actores":                                  # un retrato que ya estaba no se pierde, salvo que ahora sea de otro
-        dados = {y.get("retrato") for y in out}
-        for k, j in idx.items():
-            if m[k].get("retrato") and not out[j].get("retrato") and not m[k].get("retrato_cambiado") and m[k]["retrato"] not in dados:
-                out[j] = {**out[j], **{q: m[k][q] for q in ("retrato", "token", "recorte", "token_hecho") if q in m[k]}}
     for i in set(range(len(b))) - set(mb.values()):
         if i in bn:                                        # lo quitó el usuario: vuelve a salir, pero excluido
             out[bn[i]] = {**out[bn[i]], "incluir": False}
@@ -256,7 +257,7 @@ def _parrafos_que_faltan(antes, despues):
                 yield _texto(b); yield from (_texto({"html": c}) for f in b.get("filas") or [] for c in f)
         yield from (norm(f.get("texto") or "") for t in pr.get("tablas") or [] for f in t.get("filas") or []); yield from (norm(a["datos"].get("ficha") or "") for a in pr.get("actores") or [])
     hay = " ".join(textos(despues)); viejos = [t for t in textos(antes) if len(t) > 40]
-    faltan = [t for t in viejos if t[len(t) // 2 - 15:len(t) // 2 + 15] not in hay]      # un trozo del medio: los bordes cambian al cortar mejor los párrafos
+    faltan = [t for t in viejos if not any(t[c - 15:c + 15] in hay for c in (len(t) // 2, len(t) // 3, len(t) * 2 // 3))]      # trozos de dentro: los bordes cambian al cortar mejor los párrafos y el OCR baila alguna letra
     return len(faltan) if sum(map(len, faltan)) > 0.02 * sum(map(len, viejos)) else 0
 
 
@@ -273,7 +274,7 @@ def comparar(antes, despues):
         n = d[k] - a[k]
         if k == "fichas":
             n = len(vd) - len(quedan)
-        if n:
+        if n and (n > 0 or k != "retratos"):          # los que puso el usuario se conservan siempre; de los automáticos, los que ya no salen estaban mal
             (gana if n > 0 else pierde).append(f"{abs(n)} {uno if abs(n) == 1 else varios}")
     faltan = _parrafos_que_faltan(antes, despues)
     if faltan:

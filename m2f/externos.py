@@ -1,5 +1,5 @@
 """Programas externos (Tesseract, Node): primero los que vienen empaquetados en «vendor/» (ejecutables para Windows/macOS), luego los del sistema."""
-import os, shutil, sys
+import os, shutil, subprocess, sys
 
 BASE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -16,3 +16,10 @@ def binario(nombre):
                     os.environ.setdefault("TESSDATA_PREFIX", td)
             return c
     return shutil.which(nombre)
+
+
+def ejecutar(orden, **k):
+    """`subprocess.run` que recoge la salida como texto. En Windows, con su propia consola oculta: no parpadean ventanas negras, y Node se cae
+    («Assertion failed: process_title») si hereda una consola sin título."""
+    return subprocess.run(orden, **{"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace",
+                                    "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0), **k})

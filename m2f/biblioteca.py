@@ -7,6 +7,7 @@ Hay una biblioteca para Aventuras en la Marca del Este y otra para Crónicas de 
 import glob, json, os, re, shutil, time
 from html import escape as esc
 
+from .almacen import DatoInvalido
 from .foundry import COMPAT, mkid, STATS, SYS
 
 CARPETA = os.path.join(os.path.expanduser("~"), ".marca2foundry", "biblioteca")
@@ -119,7 +120,7 @@ def quitar(juego, mid):
 
 def _quitar_archivos(base, mid):
     if not re.fullmatch(r"[a-z0-9][a-z0-9_\-]*", mid or ""):      # el id forma la ruta que se borra
-        raise ValueError(f"«{mid}» no es el id de una aventura")
+        raise DatoInvalido(f"«{mid}» no es el id de una aventura")
     for pack in PACKS:
         shutil.rmtree(os.path.join(base, "src", "packs", pack, mid), ignore_errors=True)
     shutil.rmtree(os.path.join(base, "assets", mid), ignore_errors=True)

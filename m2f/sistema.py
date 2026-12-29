@@ -7,7 +7,8 @@
   llevan su valor por defecto.
 - Comprueba, como mucho una vez al día, si hay una versión nueva del sistema y regenera la referencia.
 """
-import copy, glob, io, json, os, shutil, subprocess, tempfile, time, urllib.request, zipfile
+import copy, glob, io, json, os, shutil, tempfile, time, urllib.request, zipfile
+from .externos import ejecutar
 
 REPO = "elfonochasis/foundryvtt_marcadeleste"
 RAMA = "main"
@@ -66,7 +67,7 @@ def descargar_repo(destino, progreso=print):
         shutil.rmtree(destino)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     if shutil.which("git"):
-        r = subprocess.run(["git", "clone", "--depth", "1", "-q", f"https://github.com/{REPO}.git", destino], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = ejecutar(["git", "clone", "--depth", "1", "-q", f"https://github.com/{REPO}.git", destino])
         if r.returncode == 0:
             return destino
         progreso(f"  git clone ha fallado ({r.stderr.strip()[:120]}); pruebo con el zip")
@@ -90,8 +91,7 @@ def commit_remoto(timeout=8):
     """Último commit de la rama del sistema (git ls-remote o la API de GitHub); None si no se puede saber."""
     if shutil.which("git"):
         try:
-            r = subprocess.run(["git", "ls-remote", f"https://github.com/{REPO}.git", f"refs/heads/{RAMA}"], capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=timeout)
+            r = ejecutar(["git", "ls-remote", f"https://github.com/{REPO}.git", f"refs/heads/{RAMA}"], timeout=timeout)
             if r.returncode == 0 and r.stdout.strip():
                 return r.stdout.split()[0]
         except Exception:  # noqa: BLE001
@@ -108,7 +108,7 @@ def commit_remoto(timeout=8):
 
 def _commit_local(repo):
     try:
-        r = subprocess.run(["git", "-C", repo, "log", "-1", "--format=%H %cI"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = ejecutar(["git", "-C", repo, "log", "-1", "--format=%H %cI"])
         if r.returncode == 0 and r.stdout.strip():
             sha, fecha = r.stdout.split()
             return sha, fecha

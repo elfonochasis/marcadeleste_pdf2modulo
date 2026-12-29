@@ -7,6 +7,7 @@ Tres formas de instalación:
 - código descargado: se baja el código de la última Release (o de la rama principal) y se copia encima, con una copia de seguridad.
 Los proyectos, la caché del OCR y la referencia del sistema están en otras carpetas y no se tocan."""
 import io, json, os, platform, re, shutil, subprocess, sys, tempfile, time, urllib.request, zipfile
+from .externos import ejecutar
 
 REPO_APP = "elfonochasis/marcadeleste_pdf2modulo"
 RAMA_APP = "main"
@@ -104,7 +105,7 @@ def actualizar(progreso=print, timeout=120):
     m = modo()
     if m == "git":
         progreso("Actualizando con git pull…")
-        r = subprocess.run(["git", "-C", raiz(), "pull", "--ff-only"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = ejecutar(["git", "-C", raiz(), "pull", "--ff-only"])
         if r.returncode:
             return {"ok": False, "mensaje": "git pull ha fallado: " + (r.stderr or r.stdout).strip()[-400:]}
         _dependencias(progreso)
@@ -176,15 +177,14 @@ def _dependencias(progreso):
     """Tras actualizar el código: dependencias de Python y de Node si han cambiado (sin detenerse si fallan)."""
     req = os.path.join(raiz(), "requirements.txt")
     if os.path.exists(req):
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", req], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = ejecutar([sys.executable, "-m", "pip", "install", "-q", "-r", req])
         if r.returncode:
-            r = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "-r", req], capture_output=True, text=True,
-                               encoding="utf-8", errors="replace")
+            r = ejecutar([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "-r", req])
         progreso("Dependencias de Python al día." if not r.returncode else "⚠ No se han podido instalar las dependencias de Python: " + r.stderr.strip()[-200:])
     from .externos import binario
     npm = shutil.which("npm") or binario("npm")
     if npm and os.path.exists(os.path.join(raiz(), "package.json")):
-        r = subprocess.run([npm, "install", "--omit=dev", "--no-audit", "--no-fund"], cwd=raiz(), capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = ejecutar([npm, "install", "--omit=dev", "--no-audit", "--no-fund"], cwd=raiz())
         progreso("Dependencias de Node al día." if not r.returncode else "⚠ npm install ha fallado (la compilación de compendios puede no funcionar).")
 
 
@@ -198,7 +198,7 @@ def _script_sustitucion(nueva, carpeta):
             f.write("@echo off\r\nchcp 65001 >nul\r\necho Actualizando marca2foundry...\r\n"
                     f":espera\r\ntasklist /FI \"PID eq {pid}\" | find \"{pid}\" >nul && (timeout /t 1 /nobreak >nul & goto espera)\r\n"
                     f"robocopy \"{nueva}\" \"{carpeta}\" /E /R:5 /W:1 /NFL /NDL /NJH /NJS >nul\r\n"
-                    f"start \"\" \"{exe}\"\r\n")
+                    f"start \"marca2foundry\" \"{exe}\"\r\n")
         subprocess.Popen(["cmd", "/c", ruta], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0), close_fds=True)
     else:
         ruta = os.path.join(USUARIO, "actualizar.sh")

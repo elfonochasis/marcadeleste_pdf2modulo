@@ -3,6 +3,7 @@
 - conjuros de los PNJ como objetos,
 - retratos de los PNJ y criaturas (imagen de ficha y token),
 - tesoros (monedas, gemas y joyas)."""
+from collections import Counter
 import os, re
 from PIL import Image
 from .fichas import norm
@@ -107,35 +108,38 @@ def retratos(actores, imgs, assets, progreso=lambda *a, **k: None):
     usadas = set(); raices = lambda t: {re.sub(r"(?<=\w{3})e?s$", "", w) for w in re.findall(r"\w+", norm(t))}      # palabras enteras: «rata» no está en «tratase»  # noqa: E731
     largas = lambda t: raices(" ".join(re.findall(r"[^\W\d]{4,}", t)))  # noqa: E731
     texto = [(largas(im.get("nombre", "")), raices(im.get("texto_cerca", ""))) for im in imgs]
-    cands = [k for k, im in enumerate(imgs) if im["tipo"] != "mapa" and not im.get("pagina_completa") and 0.02 <= im.get("cobertura", 1) <= 0.55]
+    cands = [k for k, im in enumerate(imgs) if im["tipo"] != "mapa" and not im.get("pagina_completa") and 0.02 <= im.get("cobertura", 1) <= (1 if (im.get("figura") or 0) > 0.2 else 0.55)]
     por_pag = {}
     for a in actores:
         por_pag.setdefault(a["datos"].get("pag"), []).append(a)
-    orden = sorted(actores, key=lambda a: (a["carpeta"] != "PNJ",))
-    for a in orden:
+    primeras = lambda a: frozenset(raices(" ".join(re.findall(r"[^\W\d]{4,}", a["datos"]["nombre"].split(",")[0])[:2])))  # noqa: E731
+    veces = Counter(map(primeras, actores)); pares = []
+    for n, a in enumerate(sorted(actores, key=lambda a: a["carpeta"] != "PNJ")):
         d = a["datos"]
-        nombre = largas(d["nombre"]); palabras = raices(" ".join(re.findall(r"[^\W\d]{4,}", d["nombre"])[:2]))
-        mejor, mp = None, 0
+        nombre, palabras = largas(d["nombre"]), primeras(a)
         for k in cands:
-            if k in usadas:
-                continue
-            im = imgs[k]
+            im = imgs[k]; lejos = abs(im["pag"] - (d.get("pag") or 0))
             p = 0
             if palabras and palabras <= texto[k][0] <= nombre:        # el pie de la lámina es su nombre («Guarida de Muertenegra» no es Muertenegra)
                 p += 3
-            elif palabras and palabras <= texto[k][1] and abs(im["pag"] - (d.get("pag") or 0)) <= 1:          # sale en el texto de al lado
-                p += 1.5
-            if im.get("ancho", 0) > 1.2 * im.get("alto", 1):          # apaisada: suele ser una escena, no un retrato
+            elif palabras and palabras <= texto[k][1] and lejos <= 1:          # sale en el texto de al lado
+                p += 1.5 if veces[palabras] == 1 else 0.9          # los «goblins» de cinco salas dicen menos que un nombre único
+            fig = im.get("figura")
+            if fig is not None:                    # la red ve una figura, o un paisaje, un objeto, una escena…: sin figura, nada
+                p += 0.5 if fig > 0.2 else -1 if fig > -0.3 else -9
+            elif im.get("ancho", 0) > 1.2 * im.get("alto", 1):          # apaisada: suele ser una escena, no un retrato
                 p -= 1.5
-            if im["pag"] == d.get("pag"):
+            if not lejos:
                 p += 2 if len(por_pag.get(d.get("pag"), [])) == 1 else 1
-            elif abs(im["pag"] - (d.get("pag") or 0)) == 1:
+            elif lejos == 1:
                 p += 0.5
-            if p > mp:
-                mejor, mp = k, p
-        if mejor is not None and mp >= 2:
-            usadas.add(mejor)
-            im = imgs[mejor]
+            if p >= 2:
+                pares.append((-p, n, k, a))
+    for _, _, k, a in sorted(pares, key=lambda x: x[:3]):      # primero, las parejas más claras de todo el libro
+        if k not in usadas and not a.get("retrato"):
+            d = a["datos"]
+            usadas.add(k)
+            im = imgs[k]
             a["retrato"] = im["archivo"]
             try:
                 a["token"] = recortar_token(os.path.join(assets, im["archivo"]), assets, d["nombre"])

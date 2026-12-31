@@ -157,6 +157,37 @@ class Revision(unittest.TestCase):
             e.retratos(A, I, "")
         self.assertEqual({a["datos"]["nombre"]: a["retrato"] for a in A if a.get("retrato")}, {"Trol marino": "trol", "Elfos oscuros": "elfo"})
 
+        # con la red: un paisaje no vale aunque lo nombre el texto, y el nombre único gana a los «goblins» de varias salas
+        A = [act("Orco", 21), act("Goblins", 12), act("Rata", 12), act("Goblins (pág. 14)", 14), act("Kjindar, kenku", 13)]
+        I = [{**im("paisaje", 21, "", "un orco vigila"), "figura": -0.8}, {**im("kenku", 12, "", "Kjindar y los goblins"), "figura": 1.1}]
+        with mock.patch.object(e, "recortar_token", return_value="t"):
+            e.retratos(A, I, "")
+        self.assertEqual({a["datos"]["nombre"]: a["retrato"] for a in A if a.get("retrato")}, {"Kjindar, kenku": "kenku"})
+
+    def test_que_es_cada_imagen(self):
+        from unittest import mock
+        from PIL import Image, ImageDraw
+        from m2f import imagenes, vision
+        plano = Image.new("RGB", (900, 700), "white"); d = ImageDraw.Draw(plano)
+        for x, y, a, b in ((60, 60, 300, 260), (380, 60, 840, 260), (60, 340, 400, 640), (500, 340, 840, 640)):
+            d.rectangle((x, y, a, b), outline="black", width=10)
+            for k in range(x, a, 40): d.line((k, y, k, b), fill="gray")
+            for k in range(y, b, 40): d.line((x, k, a, k), fill="gray")
+        d.rectangle((300, 140, 380, 180), outline="black", width=6); d.rectangle((400, 460, 500, 500), outline="black", width=6)
+        self.assertEqual(vision.rasgos(plano).shape, (512,))
+        self.assertTrue(imagenes._que_es(plano, 4, 0.5)[0]); self.assertFalse(imagenes._que_es(Image.new("RGB", (300, 400), "gray"), 0, 0.2)[0])
+        with mock.patch.object(vision, "MODELO", "no_existe.npz"), mock.patch.object(vision, "_m", None):
+            self.assertEqual(imagenes._que_es(plano, 3, 0.5), (True, True, None))      # sin el modelo, las reglas de siempre
+
+    def test_fichas_en_abreviatura(self):
+        from m2f.estructura import Parrafo
+        ps = [Parrafo("titulo", "¡Un intruso!", [], 11), Parrafo("texto", "Zaroff Sangredogro (yelmo emplumado. Capa blanca). Porte gigantesco.", [], 11),
+              Parrafo("texto", "CA 7 [12], DG 1+1, At 2 x garras (1d4) 1 x mordisco (1d6), BA +1, GAC0 18, MV 12m, S G2, M NA, AL Caótico, PX 21", [], 11),
+              Parrafo("titulo", "Celda Este: Sacerdote de Taranis (enjuto y moribundo).", [], 12), Parrafo("texto", "CA 6; DG 1; ATAQUES- 1 espada corta (1d6); SALV- C1; Moral 7", [], 12)]
+        a, b = (d for d, _ in fichas.extraer(ps, lambda i: "Sección"))
+        self.assertEqual((a["nombre"], a["ts_nivel"], a["moral"], a["mov"], [x[:2] for x in a["ataques"]]), ("Zaroff Sangredogro", 2, 12, 12, [["Garras", "1d4"], ["Mordisco", "1d6"]]))
+        self.assertEqual((b["nombre"], b["ts_clase"], [x[:2] for x in b["ataques"]]), ("Sacerdote de Taranis", "Clérigo", [["Espada corta", "1d6"]]))
+
     def test_creditos_leidos_por_ocr(self):
         from types import SimpleNamespace as N
         from m2f.extraer import _basura
@@ -560,6 +591,11 @@ class Reprocesar(unittest.TestCase):
         self.assertEqual((x["imagenes"][0]["zonas"][0]["pagina"], x["imagenes"][0]["fichas"][0]["actor"]), ("u1", 2)); self.assertEqual([o.get("incluir", True) for o in x["objetos"]], [False, True])      # lo borrado vuelve excluido
         self.assertEqual(_lim(fundir(n, x, n)), _lim(x)); self.assertEqual(comparar(b, n)[0], ["1 ficha"]); self.assertEqual(comparar(n, b)[1], ["la ficha de Goblin"])
         x = self.pr(); x["diario"][1]["bloques"].pop(); self.assertEqual(comparar(b, x)[1], ["1 párrafo del texto"])
+        # una imagen que antes pasaba por mapa y la red ve claro que no lo es: no es una pérdida, salvo que el usuario haya trabajado en ella
+        im = lambda t, **k: {**self.pr(), "imagenes": [{"archivo": "campana.webp", "pag": 16, "nombre": "Mapa (pág. 16)", "tipo": t, **k}]}
+        viejo, nuevo = im("mapa", zonas=[{"clave": "1"}]), im("ilustracion", dudosa=False, zonas=[{"clave": "1"}])
+        self.assertEqual(comparar(viejo, fundir(viejo, viejo, nuevo)), (["1 mapa falso menos"], [])); self.assertEqual(comparar(viejo, im("ilustracion", dudosa=True))[1], ["1 mapa", "1 pin"])
+        self.assertEqual(fundir(viejo, im("mapa", zonas=[{"clave": "1", "x": 5}]), nuevo)["imagenes"][0]["tipo"], "mapa")
 
     def test_sin_la_extraccion_anterior_no_se_toca_nada_escrito(self):
         from m2f.reproceso import fundir

@@ -735,7 +735,7 @@ def _paginas_narrador(M, pr, actores, escenas, zonas_pag, encuentros, colocados,
             if falta:
                 rev.append(f"Tabla «{esc(t['nombre'])}» ({t['dado']}): sin resultado para {', '.join(map(str, falta[:12]))}{'…' if len(falta) > 12 else ''}.")
     for im in pr.get("imagenes", []):
-        if im.get("incluir", True) and 2 <= im.get("puntos", 0) <= 3:
+        if im.get("incluir", True) and im.get("dudosa", 2 <= im.get("puntos", 0) <= 3):
             rev.append(f"Imagen dudosa (pág. {im['pag']}, «{esc(im['nombre'])}»): se ha tratado como {'mapa' if im['tipo'] == 'mapa' else 'ilustración'}.")
     # mapas y pines
     mapas = []

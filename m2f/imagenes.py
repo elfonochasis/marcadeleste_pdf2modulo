@@ -48,6 +48,16 @@ def _eje(img):
     return float(((ang < 6) | (ang > 174) | ((ang > 84) & (ang < 96))).mean())
 
 
+def _que_es(img, puntos, cobertura):
+    """→ (¿es un mapa?, ¿lo es con dudas?, cuánto tiene de figura) según la red de vision.py; sin ella, solo las reglas."""
+    try:
+        from . import vision
+        mapa, figura = vision.clasificar(img, puntos, cobertura)
+        return mapa > 0, abs(mapa) < 0.35, round(figura, 2)
+    except (ImportError, OSError):
+        return puntos >= 3, puntos in (2, 3), None
+
+
 def _es_hoja_de_texto(img, palabras, cobertura, ultima):
     """Una hoja de personaje, una contraportada o la miniatura de otra portada: tienen números y recuadros, pero sobre todo texto.
     Contrastado con 272 imágenes de 135 aventuras: descarta 16 de las 55 que no eran mapas y ninguno de los que sí."""
@@ -448,8 +458,9 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
             ancho, alto = _guardar(img, os.path.join(carpeta, nombre))
             nums, pal, pos = _ocr_numeros(img) if ocr_mapas else (set(), 0, [])
             puntos = 1 + _puntos_numeros(nums, claves) + _palabras(titulo + " " + texto_pag[:500]) + _puntos_eje(img) - (2 if pn == 0 or pn == len(pdf) - 1 else 0)
-            out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums),
-                        "tipo": "mapa" if puntos >= 3 else "ilustracion", "nombre": titulo or f"Página {pn + 1}", "pagina_completa": True,
+            mapa, dudosa, figura = _que_es(img, puntos, 0)
+            out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums), "figura": figura, "dudosa": dudosa,
+                        "tipo": "mapa" if mapa else "ilustracion", "nombre": titulo or f"Página {pn + 1}", "pagina_completa": True,
                         "zonas": zonas_de(pos, claves)})
             _pos_previas[nombre] = pos
             continue
@@ -516,8 +527,9 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
             if _es_hoja_de_texto(img, pal, cob, pn == len(pdf) - 1):
                 puntos = min(puntos, 0)
             leyenda = next((l.strip() for l in cerca.splitlines() if PALABRAS_MAPA.search(l) and len(l.strip()) < 60 and not l.strip()[0].islower()), "") or (pie if lamina or pie_es_lugar else "")
-            out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums),
-                        "tipo": "mapa" if puntos >= 3 else "ilustracion", "nombre": leyenda or (f"Mapa (pág. {pn + 1})" if puntos >= 3 else titulo or f"Ilustración (pág. {pn + 1})"), "pagina_completa": False,
+            mapa, dudosa, figura = _que_es(img, puntos, round(cob, 3))
+            out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums), "figura": figura, "dudosa": dudosa,
+                        "tipo": "mapa" if mapa else "ilustracion", "nombre": leyenda or (f"Mapa (pág. {pn + 1})" if mapa else titulo or f"Ilustración (pág. {pn + 1})"), "pagina_completa": False,
                         "zonas": zt if len(zt) >= 3 else zonas_de(pos, claves), **({"zonas_texto": True} if len(zt) >= 3 else {}), "bbox": [round(v, 1) for v in bb], "cobertura": round(cob, 3), "transparente": img.mode == "RGBA",
                         "texto_cerca": re.sub(r"\s+", " ", cerca)[:300]})
             _pos_previas[nombre] = pos

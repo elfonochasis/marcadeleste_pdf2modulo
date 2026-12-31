@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.16.0 && git push origin v2.16.0
+git tag v2.17.0 && git push origin v2.17.0
 ```
 
 ### Ejecutar sin compilar
@@ -384,7 +384,8 @@ Todo son propuestas: quita lo que sobre en el editor.
 
 - **Criaturas**: las que tienen ficha en el módulo, las fichas cortas del texto («1 chuul (CA -2; PG 88; AT 2…)») y las del bestiario que salen con su número
   («1d4 gólems de piedra»), en una tabla de encuentros o haciendo algo («un gusano púrpura surgirá del pozo»). Las de estatuas, tapices y comparaciones no cuentan.
-- **Retratos**: la ilustración con su nombre al pie, la que está junto al texto que lo nombra o la única de su página. Ante la duda se queda sin retrato, y lo eliges tú.
+- **Retratos**: la ilustración con su nombre al pie, la que está junto al texto que lo nombra o la única de su página, siempre que en ella se vea una figura
+  (no un paisaje ni un objeto). Ante la duda se queda sin retrato, y lo eliges tú.
 - **Personajes con nombre** sin ficha: los que el texto trata como personas (tienen oficio o familia, hablan, actúan). Salen con los valores de una persona corriente y lo
   que se cuenta de ellos.
 - **Objetos mágicos**: también los que tienen nombre propio («Espada de Khaboras») y los de una enumeración («una poción de volar y otra de fuerza»). Los ataques de las
@@ -555,8 +556,8 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 
 - Es una conversión automática: revisa las fichas raras (atributos fuera de lo normal, ataques sin daño claro) y los objetos detectados.
 - Las escenas se crean sin muros ni luces: se ponen en el editor de mapas (los muros se pueden proponer a partir del dibujo). Si no se detecta la cuadrícula, mídela ahí.
-- La detección de mapas es la parte menos fiable: revisa en el editor qué imágenes son mapas. Cuentan los números de zona leídos en la imagen,
-  la palabra «mapa/plano» en un pie o rótulo, las líneas rectas, una cuadrícula dibujada y que sea una lámina (página casi sin texto).
+- Qué es un mapa y qué una ilustración lo decide una red pequeña incluida en el programa (`data/vision.npz`), entrenada con las 2.043 imágenes de 135 aventuras del Codex.
+  En aventuras que no ha visto acierta 9 de cada 10 mapas y encuentra 9 de cada 10: revísalo en el editor. Las que ve dudosas salen en el resumen.
 - Los **pines de zona** se colocan leyendo los números dibujados en el plano: funciona bien con números grandes y claros sobre fondo limpio
   (planos de mazmorra), peor con letra a mano muy pequeña, planos isométricos o escaneados. Los pines dudosos llevan «?» y «Para el narrador»
   lista las zonas sin pin: colócalos o recolócalos en el editor de mapas.
@@ -584,3 +585,4 @@ python3 herramientas/generar_referencia.py foundryvtt_marcadeleste
 
 Tipografía Grenze (Omnibus-Type, SIL Open Font License 1.1) e iconos Lucide (licencia ISC), incluidos en `m2f/_recursos.py`.
 Ampliación de imágenes: modelo «realesr-animevideov3» de [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD de 3 cláusulas; `data/nitidez.npz` y `data/nitidez-LICENCIA.txt`).
+Mapas y retratos: rasgos de [SqueezeNet 1.1](https://github.com/onnx/models/tree/main/validated/vision/classification/squeezenet) (Apache 2.0; `data/vision.npz` y `data/vision-LICENCIA.txt`), con clasificadores propios.

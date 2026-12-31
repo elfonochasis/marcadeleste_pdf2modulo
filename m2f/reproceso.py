@@ -121,6 +121,8 @@ def _lista(tipo, base, mio, nuevo):
                 y = {**y, "grupo": n[mn[k]].get("grupo")}
             if tipo == "actores" and not base and not x.get("retrato_cambiado"):      # sin la extracción de partida todo parece del usuario, pero este lo puso el programa
                 y = {**y, **{q: n[mn[k]].get(q) for q in ("retrato", "token", "recorte") if q in x or q in n[mn[k]]}}
+            if tipo == "imagenes" and x.get("tipo") == "mapa" and i is not None and _lim(x) != _lim(b[i]):
+                y = {**y, "tipo": "mapa"}                   # ha trabajado en él (pines, muros, cuadrícula…): sigue siendo un mapa
             if tipo == "imagenes" and re.match(r"(?:Ilustración|Página|Mapa) \(?(?:pág\. )?\d+\)?$", x.get("nombre") or ""):
                 y = {**y, "nombre": n[mn[k]].get("nombre")}
             if tipo == "actores" and x.get("retrato_cambiado"):
@@ -263,7 +265,13 @@ def _parrafos_que_faltan(antes, despues):
 
 def comparar(antes, despues):
     """→ (qué gana, qué pierde), en palabras."""
-    a, d = medir(antes), medir(despues); gana, pierde = [], []
+    gana, pierde = [], []
+    no_son = {_original(x) for x in despues.get("imagenes") or [] if x.get("tipo") != "mapa" and x.get("dudosa") is False}      # la red ve claro que no son mapas: dejar de tomarlas por tales no es una pérdida
+    falsos = [x for x in antes.get("imagenes") or [] if _cuenta(x) and x.get("tipo") == "mapa" and _original(x) in no_son]
+    if falsos:
+        gana.append(f"{len(falsos)} mapa{'s' if len(falsos) > 1 else ''} fals{'os' if len(falsos) > 1 else 'o'} menos")
+        antes = {**antes, "imagenes": [{**x, "tipo": "ilustracion"} if any(x is f for f in falsos) else x for x in antes["imagenes"]]}
+    a, d = medir(antes), medir(despues)
     va, vd = ([x for x in p.get("actores") or [] if _cuenta(x)] for p in (antes, despues)); quedan = _emparejar(va, vd, CLAVES["actores"])
     palabras = lambda x: set(re.findall(r"\w{3,}", norm(x["datos"].get("nombre") or "")))  # noqa: E731
     otra = lambda x: (x.get("citada") or x.get("sin_ficha")) and any(palabras(x) <= palabras(y) or palabras(y) and palabras(y) <= palabras(x) for y in vd)  # noqa: E731 – «Rusticci» es ahora «Delmar Rusticci»

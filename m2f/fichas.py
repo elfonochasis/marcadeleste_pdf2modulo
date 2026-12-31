@@ -417,8 +417,21 @@ def _corregir_nombre(nombre, previo, conocidos, ocr):
     return base
 
 
+def _limpiar_nombre(nombre, previos):
+    """Título que no es un nombre («14. Gran salón», «¡Un intruso!») → quien abre uno de los párrafos que siguen: «Zaroff Sangredogro (yelmo emplumado…».
+    Y fuera lo que sobra alrededor: «Celda Este: Sacerdote de Taranis (enjuto y moribundo)», «Algunas estadísticas útiles Osgos»."""
+    if re.match(r"\d{1,2}[a-z]?\s*\.\s|[¡¿].*[!?]$", nombre):
+        for q in reversed(previos):
+            m = re.match(r"((?:(?:El|La|Los|Las) [a-záéíóúñ]{4,}|(?!(?:Suelo|Techo|Puerta|Muebles|Sillares)\b)[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+ [A-ZÁÉÍÓÚÑ][a-záéíóúñ]+))\s*\(", q)
+            if m:
+                return m.group(1)
+    n = re.sub(r"^(?i:Celda\s+(?:norte|sur|este|oeste|central)\s*[:,]?|(?:algunas )?estad[ií]sticas(?: [uú]tiles)?(?: de)?\s*:?)\s+(?=[A-ZÁÉÍÓÚÑ])", "", nombre)
+    n = re.sub(r"\s*\((?:[^()\d]*\.\s[^()\d]*|[a-záéíóúñ]+ y [a-záéíóúñ]+)\)", "", re.sub(r"\s*[\ue000-\uf8ff]\s*", " ", n)).strip(" .,:;")
+    return n or nombre
+
+
 CLASE_PJ = r"(?:palad[ií]n|paladina|mag[oa]|guerrer[oa]|cl[ée]rig[oa]|ladr[oó]n|ladrona|elf[oa]|enan[oa]|halfling|mediano|exploradora?|b[aá]rbar[oa]|druida|bardo|asesin[oa]|hechicer[oa]|sacerdot(?:e|isa)|m[ií]stic[oa]|monje)"
-NO_NOMBRE = re.compile(r"(?i)^\s*(?:iniciativa\b|velocidad\b|dg\s*:|(?:fue|des|con|int|sab|car)\s*:?\s*\d+\b|\((?!\d)|(?:criatura|constructo|monstruo|demonio|humanoide|bestia|no muerto)\s+(?:diminut|peque|median|grande|enorme|gigantesc)\w*\s*$|\W*prestigio\b|clase de armadura\b|dados de golpe\b|puntos de (?:golpe|vida)\b|prestigio\b|cantidad\b|(?:alineamiento|movimiento|moral|salvaci[oó]n|daño|ataques?)\s*:|valor (?:de |del )?(?:px|tesoro)\b|caracter[ií]sticas\b|tiradas? de salvaci|habilidades\b|equipo\b|conjuros\b|nota para el narrador|ap[eé]ndices?\b|introducci[oó]n\b|\(con forma|⟦"
+NO_NOMBRE = re.compile(r"(?i)^\s*(?:iniciativa\b|ca\s*:?\s*-?\d|al\s+(?:neutral|legal|ca[oó]tic)|velocidad\b|dg\s*:|(?:fue|des|con|int|sab|car)\s*:?\s*\d+\b|\((?!\d)|(?:criatura|constructo|monstruo|demonio|humanoide|bestia|no muerto)\s+(?:diminut|peque|median|grande|enorme|gigantesc)\w*\s*$|\W*prestigio\b|clase de armadura\b|dados de golpe\b|puntos de (?:golpe|vida)\b|prestigio\b|cantidad\b|(?:alineamiento|movimiento|moral|salvaci[oó]n|daño|ataques?)\s*:|valor (?:de |del )?(?:px|tesoro)\b|caracter[ií]sticas\b|tiradas? de salvaci|habilidades\b|equipo\b|conjuros\b|nota para el narrador|ap[eé]ndices?\b|introducci[oó]n\b|\(con forma|⟦"
                        r"|(?:fuerza|destreza|constituci[oó]n|inteligencia|sabidur[ií]a|carisma|veneno|varitas?|petrificaci[oó]n|par[aá]lisis|aliento|arma de aliento|sortilegios|conjuros?,)\b[^.]{0,40}\d|(?:FUE|DES)\s*:?\s*\d"
                        rf"|{CLASE_PJ}\b[^.]{{0,30}}\b(?:nivel\s*\d+|\d+\s*º?\s*nivel)(?:\s+(?:legal|neutral|ca[oó]tic[oa]))?\s*\.?\s*$)")
 NIVEL_FINAL = re.compile(r"\s*,?\s*(?:\b(?:de\s+)?nivel\s*\d+|\b\d+\s*º?\s*nivel)\s*\.?\s*$", re.I)
@@ -476,6 +489,12 @@ def _a_la_marca(t):
     t = re.sub(r"\[(CA\s*-?\d+)", r"\1", re.sub(r"(\[CA[^\[\]]*(?:\[[^\]]*\])?[^\[\]]*?;\s*)PG(\s*\d+d\d)", r"\1DG\2", t))      # «Nutria gigante [CA 4 (16); PG 5d8; …]»
     t = re.sub(r"\bAtacar a CA\s*0\s*:?\s*\d+", "", t)
     t = re.sub(r"^PG\s+[A-ZÁÉÍÓÚa-záéíóúñ][\w ]{3,28}:\s*(?=\d)", "PG: ", t)      # «PG Capilla: 15»
+    if re.search(r"\b(?:DG|Dg)\b.*?\b(?:A[Tt]|ATAQUES?-|ataques?)\s+\d", t) or re.search(r"\bA[Tt] \d", t) and re.search(r"\b(?:CA|MV|BA)\b", t):      # «DG 3, At 1 x mordisco (1d6), BA +1, GAC0 17, MV 12m, S G3, M 9, AL Caótico»
+        t = re.sub(r"\bGAC[0O]\s*:?\s*\d+\s*[,;]?", "", t)
+        t = re.sub(r"\b(?:A[Tt]|ataques?)\s+(?=\d)", "Ataques: ", t)
+        t = re.sub(r"(?<=[;,])\s*D\s+(?=\d)", " Daño: ", t); t = re.sub(r"(?<=[;,\s])S (?=(?:G|C|M|L|E|H|D)\d|(?:Guerrero|Mago|Cl[eé]rigo|Ladr[oó]n|Elfo|Enano)\b)", "TS ", t); t = re.sub(r"(?<=[;,\s])M (?=\d{1,2}\b|NA\b)", "ML ", t)
+    t = re.sub(r"\b(ATAQUES?|SALV)-\s*", lambda m: m.group(1).capitalize() + ": " if m.group(1) != "SALV" else "TS: ", t)
+    t = re.sub(r"\bATAQUES?\s*:?\s+(?=[\dA-ZÁÉÍÓÚa-z])", "Ataques: ", t)
     t = _CAR_CORTAS.sub(r"FUE \1 DES \2 CON \3 INT \4 SAB \5 CAR \6. ", t)
     return _DG_CA.sub(lambda m: f"CA {re.sub(r'(?i)^ca *:? *', '', m.group(2))}; {re.sub(r'(?i)pv|pg|pdg', 'PG', m.group(1)).strip(' ;,.')}; ", t)
 
@@ -590,6 +609,7 @@ def extraer(parrafos, secciones_de, conocidos=None):
         previo = " ".join(bloque_prev) + " " + antes
         es_ocr = any(l.ocr for l in p.lineas)
         nombre = _corregir_nombre(nombre, " ".join(q.texto for q in parrafos[max(0, i - 3):i]), conocidos or {}, es_ocr)
+        nombre = _limpiar_nombre(nombre, bloque_prev)
         d = analizar(texto, nombre, previo)
         if not d or (re.match(r"(?i)\s*(?:cap[ií]tulo|acto|escena|parte|[ií]ndice)\b", nombre) and "dg" not in trocear(texto)):
             continue                                   # «…el posadero (CA 9; PG 4)…» en mitad del relato: no es una ficha

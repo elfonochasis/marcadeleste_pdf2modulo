@@ -5,7 +5,7 @@ from .externos import binario, ejecutar
 from dataclasses import dataclass, field
 import pymupdf
 
-DECORATIVAS = re.compile(r"zial|uncial|calvera|forgotten|uighur|celtic|gothic|blackletter|morris|caslon.?antique|trajan|cinzel|augusta", re.I)
+DECORATIVAS = re.compile(r"zial|uncial|calvera|forgotten|uighur|celtic|gothic|blackletter|morris|caslon.?antique|trajan|cinzel|augusta|ringbearer|breakaway", re.I)
 
 
 @dataclass

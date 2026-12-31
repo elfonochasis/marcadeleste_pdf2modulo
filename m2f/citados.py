@@ -158,7 +158,7 @@ LUGAR = re.compile(r"\b(?:en|a|hacia|desde|hasta|por|cerca de|ciudad de|villa de
 NO_NOMBRE = re.compile(r"^(?:Marca|Aventuras?|Cr[oó]nicas|Leyendas|Narrador|Director|Manual|Reglamento|Destreza|Fuerza|Constituci[oó]n|Inteligencia|Sabidur[ií]a|Carisma|Nota|Tabla|M[oó]dulo|Gran|Sala|Hombres?|Mujer|Conjuros?|Nivel|Ataques?|Daño|Moral|Tesoro|"
                        r"Movimiento|Alineamiento|Salvaci[oó]n|Clase|Dados|Puntos|Ajs?|Pjs?|Pnjs?|Los|Las|El|La|Un|Una|Si|No|En|Al|Por|Con|Para|Cuando|Como|Pero|Tras|Este|Esta|Estos|Estas|Aqu[ií]|Todo|Todos|Cada|Dos|Tres|Su|Sus|Se|Es|Que|Qu[eé]|Imperio|Reino|"
                        r"Casa|Castillo|Isla|Bah[ií]a|Templo|Torre|Bosque|Montañas?|Valle|Camino|Paso|Picos?|Ciudad|Puerto|Posada|Taberna|Campamento|Orden|C[ií]rculo|Consejo|Compañ[ií]a|Sol|Luna|Norte|Sur|Este|Oeste|Dios(?:es)?|Bola|Curar|Detectar|Fulgor|Tras|"
-                       r"Hermanas?|Hijos?|Señor(?:es)?|Edici[oó]n|Autor|Ilustraci\w+|Cartograf\w+|Maquetaci\w+|Permite|Alcance|Duraci[oó]n|Velocidad|Sentidos|Habilidad\w*|Lenguajes?|Dotes|Adem[aá]s|Debido|Enemigos?|Caos|Ley|Mil|Primer\w*|Capa|Espada|Ojo|Abrir)$")
+                       r"Hermanas?|Hijos?|Señor(?:es)?|Edici[oó]n|Autor|Ilustraci\w+|Cartograf\w+|Maquetaci\w+|Permite|Alcance|Duraci[oó]n|Velocidad|Sentidos|Habilidad\w*|Lenguajes?|Dotes|Adem[aá]s|Debido|Enemigos?|Caos|Ley|Mil|Primer\w*|Capa|Espada|Ojo|Abrir|Soy|Aj['’]?s|Dep[oó]sito|Barrancas?|Villorrio|Arboledas?|Encanto|Valion|Ungoloz|Robleda|Marvalar|Visirt[aá]n|Noveno|Sub-oficial|\w+(?:mente|iendo))$")
 
 
 def personajes(pars, seccion_de, actores, titulo="", ref=None, juego="aventuras"):
@@ -174,6 +174,7 @@ def personajes(pars, seccion_de, actores, titulo="", ref=None, juego="aventuras"
                 if not corte or n.split()[0] in ("Marca", "Aventuras", "Crónicas", "Leyendas", "Gran", "Castillo", "Isla", "Bahía", "Templo", "Torre", "Bosque", "Casa", "Orden", "Círculo", "Imperio", "Reino", "Montañas", "Valle", "Camino", "Paso", "Ojo", "Espada", "Capa", "Bola", "Mil", "Hijos", "Hermanas"):
                     n = ""; break
                 n = n[corte.end():]; ini = m.end() - len(n)
+            n = re.sub(r"\s+(?:Legal|Neutral|Ca[oó]tic[oa]|[Ii]bn|[Bb]in)$", "", n)      # «Leticia Legal: guerrera…»
             if len(n) < 3 or n.split()[0].lower() in ("de", "del", "al", "el") or re.search(r"(?:íd|ad|id)[oa]s(?:\s|$)", n):
                 continue
             antes, tras = t[max(0, ini - 60):ini], t[m.end():m.end() + 60]

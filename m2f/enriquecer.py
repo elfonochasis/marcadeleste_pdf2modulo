@@ -244,6 +244,15 @@ RE_ABRE = re.compile(rf"(?<!\bde )(?<!\ben )(?<!\bcon (?=un))(?<!\ba )(?<!\bsobr
 RE_CADA = re.compile(r"cada un[oa] de est[oa]s (\w+)[^.]*?(\d+)\s*mo\b[^.;)]*?\btotal de (\w+)[^.;)]*", re.I)
 
 
+def _precios_claros(t):
+    """Otras maneras de escribir lo mismo: «150 m.o.», «5x10 mo», «una varita (50 cargas, valor 4500 mo) [valor total 4.600 mo]», «otras 3600 monedas»."""
+    t = re.sub(r"(?i)\b(\d+)\s*m\.\s?([opc])\.?(?=\W|$)", r"\1 m\2", t)
+    t = re.sub(r"\b(\d{1,3})\s*x\s*(\d+)\s*mo\b", r"\1 gemas de \2 mo cada una", t)
+    t = re.sub(r"\[(?:valor )?total[^\]]*\]", "", t)
+    t = re.sub(r"\((?!cada)[^()\d]*[^()]*?[,;]\s*(?:con (?:un )?)?valor(?:ad[oa]s? en)?\s*(?:de\s+)?((?:\d{1,3}(?:\.\d{3})+|\d+)\s*mo)\)", r"(\1)", t)
+    return re.sub(r"\b(?:otr[oa]s|unos|unas)\s+(?=\d)", "", t)
+
+
 def tesoro_de_frase(frase):
     """Monedas (también en dados: «2d20 mp»), objetos de valor con su precio («2 ópalos, con valor 1.000 mo cada uno»),
     gemas y joyas sin precio («5 gemas, 1 joya») y probabilidades («30% de posibilidades de 5 objetos mágicos»)."""
@@ -296,7 +305,7 @@ def tesoro_de_frase(frase):
             continue
         if not que or re.fullmatch(r"(?:monedas?|piezas?|oro|plata|cobre|valor|un|una|total|precio)", que, re.I):
             continue
-        if re.match(r"tod[oa]s?(?: ello)?$", que, re.I):
+        if re.match(r"tod[oa]s?(?: ello)?$|que\s|(?:ser|est|tendr)[íi]an?$", que, re.I):
             que = "objetos de valor (el conjunto)"
         cant = _n(cant0) if cant0 else 1
         valor = _n(m.group(3))
@@ -349,6 +358,11 @@ def valor_tesoro(mon, objs):
 def tesoros(pars, seccion_de, actores, excluir=(), fuente=""):
     """Tesoros citados en el texto (y en el campo Tesoro de las fichas).
     Devuelve [{seccion, pag, frase, monedas, objetos, notas, valor_mo, origen}]."""
+    import copy
+    pars = list(pars)
+    for i, p in enumerate(pars):
+        if (t := _precios_claros(p.texto)) != p.texto:
+            pars[i] = copy.copy(p); pars[i].texto = t
     out = []; intro, abierta = None, None                 # la frase que abre una lista con viñetas y el tesoro que va sumando esa lista
     def sumar(t, mon, objs, notas, frase):
         for c, v in mon.items():
@@ -369,6 +383,8 @@ def tesoros(pars, seccion_de, actores, excluir=(), fuente=""):
         for trozo in re.split(r"(?<=[.!?])\s+(?:[•▪■·-]\s*)?|\s+[•▪■]\s*|(?<=;)\s+", re.sub(r"(\d)\.\s(\d{3})\b", r"\1.\2", p.texto)):
             frase = trozo; sigue, seguida = seguida, trozo.rstrip().endswith(";")
             previa, anterior = anterior, trozo
+            if re.search(r"\ba cambio de(?:l)? (?:un )?\d+\s*%", frase) or re.search(r"valor total del tesoro\b", frase, re.I) and any(t["seccion"] == sec and t["valor_mo"] for t in out):
+                continue                                # un trato, o la suma de lo que ya se ha contado
             if PRECIO.search(frase) and not re.search(r"recompensa", frase, re.I):
                 continue
             # listas de precios («Sai 8 mo 1d6 Espada mariposa 10 mo…»)
@@ -404,13 +420,15 @@ def tesoros(pars, seccion_de, actores, excluir=(), fuente=""):
             continue
         d = a["datos"]
         t = d.get("tesoro") or ""
+        if not t and RE_MON.search(d.get("equipo") or ""):      # «Equipo: … una poción de curación y 100 mo»
+            t = ", ".join(m.group() for m in RE_MON.finditer(d["equipo"]))
         if t and not re.fullmatch(r"(?i)\s*(ninguno|nada|no|—|-|n/?a|especial|ver (?:texto|abajo).*)\s*", t):
             num = re.fullmatch(r"\s*[-–:]?\s*(\d{1,3}(?:\.\d{3})+|\d+)\**\s*", t)
             if num:                                    # «VT 125»: son monedas de oro (del 1 al 20 puede ser un índice de tabla)
                 if int(num.group(1).replace(".", "")) <= 20:
                     continue
                 t = f"{num.group(1)} mo"
-            mon, objs, notas = tesoro_de_frase(t)
+            mon, objs, notas = tesoro_de_frase(_precios_claros(t))
             if not mon and not objs and not re.search(r"\d", t):
                 continue
             out.append({"seccion": f"{d['nombre']}", "pag": d.get("pag"), "frase": t, "monedas": mon, "objetos": objs, "notas": notas,

@@ -421,16 +421,18 @@ def proyectos_de(e, proyectos):
 
 
 def arreglar_titulo(pr, titulo):
-    """En un PDF escaneado el título leído por OCR sale con erratas («La Luz Oe€ Valon»): se usa el del Códex si es claramente el mismo o si el leído no se entiende."""
-    import difflib
+    """El título del Códex manda: el leído del PDF puede tener erratas de OCR («La Luz Oe€ Valon»), ser el del autor («El Dado Inquieto») o el del primer apartado («Prólogo»)."""
     from .foundry import slug
+    m = re.match(r"\s*([A-Z]{1,3}\d{1,2})\s*[-–:.]\s*(\S.*)", titulo or ""); titulo = (m.group(2) if m else titulo or "").strip()
+    titulo = re.sub(r"(?<!\.)\.$", "", titulo)
     a, b = norm(pr.get("titulo") or ""), norm(titulo or "")
-    if not b or a == b:
+    if not b:
         return pr
-    r = difflib.SequenceMatcher(None, a, b).ratio(); escaneada = 1 in (pr.get("paginas_ocr") or []) or 2 in (pr.get("paginas_ocr") or [])
-    if re.match(r"(?:ganchos?|introduccion|indice|creditos|capitulo|trasfondo|contenido)\b", a) or len(a) > 70 or 0.72 <= r < 1 or (escaneada and (r > 0.5 or not a)) or not a:
-        cod = pr.get("codigo") or ""; auto = "marca-" + slug((cod + " " if cod else "") + (pr.get("titulo") or ""), 40)
-        if pr.get("id_modulo") == auto:
-            pr["id_modulo"] = "marca-" + slug((cod + " " if cod else "") + titulo, 40)
+    cod = pr.get("codigo") or ""; auto = "marca-" + slug((cod + " " if cod else "") + (pr.get("titulo") or ""), 40)
+    if m and not cod:
+        cod = pr["codigo"] = m.group(1)
+    if pr.get("id_modulo") == auto:
+        pr["id_modulo"] = "marca-" + slug((cod + " " if cod else "") + titulo, 40)
+    if a != b or pr.get("titulo") == (pr.get("titulo") or "").lower():      # si solo cambian tildes o mayúsculas, vale el del libro
         pr["titulo"] = titulo
     return pr

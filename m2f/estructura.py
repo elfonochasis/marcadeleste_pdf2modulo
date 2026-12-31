@@ -109,6 +109,8 @@ class Analizador:
         t = l.texto
         if t.startswith("⟦") or l.cuadro is not None or len(t) > 90 or len(t) < 2 or _es_ficha(t) or re.fullmatch(r"[\d\W]+", t):
             return False
+        if re.match(r"(?i)^\d+\s*(?:m|metros?|casillas?|hex[aá]gonos?)\b", t):      # la escala de un mapa: «1 casilla - 2 metros»
+            return False
         if re.match(r"^\d*d\d+\b", t):          # cabecera de tabla de dados
             return False
         if l.ocr:

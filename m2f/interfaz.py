@@ -1021,7 +1021,7 @@ def preparar_codex(e, carpeta, opciones):
         archivo = codex.descargar(e, progreso=salida)
         pdfs = codex.abrir_paquete(archivo, progreso=salida)
         if not pdfs:
-            raise RuntimeError("El archivo descargado no contiene ningún PDF")
+            raise RuntimeError("El archivo descargado no trae ningún PDF. Si es un documento de Word, ábrelo desde «Descargas», guárdalo como PDF y arrástralo a Proyectos")
         elegido = next((p for p in pdfs if p["nombre"] == opciones.get("pdf")), pdfs[0])
         os.makedirs(carpeta, exist_ok=True)
         for viejo in os.listdir(carpeta):

@@ -10,12 +10,12 @@ import unicodedata
 CLAVES = [
     ("ca", r"(?i:Clase de armadura)|CA"),
     ("dg", r"(?i:Dados de go?l?pe)|DG|Dg"),
-    ("pg", r"(?i:Puntos de golpe)|PG|PV"),
-    ("mov", r"Movimiento|Mov|MV"),
+    ("pg", r"(?i:Puntos de (?:golpe|vida))|PG|PV"),
+    ("mov", r"Rango de movimiento|Movimiento|Mov|MV"),
     ("atq", r"N[úu]mero de ataques|Ataques|Ataque|ATQ|AT"),
     ("dano", r"Daños|Daño"),
     ("ba", r"Bonificador de ataque|BA|Ba"),
-    ("ts", r"Tiradas? de salvaci[óo]n|Salvaci[óo]n|Salva como|TS"),
+    ("ts", r"Tiradas? de salvaci[óo]n|Salvaci[óo]n|Salva como|SALV|TS"),
     ("ml", r"Moral|ML"),
     ("vt", r"Valor (?:del? )?tesoro|Tipo de tesoro|Tesoro|VT"),
     ("al", r"Alineamiento|AL|Al"),
@@ -27,10 +27,10 @@ CLAVES = [
     ("esp", r"Especial|Habilidades especiales|Habilidades adicionales|Habilidad especial"),
     ("equipo", r"Equipo|Posesiones|Objetos"),
 ]
-ABREV_SIN_DOS_PUNTOS = {"CA", "DG", "Dg", "MV", "Mov", "BA", "Ba", "TS", "ML", "AL", "VT", "PX", "ATQ", "Daño"}
+ABREV_SIN_DOS_PUNTOS = {"CA", "DG", "Dg", "PG", "PV", "MV", "Mov", "BA", "Ba", "TS", "ML", "AL", "VT", "PX", "ATQ", "Daño"}
 _ALT = "|".join(f"(?P<{k}>{r})" for k, r in CLAVES)
 RE_CLAVE = re.compile(rf"(?:(?<=^)|(?<=[\s;,.(\[/]))(?:{_ALT})(?=\s*[:.]?\s*[\-+\w\d(\[«\"—–])", re.U)
-INICIO = re.compile(r"(?:^|[\s;,(])(?:CA|Clase de armadura)\s*(?::?\s*-?\d|:\s*(?:ningun[oa]|nula|[—–-]+)\s*[;,.])", re.U)
+INICIO = re.compile(r"(?:^|[\s;,(])(?:CA|(?i:Clase de armadura))\s*(?::?\s*-?\d|:\s*(?:ningun[oa]|nula|[—–-]+)\s*[;,.]|:\s*Siempre\b)", re.U)
 CARACT_LARGA = re.compile(r"\b(Fuerza|Destreza|Constituci[oó]n|Inteligencia|Sabidur[ií]a|Carisma)\s*:?\s*(\d{1,2})\b(?=\s*(?:\(?[+\-−]\d|Fuerza|Destreza|Constit|Intelig|Sabidur|Carisma|$))", re.I)
 CARACT = re.compile(r"\b(FUE|DES|CON|INT|SAB|CAR)\s*:?\s*(\d{1,2})\b(?:\s*\(([+\-−]?\d)\))?(?:\s*/\s*(\d{1,2})\s*\(([+\-−]?\d)\))?")
 DADO = re.compile(r"(\d*)\s*[dD]\s*(\d+)(?:\s*([+\-−‐‑‒–—])\s*(\d+))?")
@@ -79,7 +79,7 @@ def trocear(texto):
             continue
         if not dos_puntos and k in ("atq", "dano", "mov", "vt", "ml", "al", "ts") and etiqueta[0].islower():
             continue
-        if not dos_puntos and k == "pg":
+        if not dos_puntos and k == "pg" and not re.match(r"\s*\d+\s*(?![\s\d]*\))", texto[m.end():]):      # «DG 2 PG 9»; no «(PG 9)»
             continue
         if marcas and marcas[-1][2] == k and k not in ("esp", "conj", "equipo"):
             continue
@@ -89,6 +89,8 @@ def trocear(texto):
         fin = marcas[i + 1][0] if i + 1 < len(marcas) else len(texto)
         v = texto[b:fin].strip()
         v = re.sub(r"^[:.]\s*", "", v).strip().rstrip(";,").strip()
+        if k == "vt" and len(v) > len(out.get(k) or ""):      # «Valor del tesoro: 80 mc … Tesoro: Posee 80 mc; un granate (100 mo)…»: el que lo cuenta entero
+            out[k] = v; continue
         if k in out and k not in ("esp", "conj", "equipo"):
             continue
         out[k] = (out[k] + " " + v).strip() if k in out else v
@@ -106,7 +108,7 @@ def _ordenar(t):
 
 
 def _ca(v):
-    if re.match(r"\s*(?:ningun|nula|[—–-]+\s*$)", v or "", re.I):
+    if re.match(r"\s*(?:ningun|nula|siempre|[—–-]+\s*$)", v or "", re.I):
         return 10, 9                       # limos y similares: siempre se les acierta
     m = re.search(r"(-?\d+)\s*(?:\[\s*(-?\d+)\s*\])?", v or "")
     if not m:
@@ -269,14 +271,18 @@ def _fmt_dado(d):
 
 
 def _nombre_y_numero(t):
-    t = re.sub(r"\s+", " ", t).strip(" :.-–?¿*•»<>|")
-    num = ""
+    num = ""; t = re.sub(r"[\s\ue000-\uf8ff]+", " ", t).strip(" :.-–?¿*•»<>|"); t = re.sub(r"\s+PG:?\s*\d+\b.*$", "", t) or t; mc = re.match(r"(?i)(.{3,60}?)\W+cantidad\W+(\d*).*$", t)
+    if mc:
+        t, num = mc.groups()
     m = re.match(r"(?i)las (?:caracter[ií]sticas|estad[ií]sticas) (?:de|del|de la|de los|de las|de el)\s+(?:(?:la|los|las|el)\s+)?(.{3,40}?)\s+son\b", t)
     if m:
         t = m.group(1)[:1].upper() + m.group(1)[1:]
     t = re.sub(r"\s*\((?:seg[uú]n|(?:1|uno|una)\s*(?:x|por)|tantos)[^)]*(?:jugador|personaje|h[eé]roe|aventurer|\baj)[^)]*\)", "", t, flags=re.I)      # «Orco (según número de jugadores)»
     t = re.sub(r"^([^:,(]{3,40}):\s+(?=\w)", r"\1, ", t)      # «Jonás: humano»
-    m = re.search(r"\s*\((\d+(?:\s*[-–]\s*\d+)?|\d*d\d+)\)\s*$", t)
+    m = re.fullmatch(r"([^\d:,]{4,40}?)\s*[:,]?\s+(\d{1,2})|(\d{1,2}|\d+d\d+)\s+([A-ZÁÉÍÓÚÑ][^\d]{3,40})", t)      # «Esqueletos: 4», «1d4 Garrapatas gigantes»
+    if m and not re.search(r"(?i)\b(?:nivel|zona|sala|nv|n[uú]mero|proyecto)$", m.group(1) or ""):
+        num = m.group(2) or m.group(3); t = m.group(1) or m.group(4)
+    m = re.search(r"(?i)\s*\(x?(\d+(?:\s*[-–]\s*\d+)?|\d*d\d+(?:\s*\+\s*\d+)?)\)\s*$", t)
     if m:
         num = m.group(1); t = t[:m.start()].strip()
     m = re.match(r"\((\d{1,2}|\d*d\d+(?:\+\d+)?)\)\s*(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])|(\d{1,2})\s*[x×]\s+(?=[A-Za-zÁÉÍÓÚÑáéíóúñ])", t)      # «(15) Zombies», «3 x Orcos»
@@ -412,9 +418,9 @@ def _corregir_nombre(nombre, previo, conocidos, ocr):
 
 
 CLASE_PJ = r"(?:palad[ií]n|paladina|mag[oa]|guerrer[oa]|cl[ée]rig[oa]|ladr[oó]n|ladrona|elf[oa]|enan[oa]|halfling|mediano|exploradora?|b[aá]rbar[oa]|druida|bardo|asesin[oa]|hechicer[oa]|sacerdot(?:e|isa)|m[ií]stic[oa]|monje)"
-NO_NOMBRE = re.compile(r"(?i)^\s*(?:iniciativa\b|caracter[ií]sticas\b|tiradas? de salvaci|habilidades\b|equipo\b|conjuros\b|nota para el narrador|ap[eé]ndices?\b|introducci[oó]n\b|\(con forma|⟦"
-                       r"|(?:fuerza|destreza|constituci[oó]n|inteligencia|sabidur[ií]a|carisma|veneno|varitas?|petrificaci[oó]n|par[aá]lisis|aliento|arma de aliento|sortilegios|conjuros?,)\b[^.]{0,40}\d"
-                       rf"|{CLASE_PJ}\b[^.]{{0,30}}\b(?:nivel\s*\d+|\d+\s*º?\s*nivel)\s*\.?\s*$)")
+NO_NOMBRE = re.compile(r"(?i)^\s*(?:iniciativa\b|velocidad\b|dg\s*:|(?:fue|des|con|int|sab|car)\s*:?\s*\d+\b|\((?!\d)|(?:criatura|constructo|monstruo|demonio|humanoide|bestia|no muerto)\s+(?:diminut|peque|median|grande|enorme|gigantesc)\w*\s*$|\W*prestigio\b|clase de armadura\b|dados de golpe\b|puntos de (?:golpe|vida)\b|prestigio\b|cantidad\b|(?:alineamiento|movimiento|moral|salvaci[oó]n|daño|ataques?)\s*:|valor (?:de |del )?(?:px|tesoro)\b|caracter[ií]sticas\b|tiradas? de salvaci|habilidades\b|equipo\b|conjuros\b|nota para el narrador|ap[eé]ndices?\b|introducci[oó]n\b|\(con forma|⟦"
+                       r"|(?:fuerza|destreza|constituci[oó]n|inteligencia|sabidur[ií]a|carisma|veneno|varitas?|petrificaci[oó]n|par[aá]lisis|aliento|arma de aliento|sortilegios|conjuros?,)\b[^.]{0,40}\d|(?:FUE|DES)\s*:?\s*\d"
+                       rf"|{CLASE_PJ}\b[^.]{{0,30}}\b(?:nivel\s*\d+|\d+\s*º?\s*nivel)(?:\s+(?:legal|neutral|ca[oó]tic[oa]))?\s*\.?\s*$)")
 NIVEL_FINAL = re.compile(r"\s*,?\s*(?:\b(?:de\s+)?nivel\s*\d+|\b\d+\s*º?\s*nivel)\s*\.?\s*$", re.I)
 # fichas de otras ediciones (5.ª, 3.5/OGL) que traen algunos módulos en un apéndice: no son fichas de la Marca
 OTRA_EDICION = re.compile(r"Valor de desaf[ií]o|\bVD\s*\d|\bFort\s*[+\-]\d|Ataque base\s*/|\bVelocidad\s*:?\s*\d+\s*pies|\balcance\s+\d+\s*pies|Tiradas? de Salvaci[oó]n\s*:\s*(?:Des|Con|Sab|Fue)\b|\bdesprevenid[oa]\s+\d", re.I)
@@ -457,10 +463,34 @@ def _dividir(parrafos):
     return out, orig
 
 
+_DG_CA = re.compile(r"\b((?:DG|Dg)\s*:?\s*\d+[^;,.\n]{0,12}[;,.]?\s*(?:(?i:PV|PG|PdG)\s*:?\s*\d+\s*[;,.]?\s*)?)((?i:CA)\s*:?\s*-?\d+(?:\s*[(\[][^)\]]{1,28}[)\]])?)\s*[;,.]?\s*")
+_CAR = r"[ :]*(\d{1,2})\s*[;,]?\s*"
+_CAR_CORTAS = re.compile(rf"\bFu(?:e|erza)?{_CAR}Des{_CAR}Con{_CAR}Int{_CAR}Sab{_CAR}Car{_CAR}", re.I)
+
+
+def _a_la_marca(t):
+    """Variantes de aficionados, puestas como las del libro: la CA la primera («DG 5; PV 50; CA 15; …»), las características abreviadas
+    («Fu 14, Des 16…») y sin «Atacar a CA 0: 19», que no es la CA de nadie."""
+    t = re.sub(r"(?<!\S)[-–•]\s?(?=(?:CA|DG|PG|PX|Clase de armadura|Dados de golpe|Puntos de|Movimiento|Ataques?|Daño|Moral|Alineamiento|Valor PX|Salvaci[oó]n|Tesoro|Habilidades)\b\s*:?)", "", t, flags=re.I) if re.search(r"(?i)[-–•]\s?(?:CA|Clase de armadura)\s*:?\s*-?\d", t) or re.match(r"[-–•]\s?[A-ZÁÉÍÓÚ][\w ]{1,20}:", t) else t
+    t = re.sub(r"\bPG\s*:?\s*((?:\d+\s*,\s*)*\d+)(\s*de media)?\s*\((\d+(?:/\d+)?(?:[+-]\d+)?)\s*DG\)", r"DG \3; PG: \1;", t)      # «PG: 5,4,7,4 (1DG)»
+    t = re.sub(r"\[(CA\s*-?\d+)", r"\1", re.sub(r"(\[CA[^\[\]]*(?:\[[^\]]*\])?[^\[\]]*?;\s*)PG(\s*\d+d\d)", r"\1DG\2", t))      # «Nutria gigante [CA 4 (16); PG 5d8; …]»
+    t = re.sub(r"\bAtacar a CA\s*0\s*:?\s*\d+", "", t)
+    t = re.sub(r"^PG\s+[A-ZÁÉÍÓÚa-záéíóúñ][\w ]{3,28}:\s*(?=\d)", "PG: ", t)      # «PG Capilla: 15»
+    t = _CAR_CORTAS.sub(r"FUE \1 DES \2 CON \3 INT \4 SAB \5 CAR \6. ", t)
+    return _DG_CA.sub(lambda m: f"CA {re.sub(r'(?i)^ca *:? *', '', m.group(2))}; {re.sub(r'(?i)pv|pg|pdg', 'PG', m.group(1)).strip(' ;,.')}; ", t)
+
+
+_SUELTO = re.compile(r"\s*(?:\d{1,3}|(?:Maestr[ií]as|B[aá]sico|Entrenado|Expert[oa]|Maestr[oa])\s*:.*)$")      # el número de la página o las maestrías, en medio de una ficha de un campo por línea
+
+
 def extraer(parrafos, secciones_de, conocidos=None):
     """Busca fichas en la lista de párrafos. `secciones_de(i)` → título de la sección del párrafo i.
     Devuelve [(datos, indices_de_parrafos_usados)]."""
-    out, usados = [], set()
+    import copy
+    out, usados = [], set(); parrafos = list(parrafos)
+    for i, p in enumerate(parrafos):
+        if p.tipo not in ("titulo", "tabla") and (t := _a_la_marca(p.texto)) != p.texto:
+            parrafos[i] = copy.copy(p); parrafos[i].texto = t
     parrafos, orig = _dividir(parrafos)
     _secc = secciones_de
     secciones_de = lambda i: _secc(orig[i])  # noqa: E731
@@ -478,12 +508,16 @@ def extraer(parrafos, secciones_de, conocidos=None):
         idx = [i]
         # continuación de la ficha en los párrafos siguientes (dos columnas, «Especial:», «Conjuros:», «Equipo:»)
         j = i + 1
-        while j < len(parrafos) and parrafos[j].tipo != "titulo" and len(idx) < 8:
+        while j < len(parrafos) and parrafos[j].tipo != "titulo" and len(idx) < 18:
             t = parrafos[j].texto
             k = trocear(t)
             empieza_clave = bool(re.match(r"^\s*(?:" + "|".join(r for _, r in CLAVES) + r")\s*[:.]?", t))
             if (empieza_clave or texto.rstrip().endswith(":")) and not INICIO.match(t) and k:
                 texto += " " + t; idx.append(j); j += 1; continue
+            if _SUELTO.match(t) and j + 1 < len(parrafos) and len(idx) > 1:
+                if not t.strip().isdigit():
+                    texto += " " + t
+                idx.append(j); j += 1; continue
             break
         if not es_inicio(texto):
             continue
@@ -492,6 +526,8 @@ def extraer(parrafos, secciones_de, conocidos=None):
         # nombre: línea corta inmediatamente anterior o el título de la sección
         nombre, previo = "", antes
         a2 = re.sub(r"^\d{1,2}\s*[.)\-–]+\s*", "", antes).strip().rstrip(".:;").strip()
+        if re.match(r"(?:el|la|los|las|de|del|con|y|al)\s", a2) or antes.rstrip().endswith(".") and i and parrafos[i - 1].tipo == "titulo" and len(a2.split()) > 3:
+            a2 = ""                                    # el final de una frase, o una frase entre el título y la ficha
         if a2 and not NO_NOMBRE.match(a2) and len(a2) < (95 if a2 != antes else 60) and "." not in re.sub(r"\(.*?\)", "", a2):
             nombre = a2
         k = i - 1
@@ -505,7 +541,18 @@ def extraer(parrafos, secciones_de, conocidos=None):
         variante = False; cantidad = ""
         while k >= 0 and not nombre:
             q = parrafos[k]
-            mc = re.match(r"(?i)\s*(?:cantidad|n[uú]mero(?: de apariciones)?|n[.º°]+ (?:de )?apariciones)\s*:\s*(.{1,40})$", q.texto)
+            if re.fullmatch(r"\s*\d{1,3}\s*", q.texto):      # el número de la página
+                bloque_prev.insert(0, ""); k -= 1; continue
+            mm = re.match(r"(?i)\W*(?:monstruos?|enemigos?|criaturas?)\s*:\s*(\d*\s*[^.:;]{4,40})\.?\s*$", q.texto)
+            if mm:                                     # «Monstruo: 3 ratas gigantes.»
+                nombre = re.sub(r"^(\d*\s*)(\w)", lambda x: x.group(1) + x.group(2).upper(), mm.group(1)); break
+            mm = re.match(r"([A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ'’ -]{2,38}[A-ZÁÉÍÓÚÑÜ])\s*:\s+\S", q.texto)
+            if mm and not NO_NOMBRE.match(q.texto) and len(q.texto) > 60:      # «AMMUT: antes de que las gentes de Visirtán…», unos párrafos más arriba
+                nombre = mm.group(1); bloque_prev.insert(0, q.texto); break
+            ml = re.match(r"\W*((?:[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+)(?:\s+(?:de\s+|del\s+|la\s+|el\s+)*[A-ZÁÉÍÓÚÑ][\wáéíóúñ]+){1,3})\s*[.:,]", q.texto) if q.tipo == "lista" and i - k <= 3 else None
+            if ml:                                     # «- Maestro Bautista Núñez. Vive en 11, dirige la tienda…»
+                nombre = ml.group(1); bloque_prev.insert(0, q.texto); break
+            mc = re.match(r"(?i)\s*(?:cantidad|n[uú]mero(?: de apariciones)?|n[.º°]+ (?:de )?apariciones)\s*:\s*(.{1,70})$", q.texto)
             if mc:                                     # «Cantidad: 2-20 (2d10)»: el nombre está más arriba
                 n_ = re.search(r"\d*d\d+(?:\s*[+x]\s*\d+)?|\d+", mc.group(1)[mc.group(1).find("(") + 1:] if re.search(r"\(\s*\d*d\d", mc.group(1)) else mc.group(1))
                 cantidad = cantidad or (n_.group().replace(" ", "") if n_ else ""); bloque_prev.insert(0, ""); k -= 1; continue
@@ -520,7 +567,7 @@ def extraer(parrafos, secciones_de, conocidos=None):
                 if re.fullmatch(r"(?:habilidades?(?: especiales| adicionales)?|especial|conjuros?.*|equipo|t[aá]cticas|estad[ií]sticas|notas?|descripci[oó]n|inmunidades|ataques?)", norm(q.texto)):
                     k -= 1; continue
                 nombre = q.texto; break
-            if len(q.texto) < 60 and not re.search(r"[.,;]$", q.texto) and not CARACT.search(q.texto) and k == i - 1 - len(bloque_prev):
+            if len(q.texto) < 60 and not q.texto[:1].islower() and (not re.search(r"[.,;]$", q.texto) or k == i - 1 and len(q.texto) < 40 and not (k and parrafos[k - 1].tipo == "titulo") and re.fullmatch(r"[A-ZÁÉÍÓÚÑ][^.,;:]+\.", q.texto) and not re.match(r"\d", q.texto)) and not CARACT.search(q.texto) and k == i - 1 - len(bloque_prev):
                 nombre = q.texto
                 # «(5)» suelto: es el número de criaturas; el nombre está en la línea anterior
                 if re.fullmatch(r"\(\s*[\dd\s\-–+]+\)", nombre.strip()) and k > 0 and len(parrafos[k - 1].texto) < 70:

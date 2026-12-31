@@ -587,7 +587,18 @@ def _salas(paginas):
     for pg in paginas:
         tit = [b for b in pg["bloques"] if b["t"] == "h"]; niv = min((b["nivel"] for b in tit), default=0)
         n = sum(1 for b in tit if b["nivel"] == niv); largo = sum(len(b.get("html") or b.get("texto") or "") for b in pg["bloques"])
-        if pg["nombre"].startswith(("Licencia", "Créditos")) or n < 3 or largo < 5000 and len(pg["bloques"]) < 24:
+        pdfs = sorted({b["pag"] for b in pg["bloques"] if b.get("pag")})
+        if len(tit) * 2 < len(pdfs) and len(pg["bloques"]) > 60 and len(pdfs) > 5 and not pg["nombre"].startswith("Licencia"):      # un libro sin títulos, o casi: de tres en tres páginas del PDF
+            for k in range(0, len(pdfs), 3):
+                g = pdfs[k:k + 3]; act = {**pg, "bloques": []} if not k else {"nombre": f"Páginas {g[0]} a {g[-1]}" if len(g) > 1 else f"Página {g[0]}", "bloques": [], "pag": g[0]}
+                out.append(act); g_ini, g_fin = (0 if not k else g[0]), (10 ** 6 if k + 3 >= len(pdfs) else pdfs[k + 3])
+                ult = 0
+                for b in pg["bloques"]:
+                    ult = b.get("pag") or ult
+                    if g_ini <= ult < g_fin:
+                        act["bloques"].append(b)
+            continue
+        if pg["nombre"].startswith("Licencia") or pg["nombre"].startswith("Créditos") and len(pg["bloques"]) < 60 or n < 3 or largo < 5000 and len(pg["bloques"]) < 24:
             out.append(pg); continue
         act = {**pg, "bloques": []}; out.append(act); primero = True
         for b in pg["bloques"]:

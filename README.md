@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.15.0 && git push origin v2.15.0
+git tag v2.16.0 && git push origin v2.16.0
 ```
 
 ### Ejecutar sin compilar
@@ -517,6 +517,8 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 - Imágenes repetidas o vacías se descartan; los rótulos que el OCR lee dentro de un plano no pasan al diario.
 - Los mapas con cuadrícula dibujada se detectan y la escena se escala para que la casilla mida 100 px (1,5 m).
 - Las ilustraciones a una tinta (color directo) salen en positivo, como en el PDF.
+- Se ha pasado por las 135 aventuras del Códex que se pueden convertir (de 1 a 379 páginas): todas dan un módulo para los dos reglamentos, sin enlaces rotos.
+- Los libros sin títulos se parten en páginas de diario de tres en tres páginas del PDF.
 - Pruebas de regresión: `python3 -m unittest discover tests`. No leen ni tocan tus ajustes, tus claves ni tu registro de errores.
 
 ## Qué reconoce
@@ -524,7 +526,9 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
 - **Fichas** en los formatos de la Marca: `CA: 7 [12]; DG: 2 (6 PG); Mov: …; Ataque: …; Daño: …; Salvación: Lad3; Moral: 7; Tesoro: …; Al: …; PX: 20`,
   la variante con comas y `ATQ`/`TS`, la compacta (`CA 8[11]; Dg 2d8 (10); Ba +1 …`), la de dos columnas (`Clase de armadura: … / Dados de golpe: …`)
   la de un campo por línea (`Clase de armadura: 4 [15]` / `Dados de golpe: 10d8 (120 pg)` / … / `Valor P.X: 600`), la de paréntesis (`CA: 6 (13); DG: 1 (8 PG)`)
-  y las de PNJ con características (`FUE 15 (+1) DES …`), `Conjuros:` y `Equipo:`. Si el módulo no da los PX, se estiman por los DG (y se avisa en la ficha).
+  y las de PNJ con características (`FUE 15 (+1) DES …`), `Conjuros:` y `Equipo:`. También las de las aventuras de aficionados: con los DG delante
+  (`DG 5; PV 50; CA 15`), con guiones, entre corchetes (`Nutria gigante [CA 4 (16); PG 5d8; …]`), con los PG de cada una (`PG: 5,4,7,4 (1DG)`),
+  `Puntos de vida`, `Rango de movimiento` y maestrías. Si el módulo no da los PX, se estiman por los DG (y se avisa en la ficha).
 - **Hojas de personaje** (pregenerados, PNJ de nivel alto): nombre, clase y nivel («Explorador nivel 4»), salvaciones de la hoja
   (`Veneno o muerte 13; Varitas 15; …`) y ataques cuerpo a cuerpo / a distancia.
 - **Cuántos hay en cada sitio**: `(15) Zombies`, `Goblins (10)`, `3 x Orcos` o una línea `Cantidad: 2-20 (2d10)`. Si la misma criatura sale en varias zonas,
@@ -537,7 +541,7 @@ la CA se lee siempre como ascendente (también «CA 10») y «Salvación: Físic
   e incluso erratas del libro en los rangos. Las cantidades de los resultados (`1d3 Sagas cetrinas`) se tiran en Foundry al sacar el resultado,
   y los resultados que nombran una criatura u objeto del módulo (o del bestiario) enlazan con ella. También listas numeradas tras un «tira 1d6».
 - **Tesoros**: monedas (también en dados: `2d20 mp`, `monedas de plata (2d20)`), objetos de valor con su precio («2 ópalos, con valor 1.000 mo cada uno»,
-  «una gema de 100 mo», «un collar de perlas (500 mo)»), también con las cifras en letra («tres mil monedas de oro»), gemas y joyas sin precio, probabilidades («30% de posibilidades de…») y los objetos mágicos
+  «una gema de 100 mo», «un collar de perlas (500 mo)»), también con las cifras en letra («tres mil monedas de oro»), con puntos («150 m.o.») o por cantidades («6x25 mo»), gemas y joyas sin precio, probabilidades («30% de posibilidades de…») y los objetos mágicos
   que se citan junto a ellos. Se descartan listas de precios, costes de contratación y sueldos.
 - **Objetos**: armas y armaduras mágicas (`espada larga +2`, `cota de malla +1`, sobre la base del compendio), objetos mágicos del compendio, pociones,
   pergaminos (con el conjuro enlazado), varitas y bastones (con sus cargas), cantidades (`poción de curación x3`, `3 dagas +1`) y el equipo de los PNJ.

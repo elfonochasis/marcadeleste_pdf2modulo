@@ -48,6 +48,17 @@ def _eje(img):
     return float(((ang < 6) | (ang > 174) | ((ang > 84) & (ang < 96))).mean())
 
 
+def _es_hoja_de_texto(img, palabras, cobertura, ultima):
+    """Una hoja de personaje, una contraportada o la miniatura de otra portada: tienen números y recuadros, pero sobre todo texto.
+    Contrastado con 272 imágenes de 135 aventuras: descarta 16 de las 55 que no eran mapas y ninguno de los que sí."""
+    if palabras >= 40 and cobertura < 0.2 or palabras >= 60 and ultima:
+        return True
+    if palabras < 100 or cobertura < 0.99:
+        return False
+    d = img.convert("L").resize((100, 100)).tobytes()      # los planos de línea blanca sobre negro llevan su leyenda escrita dentro
+    return sum(1 for b in d if b < 60) < 0.5 * len(d)
+
+
 def isometrico(img):
     """¿Es un plano isométrico (muros a 30° y a 150°)? No tiene ni cuadrícula ni muros rectos que lo delaten."""
     try:
@@ -502,6 +513,8 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
                 rejilla = 3
             puntos = (_puntos_numeros(_nums_fiables(nums, pos, eje, lamina), claves) + _palabras(cerca) + (1 if cob > 0.5 else 0) + (2 if eje > 0.6 else 1 if eje > 0.35 else 0) + rejilla
                       - (2 if pn == 0 or pn == len(pdf) - 1 else 0) + (3 if len(zt) >= 3 else 0) + (2 if lamina else 0) + (1 if lamina and pie else 0) + (1 if lamina and pie_es_lugar else 0))
+            if _es_hoja_de_texto(img, pal, cob, pn == len(pdf) - 1):
+                puntos = min(puntos, 0)
             leyenda = next((l.strip() for l in cerca.splitlines() if PALABRAS_MAPA.search(l) and len(l.strip()) < 60 and not l.strip()[0].islower()), "") or (pie if lamina or pie_es_lugar else "")
             out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums),
                         "tipo": "mapa" if puntos >= 3 else "ilustracion", "nombre": leyenda or (f"Mapa (pág. {pn + 1})" if puntos >= 3 else titulo or f"Ilustración (pág. {pn + 1})"), "pagina_completa": False,

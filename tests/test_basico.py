@@ -67,6 +67,49 @@ class Objetos(unittest.TestCase):
         self.assertTrue(any(n.startswith("Cota de malla") and n.endswith("+1") for n in nombres))
 
 
+class TodoElCodex(unittest.TestCase):
+    """Formatos encontrados al pasar todas las aventuras del Códex."""
+    def fichas(self, *ps):
+        from types import SimpleNamespace as N
+        from m2f.fichas import extraer
+        P = [N(tipo=t, texto=x, pag=1, lineas=[]) for t, x in ps]
+        return [(d["nombre"], d["numero"], d["ca"], d["dg"], d["pg"]) for d, _ in extraer(P, lambda i: "Sección")]
+
+    def test_formatos_de_ficha(self):
+        t = "texto"; f = self.fichas
+        self.assertEqual(f((t, "Esqueletos: 4"), (t, "Clase de Armadura: 7 PG: 5,4,7,4 (1DG) Movimiento: 6 metros Ataque: 1 Daño: 1d6 Salvación: G1 Moral: 12")), [("Esqueletos", "4", 7, 1, 5)])
+        self.assertEqual(f(("titulo", "Oso cavernario"), (t, "DG 5; PV 50; CA 15; ATAQUES- 2 zarpazos (2d4); SALV- F. Moral 7")), [("Oso cavernario", "", 4, 5, 50)])
+        self.assertEqual(f((t, "Trasgos (6)."), (t, "Clase de Armadura: 6"), (t, "Dados de Golpe: 1-1"), (t, "Puntos de Vida: 3 Movimiento: 9 metros. Ataque: 1 arma Daño: 1d6 Salvación: G1")), [("Trasgos", "6", 6, 1, 3)])
+        self.assertEqual(f(("titulo", "Moul"), (t, "CA 7, armadura de cuero; DG 2 PG 9"), (t, "Rango de movimiento: 9 metros."), (t, "15"), (t, "Ataque: Ballesta, daño 1d6"), (t, "Moral: 7.")), [("Moul", "", 7, 2, 9)])
+        self.assertEqual(f(("titulo", "Santal"), (t, "-CA: 1 -Dados de golpe: 6 -Movimiento: 9 metros -Ataque: Espada bastarda 1D10+4 -Moral: 10"))[0][:4], ("Santal", "", 1, 6))
+        self.assertEqual(f((t, "46-50 Encuentro"), (t, "Nutria Gigante [CA 4 (16); PG 5d8; AT 1 Mordida; D 2d6; ML 9]"))[0][:4], ("Nutria Gigante", "", 4, 5))
+        self.assertEqual(f(("titulo", "Bestiario"), (t, "AMMUT: criatura antigua, considerada sagrada por las gentes de Visirtán antes de aprender a mirar al cielo."), (t, "CA: 6 Dados de golpe: 6 Movimiento: 12 metros Ataques: 2 Daño: 1d6 Salvación: G3 Moral: 10"))[0][0], "Ammut")
+        self.assertEqual(f(("titulo", "Basira"), (t, "Prestigio: 10"), (t, "Clase de armadura: 0 Dados de golpe: 16+3 Movimiento: 13 Ataque: 2 Daño: 1d10+4 Salvación: Cle16"))[0][0], "Basira")
+        self.assertEqual(f(("lista", "- Maestro Bautista Núñez. Vive en 11, dirige la tienda."), (t, "Ladrón de nivel 3 neutral"), (t, "Fu 14, Des 16, Con 8, Int 10, Sab 13, Car 10 CA 6(14), Dg 3, pg 7, ataque 1x espada corta (1d6), BA+1"))[0][0], "Maestro Bautista Núñez")
+        self.assertEqual(f((t, "Los tiburones (CA 4; PG 16) nadan cerca y no molestan a nadie.")), [])
+
+    def test_tesoros_de_aficionados(self):
+        from types import SimpleNamespace as N
+        from m2f.enriquecer import tesoros
+        v = lambda x: sum(t["valor_mo"] for t in tesoros([N(tipo="texto", texto=x, pag=1)], ["Cofre"], []))
+        self.assertEqual(v("El cofre contiene 150 m.o. y 550 m.p."), 205)
+        self.assertEqual(v("El cofre contiene 100 mo, una varita de levitación (50 cargas, valor 4500 mo) [valor total 4.600 mo]."), 4600)
+        self.assertEqual(v("En el cofre hay gemas (5x10 mo, 6x25 mo)."), 200)
+        self.assertEqual(v("Les ofrecerá un tesoro de 50.000 mo a cambio de un 40% de los beneficios."), 0)
+
+    def test_hoja_de_texto_no_es_un_mapa(self):
+        from PIL import Image
+        from m2f.imagenes import _es_hoja_de_texto as h
+        b, n = Image.new("RGB", (300, 400), "white"), Image.new("RGB", (300, 400), "black")
+        self.assertEqual([h(b, 450, 1.0, False), h(b, 47, 0.12, False), h(b, 90, 1.0, True)], [True] * 3)      # hoja de personaje, miniatura de otra portada, contraportada
+        self.assertEqual([h(b, 20, 1.0, False), h(n, 184, 1.0, False), h(b, 226, 0.83, False)], [False] * 3)      # planos, también con la leyenda escrita dentro
+
+    def test_diario_sin_titulos(self):
+        from m2f.extraer import _salas
+        r = _salas([{"nombre": "Créditos y presentación", "pag": 1, "bloques": [{"t": "p", "html": "x", "pag": 1 + k // 10} for k in range(100)]}])
+        self.assertEqual([p["nombre"] for p in r], ["Créditos y presentación", "Páginas 4 a 6", "Páginas 7 a 9", "Página 10"]); self.assertEqual(sum(len(p["bloques"]) for p in r), 100)
+
+
 class Revision(unittest.TestCase):
     """Fallos encontrados en la revisión de la 2.15."""
     def test_cifras_en_letra_y_nombres_largos(self):
@@ -1008,7 +1051,9 @@ class LecturaEnVozAlta(unittest.TestCase):
     def test_titulo_del_codex(self):
         from m2f.codex import arreglar_titulo as a
         self.assertEqual(a({"titulo": "La Luz Oe€ Valon", "paginas_ocr": [1], "id_modulo": "marca-la-luz-oe-valon"}, "La Luz de Valion")["titulo"], "La Luz de Valion")
-        self.assertEqual(a({"titulo": "La cripta", "paginas_ocr": []}, "Compilación de aventuras")["titulo"], "La cripta")
+        self.assertEqual(a({"titulo": "La cripta", "paginas_ocr": []}, "LA CRIPTA")["titulo"], "La cripta")
+        self.assertEqual(a({"titulo": "Prólogo"}, "La caída de los justos.")["titulo"], "La caída de los justos")
+        x = a({"titulo": "La tumba", "codigo": "B8", "id_modulo": "marca-b8-la-tumba"}, "B8 - La tumba de hielo"); self.assertEqual((x["titulo"], x["id_modulo"]), ("La tumba de hielo", "marca-b8-la-tumba-de-hielo"))
 
 
 class Lectura(unittest.TestCase):

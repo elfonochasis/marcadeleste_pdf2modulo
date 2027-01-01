@@ -164,6 +164,14 @@ class Revision(unittest.TestCase):
             e.retratos(A, I, "")
         self.assertEqual({a["datos"]["nombre"]: a["retrato"] for a in A if a.get("retrato")}, {"Kjindar, kenku": "kenku"})
 
+    def test_borra_el_repositorio_de_solo_lectura(self):
+        import stat, tempfile
+        from m2f import sistema
+        with tempfile.TemporaryDirectory() as t:
+            d = os.path.join(t, "sistema", ".git", "objects", "pack"); os.makedirs(d); f = os.path.join(d, "pack-1.idx")
+            open(f, "w").close(); os.chmod(f, stat.S_IREAD)      # como los deja git: en Windows no se podían borrar
+            sistema._quitar(os.path.join(t, "sistema")); self.assertFalse(os.path.exists(os.path.join(t, "sistema")))
+
     def test_donde_esta_en_la_pagina(self):
         import hashlib, json, tempfile, pymupdf
         from m2f import laminas

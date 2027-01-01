@@ -61,10 +61,18 @@ def cargar_referencia():
 
 
 # ---------------------------------------------------------------- descarga
+def _quitar(carpeta):
+    """Borra la carpeta aunque tenga archivos de solo lectura: git deja así los de .git/objects y Windows no los borra («Acceso denegado»)."""
+    import stat, sys
+    def suelta(borrar, ruta, _):
+        os.chmod(ruta, stat.S_IWRITE); borrar(ruta)
+    shutil.rmtree(carpeta, **{"onexc" if sys.version_info >= (3, 12) else "onerror": suelta})
+
+
 def descargar_repo(destino, progreso=print):
     """Clona (git) o descarga en zip el repositorio del sistema en `destino`."""
     if os.path.exists(destino):
-        shutil.rmtree(destino)
+        _quitar(destino)
     os.makedirs(os.path.dirname(destino), exist_ok=True)
     if shutil.which("git"):
         r = ejecutar(["git", "clone", "--depth", "1", "-q", f"https://github.com/{REPO}.git", destino])

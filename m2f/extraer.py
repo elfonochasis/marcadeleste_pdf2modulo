@@ -375,19 +375,26 @@ def mayuscula(t):
 
 
 def registros_con_mayuscula(pr):
-    """Cada registro de tesoros, objetos de valor, objetos y tablas empieza por mayúscula (al final: por dentro se comparan en minúsculas)."""
-    for t in pr.get("tesoros") or []:
+    """Cada registro de tesoros, objetos de valor, objetos y tablas empieza por mayúscula (al final: por dentro se comparan en minúsculas).
+    También al abrir el editor y al construir: los proyectos de versiones anteriores los tienen en minúscula."""
+    dic = lambda l: [x for x in l or [] if isinstance(x, dict)]  # noqa: E731
+    for t in dic(pr.get("tesoros")):
         t["seccion"] = mayuscula(t.get("seccion"))
-        for o in t.get("objetos") or []:
+        for o in dic(t.get("objetos")):
             o["que"] = mayuscula(o.get("que"))
-        t["notas"] = [mayuscula(x) for x in t.get("notas") or []]      # «magicos» no: son las claves de sus objetos
-    for t in pr.get("tablas") or []:
+        if isinstance(t.get("notas"), list):
+            t["notas"] = [mayuscula(x) for x in t["notas"]]      # «magicos» no: son las claves de sus objetos
+    for t in dic(pr.get("tablas")):
         t["nombre"], t["columna"] = mayuscula(t.get("nombre")), mayuscula(t.get("columna"))
-        for f in t.get("filas") or []:
+        for f in dic(t.get("filas")):
             f["texto"] = mayuscula(f.get("texto"))
-    for o in pr.get("objetos") or []:
+    for o in dic(pr.get("objetos")):
         if isinstance(o.get("doc"), dict):
             o["doc"]["name"] = mayuscula(o["doc"].get("name"))
+    for a in dic(pr.get("actores")):
+        for x in (a.get("datos") or {}).get("ataques") or [] if isinstance(a.get("datos"), dict) else []:
+            if isinstance(x, list) and x:
+                x[0] = mayuscula(x[0])
     return pr
 
 

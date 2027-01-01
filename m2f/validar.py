@@ -127,4 +127,6 @@ def validar(pr, carpeta):
                 b["filas"] = [[str(c or "") for c in f] for f in b.get("filas") or [] if isinstance(f, list)]
             buenos.append(b)
         pg["bloques"] = buenos
+    from .extraer import registros_con_mayuscula
+    registros_con_mayuscula(pr)
     return avisos

@@ -44,7 +44,7 @@ const textoPagina = (p) => p.bloques.map(b => b.t === 'cuadro' ? (b.filas || [])
 const fotoDia = () => JSON.stringify(P.diario); let _dT = null;
 function anota(ya = true) { sucio(); clearTimeout(_dT); const f = () => { _dT = null; const n = fotoDia(); if (n === D_.ult) return; D_.hist.push([D_.ult, D_.pagUlt]); if (D_.hist.length > 80) D_.hist.shift(); D_.fut = []; D_.ult = n; D_.pagUlt = D_.pag; botonesDia(); }; if (ya) f(); else _dT = setTimeout(f, 700); }
 function volverDia(de, a) { if (_dT) anota(true); if (!de.length) return; a.push([D_.ult, D_.pag]); const [s, pg] = de.pop(); P.diario = JSON.parse(s); D_.ult = s; D_.pag = Math.min(pg ?? D_.pag, P.diario.length - 1); D_.pagUlt = D_.pag; D_.sel.clear(); sucio(); const y = scrollY; pintarDiario(); scrollTo(0, y); }
-const botonesDia = () => { const u = g$('d-des'), r = g$('d-reh'); if (u) { u.disabled = !D_.hist.length && !_dT; r.disabled = !D_.fut.length; } };
+const botonesDia = () => { const u = g$('d-des'), r = g$('d-reh'); if (u) { u.disabled = !D_.hist.length && !_dT; r.disabled = !D_.fut.length; } botonesH(); };
 // ----- estructura
 function pintarDiario() {
   if (!P.diario.length) P.diario.push({nombre: 'Página nueva', uid: nuevoUid(), bloques: [{t: 'p', html: ''}]}); P.diario.forEach(p => p.uid ??= nuevoUid()); D_.pag = Math.max(0, Math.min(D_.pag, P.diario.length - 1)); D_.ult ??= fotoDia(); D_.pagUlt ??= D_.pag;

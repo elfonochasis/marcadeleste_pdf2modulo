@@ -201,6 +201,14 @@ class Revision(unittest.TestCase):
         self.assertEqual((pr["tesoros"][0]["objetos"][0]["que"], pr["tesoros"][0]["notas"], pr["tesoros"][0]["magicos"], [f["texto"] for f in pr["tablas"][0]["filas"]], pr["tablas"][0]["nombre"], pr["objetos"][0]["doc"]["name"]),
                          ("Anillo de oro", ["Oculto tras el altar"], ["daga +1"], ["Manada de lobos (1d6)", "2d6 gnolls"], "Encuentros", "Poción de volar"))      # «magicos» son claves: no se tocan
 
+    def test_una_sola_carpeta_de_compendios(self):
+        import shutil, subprocess
+        raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        if not shutil.which("node"):
+            self.skipTest("sin Node")
+        r = subprocess.run(["node", os.path.join(raiz, "tests", "carpeta.prueba.mjs"), os.path.join(raiz, "data", "carpeta.mjs")], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("sin GM no toca: true", r.stdout)
+
     def test_borra_el_repositorio_de_solo_lectura(self):
         import stat, tempfile
         from m2f import sistema

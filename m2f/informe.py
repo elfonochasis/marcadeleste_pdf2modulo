@@ -71,7 +71,7 @@ details.enorig>summary{box-shadow:inset 3px 0 0 var(--ambar)}
 __ED_CSS__</style>
 <aside><a class="volver" href="/" id="volver"><i class="i i-arrow-left" aria-hidden="true"></i> Proyectos</a><nav id="nav" class="salas" aria-label="Partes de la aventura"></nav>
 <div class="bajo"><button id="b-tema" title="Cambiar entre claro y oscuro" aria-label="Cambiar entre claro y oscuro"><i class="i i-moon" aria-hidden="true"></i></button></div></aside><div class="pag">
-<header><h1 class="oculto">Editor de la aventura</h1><input id="titulo" aria-label="Título de la aventura" title="Título de la aventura"><span id="est" role="status"></span><button id="b-pal" title="Buscar en toda la aventura (Ctrl+K)"><i class="i i-search" aria-hidden="true"></i> Buscar</button>
+<header><h1 class="oculto">Editor de la aventura</h1><input id="titulo" aria-label="Título de la aventura" title="Título de la aventura"><span id="est" role="status"></span><button id="b-des" aria-label="Deshacer" title="Deshacer (Ctrl+Z)" disabled><i class="i i-undo-2" aria-hidden="true"></i></button><button id="b-reh" aria-label="Rehacer" title="Rehacer (Ctrl+Y)" disabled><i class="i i-redo-2" aria-hidden="true"></i></button><button id="b-pal" title="Buscar en toda la aventura (Ctrl+K)"><i class="i i-search" aria-hidden="true"></i> Buscar</button>
 <label>Crear <select id="crear"><option value="modulo">módulo</option><option value="mundo">mundo</option><option value="ambos">módulo y mundo</option></select></label>
 <label>para <select id="para"><option value="aventuras">Aventuras</option><option value="cronicas">Crónicas</option><option value="ambos">los dos reglamentos</option></select></label>
 <button onclick="guardar()" id="bguardar" title="Ctrl+S"><i class="i i-save" aria-hidden="true"></i> <span>Guardar proyecto.json</span></button><button class="pri" id="bconstruir" style="display:none" onclick="construir()"></button></header>
@@ -235,6 +235,37 @@ document.addEventListener('focusin', (ev) => { if (!og.hidden) sigueOrigen(ev.ta
 const SALVA_EF = [['', 'sin salvación'], ['veneno', 'TS veneno o muerte'], ['paralisis', 'TS parálisis o petrificación'], ['varitas', 'TS varitas'], ['aliento', 'TS aliento'], ['conjuros', 'TS conjuros'], ['fue', 'FUE (Crónicas)'], ['des', 'DES (Crónicas)'], ['con', 'CON (Crónicas)'], ['int', 'INT (Crónicas)'], ['sab', 'SAB (Crónicas)'], ['car', 'CAR (Crónicas)']];
 // «Mordisco (1d6 + veneno)»
 const atqTxt = (x) => `${e(x[0])} (${e(x[1] || '—')}${(x[3] || []).map(f => ' + ' + e(((f.damage ? f.damage + ' ' : '') + (f.label || f.type || 'efecto')).toLowerCase())).join('')})`;
+// ---------- deshacer y rehacer en las listas (fichas, objetos, tablas y tesoros); el diario lleva su propia historia
+const HL = {actores: ['actor', 'PNJ y criaturas'], objetos: ['obj', 'Objetos'], tablas: ['tbl', 'Tablas'], tesoros: ['tes', 'Tesoros']};
+const fotoH = (antes) => Object.fromEntries(Object.keys(HL).map(k => { const s = JSON.stringify(P[k] || []); return [k, antes && antes[k] === s ? antes[k] : s]; }));
+const H = {pila: [], fut: [], ult: fotoH(), t: null, tecla: 0};
+document.addEventListener('input', (ev) => { if (/^(?:text|number|search|)$/.test(ev.target.type || '') || ev.target.tagName === 'TEXTAREA') H.tecla = Date.now(); }, true);
+// abrir una tarjeta o cambiar de pestaña rellena valores por defecto sin que nadie haya tocado nada: que no cuenten como un cambio
+const asientaH = () => setTimeout(() => { if (!H.t) H.ult = fotoH(H.ult); }, 0);
+document.addEventListener('toggle', asientaH, true);
+const enDiario = () => !!tabs.dia && tabs.dia[1].classList.contains('on');
+function botonesH() { const d = g$('b-des'), r = g$('b-reh'); let hay = H.pila.length || H.t, fut = H.fut.length; try { if (enDiario()) { hay = D_.hist.length || _dT; fut = D_.fut.length; } } catch (_) {} d.disabled = !hay; r.disabled = !fut; }
+function anotaH() { clearTimeout(H.t); H.t = null; const n = fotoH(H.ult); if (Object.keys(HL).some(k => n[k] !== H.ult[k])) { H.pila.push(H.ult); if (H.pila.length > 40) H.pila.shift(); H.ult = n; H.fut = []; } botonesH(); }
+function volverH(de, a, dicho) { if (H.t) anotaH(); if (!de.length) return; const n = de.pop(), cambia = Object.keys(HL).filter(k => n[k] !== H.ult[k]); a.push(H.ult); H.ult = n;
+  cambia.forEach(k => { P[k] = JSON.parse(n[k]); }); if (cambia.includes('objetos') && !cambia.includes('tesoros')) cambia.push('tesoros');      // los tesoros listan los objetos
+  const y = scrollY; cambia.forEach(k => repintaLista(HL[k][0])); const vista = cambia.find(k => LISTAS[HL[k][0]].t.classList.contains('on')) || cambia[0];
+  if (vista && !LISTAS[HL[vista][0]].t.classList.contains('on')) tabs[LISTAS[HL[vista][0]].id][0].click(); else scrollTo(0, y);
+  H.ult = fotoH(n); sucio(); clearTimeout(H.t); H.t = null; botonesH(); aviso(`${dicho} un cambio en ${HL[vista][1]}.`, 2500); }
+// las cuatro listas de tarjetas: repintarlas dejando abiertas las que lo estaban, y mover una tarjeta
+const LISTAS = {};
+function repintaLista(k, abrir) { const L = LISTAS[k]; if (!pintada(L.id)) return; const l = L.l(), sel = `details.${k}`;
+  const ab = abrir || new Set(); if (!abrir) L.t.querySelectorAll(sel + '[open]').forEach(x => ab.add(x.dataset.i)); L.rep();
+  L.t.querySelectorAll(sel).forEach(x => { if (abrir ? abrir.has(l[+x.dataset.i]) : ab.has(x.dataset.i)) x.open = true; }); }
+document.addEventListener('click', (ev) => { const b = ev.target.closest('[data-mv]'), f = b?.closest('details[data-i]'), k = f && Object.keys(LISTAS).find(c => f.classList.contains(c)); if (!k) return;
+  const L = LISTAS[k], l = L.l(), i = +f.dataset.i, d = +b.dataset.mv; let v = d < 0 ? f.previousElementSibling : f.nextElementSibling;
+  while (v && (!v.matches(`details.${k}`) || v.style.display === 'none')) v = d < 0 ? v.previousElementSibling : v.nextElementSibling;      // salta las que el filtro esconde
+  if (!v) return aviso(d < 0 ? 'Ya es la primera.' : 'Ya es la última.', 2500);
+  const abiertas = new Set([...L.t.querySelectorAll(`details.${k}[open]`)].map(x => l[+x.dataset.i])), x = l[i]; l.splice(i, 1); l.splice(+v.dataset.i, 0, x);
+  repintaLista(k, abiertas); sucio(); const nuevo = [...L.t.querySelectorAll(`details.${k}`)].find(e2 => l[+e2.dataset.i] === x); nuevo?.querySelector(`[data-mv="${d}"]`)?.focus(); nuevo?.scrollIntoView({block: 'nearest'}); });
+// los registros empiezan por mayúscula, como al extraer: se corrige al salir del campo
+const mayus = (t) => { if (/^\s*(?:[mp][opec]|pp|px|pg|dg|ca|n\/a)\.?\s*$/i.test(t)) return t; const m = /^((?:<[^>]+>|[\s«"'“‘(\[¡¿*•·–—-])*)([a-záéíóúüñ])(?!\d)/.exec(t); return m ? t.slice(0, m[1].length) + m[2].toUpperCase() + t.slice(m[1].length + 1) : t; };
+document.addEventListener('change', (ev) => { const x = ev.target; if (!x.matches?.('[data-may],[data-k="datos.nombre"],[data-k="doc.name"],[data-k="nombre"],[data-k="seccion"]')) return;
+  const v = mayus(x.value); if (v !== x.value) { x.value = v; x.dispatchEvent(new Event('input', {bubbles: true})); } }, true);
 function resumenActor(a) {
   const d = a.datos, b = a._bestiario || {}, de = (j) => usaBest(a, j) ? `<small title="Se usa la ficha del bestiario">${e(b[j].nombre)}</small>` : '';
   return `<span class="fil f-act"><span><b>${e(d.nombre)}</b> ${d.numero ? '× ' + e(d.numero) : ''}<small>${a.revisada ? '<span class="ok" title="Comprobada con el PDF">' + ico('check') + '</span> ' : ''}${e(a.carpeta === 'PNJ' ? 'PNJ' : 'Criatura')}, ${a.sin_ficha ? 'sin ficha en el módulo' + (a.oficio ? ` (${e(a.oficio)})` : '') : a.citada ? 'citada en el texto; se usa la del sistema' : a.en_sistema ? 'en el sistema como ' + e(a.en_sistema.name) : '<span class="ok">nueva</span>'}</small></span>
@@ -300,7 +331,10 @@ function pintarActores() { P.actores.forEach((a, i) => {
     <label style="font-size:13px">Especial<textarea rows="2" data-k="datos.especial"></textarea></label>
     <div class="campos"><label>Retrato / token<button class="p retsel" type="button"><i class="i i-image" aria-hidden="true"></i> Elegir el retrato y hacer el token</button></label>
     ${a.en_sistema ? `<label class="chk" style="grid-column:span 3"><span><input type="checkbox" data-k="usar_sistema"> en el módulo de ${NJ[ORIGEN]}, enlazar la ficha del sistema («${e(a.en_sistema.name)}») en vez de crear una</span></label>` : ''}</div>
+    <div class="dbot"><button class="p" data-mv="-1" aria-label="Subir en la lista" title="Subir en la lista"><i class="i i-arrow-up" aria-hidden="true"></i></button><button class="p" data-mv="1" aria-label="Bajar en la lista" title="Bajar en la lista"><i class="i i-arrow-down" aria-hidden="true"></i></button><button class="p" data-a="dupf"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borraf"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button></div>
     ${fragmento(a, (d.ficha || '').replace(/^Citada en la pág\. \d+: /, '') || a.frase || (d.descripcion || []).join(' '), d.pag)}</details>`);
+  f.querySelector('[data-a=dupf]').onclick = () => { const c = JSON.parse(JSON.stringify(a)); c.datos.nombre += ' (copia)'; delete c.revisada; P.actores.splice(i + 1, 0, c); repintaLista('actor', new Set([c])); sucio(); };
+  f.querySelector('[data-a=borraf]').onclick = () => { const ab = new Set([...ta.querySelectorAll('details.actor[open]')].map(x => P.actores[+x.dataset.i])); quitarDe(P.actores, i, d.nombre, () => repintaLista('actor', ab)); };
   const res = f.querySelector('.res'), pinta = () => { res.innerHTML = resumenActor(a); };
   // los paneles se crean al abrir la ficha (hay módulos con muchas)
   f.addEventListener('toggle', () => { if (f.open && !f._paneles) { f._paneles = ['aventuras', 'cronicas'].map(j => panelSistema(a, j)); f.querySelector('.dos').append(...f._paneles); } });
@@ -308,10 +342,14 @@ function pintarActores() { P.actores.forEach((a, i) => {
   enlazar(f, a); incluir(a, f); pinta();
   const atq = f.querySelector('.ataques');
   // cada ataque: nombre, daño y, debajo, sus efectos añadidos (veneno, parálisis…): x[3] = [{label, damage, type, save, onSave, effect}]
-  const pintar = (foco) => { atq.innerHTML = ''; d.ataques.forEach((x, j) => { const fila = $(`<div class="ataque"><input type="text" value="${e(x[0])}" aria-label="Nombre del ataque"><input type="text" value="${e(x[1])}" style="width:110px" aria-label="Daño"><button class="p" data-a="ef" title="Veneno, parálisis, daño de fuego… que se suma al ataque">${ico('plus')} Efecto</button><button class="p" data-a="quita" aria-label="Quitar el ataque"><i class="i i-x" aria-hidden="true"></i></button></div>`);
+  const pintar = (foco) => { atq.innerHTML = ''; d.ataques.forEach((x, j) => { const fila = $(`<div class="ataque"><input type="text" value="${e(x[0])}" aria-label="Nombre del ataque" data-may><input type="text" value="${e(x[1])}" style="width:110px" aria-label="Daño"><button class="p" data-a="sube" aria-label="Subir el ataque" title="Subir" ${j ? '' : 'disabled'}><i class="i i-arrow-up" aria-hidden="true"></i></button><button class="p" data-a="baja" aria-label="Bajar el ataque" title="Bajar" ${j < d.ataques.length - 1 ? '' : 'disabled'}><i class="i i-arrow-down" aria-hidden="true"></i></button><button class="p" data-a="dupa" aria-label="Duplicar el ataque" title="Duplicar"><i class="i i-copy" aria-hidden="true"></i></button><button class="p" data-a="ef" title="Veneno, parálisis, daño de fuego… que se suma al ataque">${ico('plus')} Efecto</button><button class="p" data-a="quita" aria-label="Quitar el ataque"><i class="i i-x" aria-hidden="true"></i></button></div>`);
     const [n, dm] = fila.querySelectorAll('input'); n.oninput = () => x[0] = n.value; dm.oninput = () => x[1] = dm.value; fila.querySelector('[data-a=quita]').onclick = () => { d.ataques.splice(j, 1); pintar(); pinta(); sucio(); };
+    const tras = (o, b) => { pintar(); pinta(); sucio(); const q = atq.querySelectorAll('.ataque')[o]?.querySelector(`[data-a=${b}]`); (q && !q.disabled ? q : atq.querySelectorAll('.ataque')[o]?.querySelector('input'))?.focus(); };
+    fila.querySelector('[data-a=sube]').onclick = () => { [d.ataques[j - 1], d.ataques[j]] = [d.ataques[j], d.ataques[j - 1]]; tras(j - 1, 'sube'); };
+    fila.querySelector('[data-a=baja]').onclick = () => { [d.ataques[j + 1], d.ataques[j]] = [d.ataques[j], d.ataques[j + 1]]; tras(j + 1, 'baja'); };
+    fila.querySelector('[data-a=dupa]').onclick = () => { d.ataques.splice(j + 1, 0, JSON.parse(JSON.stringify(x))); tras(j + 1, 'dupa'); };
     fila.querySelector('[data-a=ef]').onclick = () => { while (x.length < 3) x.push(''); (x[3] = x[3] || []).push({label: '', damage: '', type: '', save: '', onSave: '', effect: ''}); pintar([j, x[3].length - 1]); pinta(); sucio(); }; atq.appendChild(fila);
-    (x[3] || []).forEach((ef, k) => { const fe = $(`<div class="efecto"><input type="text" data-c="label" value="${e(ef.label)}" placeholder="Veneno" aria-label="Nombre del efecto"><input type="text" data-c="damage" value="${e(ef.damage)}" placeholder="daño: 1d6" aria-label="Daño extra"><input type="text" data-c="type" value="${e(ef.type)}" placeholder="tipo" aria-label="Tipo de daño">
+    (x[3] || []).forEach((ef, k) => { const fe = $(`<div class="efecto"><input type="text" data-c="label" value="${e(ef.label)}" placeholder="Veneno" aria-label="Nombre del efecto" data-may><input type="text" data-c="damage" value="${e(ef.damage)}" placeholder="daño: 1d6" aria-label="Daño extra"><input type="text" data-c="type" value="${e(ef.type)}" placeholder="tipo" aria-label="Tipo de daño">
       <select data-c="save" aria-label="Salvación">${SALVA_EF.map(([v, t]) => `<option value="${v}"${v === (ef.save || '') ? ' selected' : ''}>${t}</option>`).join('')}</select><select data-c="onSave" aria-label="Si se supera la salvación"><option value="negates">la niega</option><option value="half"${ef.onSave === 'half' ? ' selected' : ''}>mitad de daño</option></select>
       <button class="p" aria-label="Quitar el efecto"><i class="i i-x" aria-hidden="true"></i></button><input type="text" data-c="effect" value="${e(ef.effect)}" placeholder="Qué ocurre: paralizada 2d4 asaltos…" aria-label="Qué ocurre"></div>`);
       const on = fe.querySelector('[data-c=onSave]'), ve = () => { on.disabled = !ef.save; }; ve();
@@ -400,7 +438,7 @@ function tarjetaObjeto(o, i) {
       <label>Peso (kg)<input type="number" data-k="doc.system.weight" step="0.1"></label><label>Icono<input type="text" data-k="doc.img" placeholder="icons/…"></label></div>
     <div class="campos tipo"><b class="sub">${OBJ_TIPOS[o.doc.type] || ''}</b>${camposTipo(o)}</div>
     <label style="font-size:13px">Descripción (HTML)<textarea rows="4" data-k="doc.system.description"></textarea></label>
-    <div class="dbot" style="margin-top:4px"><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button></div>
+    <div class="dbot" style="margin-top:4px"><button class="p" data-mv="-1" aria-label="Subir en la lista" title="Subir en la lista"><i class="i i-arrow-up" aria-hidden="true"></i></button><button class="p" data-mv="1" aria-label="Bajar en la lista" title="Bajar en la lista"><i class="i i-arrow-down" aria-hidden="true"></i></button><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button></div>
     ${o.uuid_ref ? `<p class="ficha">Basado en el compendio del sistema (${e(o.uuid_ref.split('.').slice(-3, -2)[0] || '')}): los cambios de aquí se guardan en el objeto del módulo.</p>` : ''}
     ${fragmento(o, (o.frase || '').slice(0, 400), o.pag)}</details>`);
   const res = f.querySelector('.res'), pinta = () => res.innerHTML = resumenObjeto(o);
@@ -446,13 +484,13 @@ function tarjetaTabla(t, i) {
       <label style="grid-column:span 2">Descripción<input type="text" data-k="descripcion"></label></div>
     <table class="filas"><thead><tr><th>Desde</th><th>Hasta</th><th>Resultado</th><th>Enlace</th><th><span class="oculto">Acciones</span></th></tr></thead><tbody></tbody></table>
     <div class="dbot"><button class="p" data-a="add">+ Resultado</button><button class="p" data-a="renum" title="Rangos seguidos desde el mínimo del dado, uno por resultado">1, 2, 3… renumerar</button>
-      <button class="p" data-a="tira"><i class="i i-dices" aria-hidden="true"></i> Probar tirada</button><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button><span class="tirada"></span></div>${fragmento(t, t.frase, t.pag)}</details>`);
+      <button class="p" data-a="tira"><i class="i i-dices" aria-hidden="true"></i> Probar tirada</button><button class="p" data-mv="-1" aria-label="Subir en la lista" title="Subir en la lista"><i class="i i-arrow-up" aria-hidden="true"></i></button><button class="p" data-mv="1" aria-label="Bajar en la lista" title="Bajar en la lista"><i class="i i-arrow-down" aria-hidden="true"></i></button><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button><span class="tirada"></span></div>${fragmento(t, t.frase, t.pag)}</details>`);
   const tb = f.querySelector('tbody');
   const pinta = () => { f.querySelector('.tn').textContent = t.nombre; f.querySelector('.td').textContent = t.dado; f.querySelector('.nf').textContent = `${t.filas.length} ${t.filas.length === 1 ? 'resultado' : 'resultados'}`; f.querySelector('.tp').innerHTML = `<span class="cel">${botPag(t.pag)}${botVer(t, 'tablas', P.tablas.indexOf(t))}</span>`;
     const c = cobertura(t), cb = f.querySelector('.cob'); cb.textContent = c.txt; cb.className = 'tag cob ' + (c.ok ? 'ver' : 'amb'); };
   const filas = () => { tb.innerHTML = ''; t.filas.forEach((r, j) => {
     const tr = $(`<tr><td><input type="number" value="${r.rango[0]}" class="mini"></td><td><input type="number" value="${r.rango[1]}" class="mini"></td>
-      <td><textarea rows="1">${e(r.texto)}</textarea></td><td><select>${opcVinculo(r.vinculo)}</select></td>
+      <td><textarea rows="1" data-may>${e(r.texto)}</textarea></td><td><select>${opcVinculo(r.vinculo)}</select></td>
       <td style="white-space:nowrap"><button class="p" data-x="sube" ${j ? '' : 'disabled'} aria-label="Subir"><i class="i i-arrow-up" aria-hidden="true"></i></button><button class="p" data-x="baja" ${j < t.filas.length - 1 ? '' : 'disabled'} aria-label="Bajar"><i class="i i-arrow-down" aria-hidden="true"></i></button><button class="p" data-x="borra" aria-label="Quitar"><i class="i i-x" aria-hidden="true"></i></button></td></tr>`);
     const [a, b] = tr.querySelectorAll('input'), ta = tr.querySelector('textarea'), sl = tr.querySelector('select');
     a.oninput = () => { r.rango[0] = +a.value; pinta(); }; b.oninput = () => { r.rango[1] = +b.value; pinta(); };
@@ -499,7 +537,7 @@ function tarjetaTesoro(t, i) {
     <button class="p" data-a="add">+ Objeto de valor</button>
     <div style="margin-top:6px"><b style="font-size:13px">Objetos mágicos del tesoro</b> <span class="mag"></span> <select class="addmag"><option value="">+ añadir…</option>${P.objetos.map(o => `<option value="${e(o.clave)}">${e(o.doc.name)}</option>`).join('')}</select></div>
     <label style="font-size:13px">Notas (una por línea: «30% de posibilidades de…»)<textarea rows="2" class="notas"></textarea></label>
-    <div class="dbot"><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button></div>
+    <div class="dbot"><button class="p" data-mv="-1" aria-label="Subir en la lista" title="Subir en la lista"><i class="i i-arrow-up" aria-hidden="true"></i></button><button class="p" data-mv="1" aria-label="Bajar en la lista" title="Bajar en la lista"><i class="i i-arrow-down" aria-hidden="true"></i></button><button class="p" data-a="dup"><i class="i i-copy" aria-hidden="true"></i> Duplicar</button><button class="p" data-a="borra"><i class="i i-trash-2" aria-hidden="true"></i> Quitar</button></div>
     ${fragmento(t, t.frase, t.pag)}</details>`);
   const pinta = () => { f.querySelector('.tn').textContent = t.seccion || 'Tesoro'; t.valor_mo = valorTesoro(t);
     f.querySelector('.tv').textContent = `${t.valor_mo.toLocaleString('es')} mo`; f.querySelector('.tp').innerHTML = botPag(t.pag); f.querySelector('.to').textContent = /recompensa|ofrece|pagar[áa]|paga\b/i.test(t.frase || '') ? 'parece un pago, no un hallazgo' : t.origen === 'ficha' ? 'lo que lleva encima' : '';
@@ -508,17 +546,21 @@ function tarjetaTesoro(t, i) {
   f.querySelectorAll('[data-m]').forEach(x => { const k = x.dataset.m; if (t.monedas[k] !== undefined) x.value = t.monedas[k];
     x.oninput = () => { const v = x.value.trim(); if (!v) delete t.monedas[k]; else t.monedas[k] = /^\d+$/.test(v) ? +v : v; pinta(); }; });
   const tb = f.querySelector('tbody');
-  const filas = () => { tb.innerHTML = ''; t.objetos.forEach((o, j) => { const tr = $(`<tr><td><input type="number" class="mini" value="${o.cantidad ?? 1}"></td><td><input type="text" value="${e(o.que)}"></td>
-      <td><input type="number" class="mini" style="width:90px!important" value="${o.valor_unidad ?? ''}"></td><td><select>${Object.entries(TIPO_VAL).map(([v, n]) => `<option value="${v}" ${v === o.tipo ? 'selected' : ''}>${n}</option>`).join('')}</select></td><td><button class="p" aria-label="Quitar"><i class="i i-x" aria-hidden="true"></i></button></td></tr>`);
+  const filas = () => { tb.innerHTML = ''; t.objetos.forEach((o, j) => { const tr = $(`<tr><td><input type="number" class="mini" value="${o.cantidad ?? 1}"></td><td><input type="text" value="${e(o.que)}" data-may aria-label="Qué"></td>
+      <td><input type="number" class="mini" style="width:90px!important" value="${o.valor_unidad ?? ''}"></td><td><select>${Object.entries(TIPO_VAL).map(([v, n]) => `<option value="${v}" ${v === o.tipo ? 'selected' : ''}>${n}</option>`).join('')}</select></td><td style="white-space:nowrap"><button class="p" data-x="sube" ${j ? '' : 'disabled'} aria-label="Subir"><i class="i i-arrow-up" aria-hidden="true"></i></button><button class="p" data-x="baja" ${j < t.objetos.length - 1 ? '' : 'disabled'} aria-label="Bajar"><i class="i i-arrow-down" aria-hidden="true"></i></button><button class="p" data-x="dup" aria-label="Duplicar"><i class="i i-copy" aria-hidden="true"></i></button><button class="p" data-x="borra" aria-label="Quitar"><i class="i i-x" aria-hidden="true"></i></button></td></tr>`);
     const [c, q, v] = tr.querySelectorAll('input'), s = tr.querySelector('select');
     c.oninput = () => { o.cantidad = +c.value || 1; pinta(); }; q.oninput = () => o.que = q.value; v.oninput = () => { o.valor_unidad = v.value === '' ? null : +v.value; o.valor = num(o.valor_unidad) * num(o.cantidad); o.unidad = 'mo'; pinta(); };
-    s.onchange = () => o.tipo = s.value; tr.querySelector('button').onclick = () => { t.objetos.splice(j, 1); filas(); pinta(); sucio(); }; tb.appendChild(tr); }); };
+    s.onchange = () => o.tipo = s.value;
+    tr.querySelectorAll('[data-x]').forEach(x => x.onclick = () => { const k = x.dataset.x, a = k === 'sube' ? j - 1 : j + 1;
+      if (k === 'borra') t.objetos.splice(j, 1); else if (k === 'dup') t.objetos.splice(a, 0, JSON.parse(JSON.stringify(o))); else [t.objetos[a], t.objetos[j]] = [t.objetos[j], t.objetos[a]];
+      filas(); pinta(); sucio(); if (k !== 'borra') { const b = tb.rows[a]?.querySelector(`[data-x=${k}]`); (b && !b.disabled ? b : tb.rows[a]?.querySelector('input'))?.focus(); } });
+    tb.appendChild(tr); }); };
   const mag = () => { const c = f.querySelector('.mag'); c.innerHTML = t.magicos.map((k, j) => { const o = P.objetos.find(x => x.clave === k); return `<span class="tag s">${e(o ? o.doc.name : k)} <a href="#" data-j="${j}">${ico('x')}</a></span>`; }).join(' ') || '<small>—</small>';
     c.querySelectorAll('a').forEach(a => a.onclick = (ev) => { ev.preventDefault(); t.magicos.splice(+a.dataset.j, 1); mag(); pinta(); sucio(); }); };
   f.querySelector('.addmag').onchange = (ev) => { if (ev.target.value && !t.magicos.includes(ev.target.value)) t.magicos.push(ev.target.value); ev.target.value = ''; mag(); pinta(); };
   const nt = f.querySelector('.notas'); nt.value = t.notas.join('\n'); nt.oninput = () => t.notas = nt.value.split('\n').map(x => x.trim()).filter(Boolean);
   enlazar(f, t); incluir(t, f); filas(); mag(); pinta(); f.addEventListener('input', pinta);
-  const acc = {add: () => { t.objetos.push({cantidad: 1, que: 'gema', valor_unidad: 100, valor: 100, unidad: 'mo', tipo: 'gema'}); filas(); },
+  const acc = {add: () => { t.objetos.push({cantidad: 1, que: 'Gema', valor_unidad: 100, valor: 100, unidad: 'mo', tipo: 'gema'}); filas(); },
     dup: () => { const c = JSON.parse(JSON.stringify(t)); c.seccion += ' (copia)'; P.tesoros.splice(i + 1, 0, c); pintarTesoros(); },
     borra: () => { quitarDe(P.tesoros, i, t.seccion || 'Tesoro', pintarTesoros); return false; }};
   f.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { if (acc[b.dataset.a]() !== false) { pinta(); sucio(); } });
@@ -533,6 +575,10 @@ barraTes.querySelector('[data-b=nuevo]').onclick = () => { P.tesoros.unshift({se
 ts.appendChild(cabLista('f-tes', 38, [['Dónde'], ['Qué hay'], ['Valor', 1], ['Página']])); const listaTes = $('<div></div>'); ts.appendChild(listaTes);
 function pintarTesoros() { listaTes.innerHTML = ''; P.tesoros.forEach((t, i) => listaTes.appendChild(tarjetaTesoro(t, i))); tabs.tes[0].querySelector('small').textContent = `${P.tesoros.length}`; barraTes._filtrar(); }
 alAbrir('tes', pintarTesoros);
+Object.assign(LISTAS, {actor: {id: 'act', t: ta, l: () => P.actores, rep: () => { ta.querySelectorAll('details.actor').forEach(x => x.remove()); pintarActores(); }}, obj: {id: 'obj', t: to, l: () => P.objetos, rep: pintarObjetos},
+  tbl: {id: 'tab', t: tt, l: () => P.tablas, rep: pintarTablas}, tes: {id: 'tes', t: ts, l: () => P.tesoros, rep: pintarTesoros}});
+g$('b-des').onclick = () => enDiario() ? volverDia(D_.hist, D_.fut) : volverH(H.pila, H.fut, 'Deshecho'); g$('b-reh').onclick = () => enDiario() ? volverDia(D_.fut, D_.hist) : volverH(H.fut, H.pila, 'Rehecho');
+nav.addEventListener('click', () => { asientaH(); setTimeout(botonesH, 0); });
 
 __ED_JS__
 // ---------- construir para Aventuras o Crónicas
@@ -544,7 +590,8 @@ sp.onchange = () => { P.construir_para = sp.value; etiqConstruir(); sucio();
 etiqConstruir();
 // ---------- cambios sin guardar, Ctrl+S
 let SUCIO = false;
-function sucio(v = true) { SUCIO = v; const s = document.getElementById('est'); s.classList.toggle('sucio', v); s.textContent = v ? 'Cambios sin guardar' : sucio.t ? 'Guardado a las ' + sucio.t : ''; }
+// al teclear, un paso de deshacer por pausa; un botón, un paso
+function sucio(v = true) { SUCIO = v; if (v) { clearTimeout(H.t); H.t = setTimeout(anotaH, Date.now() - H.tecla < 80 ? 500 : 0); botonesH(); } const s = document.getElementById('est'); s.classList.toggle('sucio', v); s.textContent = v ? 'Cambios sin guardar' : sucio.t ? 'Guardado a las ' + sucio.t : ''; }
 document.addEventListener('input', (ev) => { if (ev.target.closest('main,header')) sucio(); });
 document.addEventListener('change', (ev) => { if (ev.target.closest('main,header')) sucio(); });
 window.addEventListener('beforeunload', (ev) => { if (SUCIO) { ev.preventDefault(); ev.returnValue = ''; } });
@@ -553,6 +600,9 @@ window.addEventListener('keydown', (ev) => {
   if (ev.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable) {
     const b = document.querySelector('.tab.on .fbus, .tab.on #d-busca'); if (b && !document.querySelector('.modal.on,dialog[open]')) { ev.preventDefault(); b.focus(); } }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); paleta(); }
+  // deshacer en las listas: dentro de un campo manda el deshacer del propio campo, y en el diario, el suyo
+  if ((ev.ctrlKey || ev.metaKey) && /^[zy]$/i.test(ev.key) && !enDiario() && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && !document.activeElement.isContentEditable && !document.querySelector('.modal.on,dialog[open]')) {
+    ev.preventDefault(); (ev.key.toLowerCase() === 'y' || ev.shiftKey) ? volverH(H.fut, H.pila, 'Rehecho') : volverH(H.pila, H.fut, 'Deshecho'); }
   if (ev.altKey && /^[1-9]$/.test(ev.key)) { const bs = document.querySelectorAll('nav button'); const b = bs[+ev.key - 1]; if (b) { ev.preventDefault(); b.click(); } }
 });
 
@@ -685,6 +735,8 @@ def generar(carpeta, servidor_id=None):
     with open(os.path.join(carpeta, "proyecto.json"), encoding="utf-8") as f:
         pr = json.load(f)
     pr = asegurar_galeria(carpeta, pr)
+    from .extraer import registros_con_mayuscula
+    registros_con_mayuscula(pr)
     try:
         from .sistema import cargar_referencia
         from .cronicas import resumen_bestiarios

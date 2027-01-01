@@ -487,6 +487,9 @@ class Modulo:
         if self.pr.get("_portada_url") and self.pr["_portada_url"].startswith("modules/"):
             manifest["media"] = [{"type": "cover", "url": self.pr["_portada_url"]}]
         manifest["styles"] = [estilos(destino)]
+        from .sistema import RAIZ
+        os.makedirs(os.path.join(destino, "scripts"), exist_ok=True); shutil.copy2(os.path.join(RAIZ, "data", "carpeta.mjs"), os.path.join(destino, "scripts", "carpeta.mjs"))
+        manifest["esmodules"] = ["scripts/carpeta.mjs"]
         with open(os.path.join(destino, "module.json"), "w", encoding="utf-8") as f:
             json.dump(manifest, f, ensure_ascii=False, indent=2)
         return manifest

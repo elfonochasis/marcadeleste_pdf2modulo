@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.19.0 && git push origin v2.19.0
+git tag v2.20.0 && git push origin v2.20.0
 ```
 
 ### Ejecutar sin compilar
@@ -308,6 +308,13 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
 - **Módulo para** (en la cabecera): *Aventuras*, *Crónicas* o **los dos reglamentos** (un módulo para cada uno, ver más abajo).
   **Ctrl+S** guarda, **/** busca en la pestaña y **Alt+1…9** cambia de pestaña. El botón Guardar avisa de los cambios sin guardar; el navegador guarda
   un borrador cada 15 s y, si se cierra con cambios pendientes, los ofrece al volver a abrir el editor.
+- **Deshacer y rehacer** (los botones de arriba, Ctrl+Z y Ctrl+Y): en fichas, objetos, tablas y tesoros se vuelve atrás paso a paso (cada botón pulsado es
+  un paso; al escribir, cada pausa). Si el cambio deshecho está en otra pestaña, el editor va a ella. Dentro de un campo de texto, Ctrl+Z deshace lo escrito en
+  ese campo; en el diario, lo del diario. La historia dura mientras el editor está abierto.
+- **Duplicar, quitar y reordenar**: cada ficha, objeto, tabla y tesoro tiene abajo las flechas para subirlo o bajarlo en su lista, «Duplicar» y «Quitar».
+  También los ataques de una ficha, los objetos de valor de un tesoro y las filas de una tabla.
+- Los nombres de los registros (objetos de valor, filas de tabla, ataques, objetos, tablas, tesoros) empiezan por mayúscula: se corrige al salir del campo,
+  al abrir un proyecto antiguo y al construir.
 - **El PDF al lado**: al desplegar una ficha, un objeto, una tabla o un tesoro, a la derecha se abre su página del PDF con el punto del que salió señalado
   y ampliado. Sigue a la fila en la que trabajas; tiene flechas para pasar de página, «Acercar» para ver la página entera y se cierra con la ✕ o Esc
   (cerrado, vuelve a abrirse con el botón de página de cualquier fila). En pantallas de menos de 1280 px se abre solo con ese botón, encima del editor.
@@ -402,6 +409,8 @@ Todo son propuestas: quita lo que sobre en el editor.
 - **Objetos mágicos**: también los que tienen nombre propio («Espada de Khaboras») y los de una enumeración («una poción de volar y otra de fuerza»). Los ataques de las
   fichas de 3.5 y 5e («gran maza +8») no son objetos.
 - **Tesoros**: una lista de monedas, gemas y joyas es un solo tesoro con su total. Los precios de tiendas y posadas no cuentan.
+- El módulo tiene **una sola carpeta de compendios** en Foundry, con el título de la aventura. Si al reconstruirlo con un compendio más (o con otro
+  título) Foundry crea una segunda carpeta con el mismo nombre, el propio módulo la junta con la primera al abrir el mundo (como narrador).
 - Cada registro de **tesoros, objetos de valor, objetos y tablas** empieza por mayúscula («joya pectoral representando un águila» → «Joya pectoral…»).
   Los dados y las monedas («1d4 lobos», «mo») se dejan como están.
 

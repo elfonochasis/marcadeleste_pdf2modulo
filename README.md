@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.17.0 && git push origin v2.17.0
+git tag v2.18.0 && git push origin v2.18.0
 ```
 
 ### Ejecutar sin compilar
@@ -308,7 +308,12 @@ La extracción es automática y conviene echarle un vistazo. **`revision.html`**
 - **Módulo para** (en la cabecera): *Aventuras*, *Crónicas* o **los dos reglamentos** (un módulo para cada uno, ver más abajo).
   **Ctrl+S** guarda, **/** busca en la pestaña y **Alt+1…9** cambia de pestaña. El botón Guardar avisa de los cambios sin guardar; el navegador guarda
   un borrador cada 15 s y, si se cierra con cambios pendientes, los ofrece al volver a abrir el editor.
-- **Comprobar con el PDF** (en PNJ y criaturas): pasa las fichas de una en una con la página al lado; las comprobadas quedan marcadas.
+- **El PDF al lado**: al desplegar una ficha, un objeto, una tabla o un tesoro, a la derecha se abre su página del PDF con el punto del que salió señalado
+  y ampliado. Sigue a la fila en la que trabajas; tiene flechas para pasar de página, «Acercar» para ver la página entera y se cierra con la ✕ o Esc
+  (cerrado, vuelve a abrirse con el botón de página de cualquier fila). En pantallas de menos de 1280 px se abre solo con ese botón, encima del editor.
+  Hace falta abrir el editor desde la interfaz y que el PDF siga en su sitio. Si el texto no se localiza (tablas muy partidas, páginas sin OCR guardado)
+  se enseña la página sin señalar.
+- **Comprobar con el PDF** (en PNJ y criaturas): pasa las fichas de una en una con la página al lado y la ficha señalada; las comprobadas quedan marcadas.
 - **PNJ y criaturas**: buscador y filtros (nuevas, en el sistema, en el bestiario de Crónicas, PNJ, criaturas, excluidas, sin retrato, sin comprobar), abrir/cerrar todas.
   Cada ficha tiene los datos **comunes** (nombre, DG, PG, movimiento, moral, PX, tesoro, ataques, conjuros, especial) y **un panel por reglamento**
   con lo que cambia entre ellos:

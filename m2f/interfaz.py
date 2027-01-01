@@ -396,6 +396,12 @@ class Manejador(BaseHTTPRequestHandler):
                     return self._archivo(laminas.pagina(pdf, int(partes[3]), os.path.join(c, ".paginas"), urllib.parse.parse_qs(u.query).get("ancho", ["1100"])[0]))
                 except ValueError:
                     return self.send_error(404)
+            if partes[:2] == ["api", "donde"] and len(partes) == 4 and partes[3].isdigit():      # el punto de la página del que salió una ficha, un objeto…
+                c = self._carpeta(partes[2])
+                pdf = c and informe.pdf_de(c, _leer(os.path.join(c, "proyecto.json")))
+                if not pdf:
+                    return self._json({"error": "No se encuentra el PDF del proyecto"}, 404)
+                return self._json(laminas.donde(pdf, int(partes[3]), urllib.parse.parse_qs(u.query).get("t", [""])[0][:3000], ex._dir_cache(c)))
             if partes[0] == "editor" and len(partes) >= 2:
                 c = self._carpeta(partes[1])
                 if not c or not os.path.exists(os.path.join(c, "proyecto.json")):

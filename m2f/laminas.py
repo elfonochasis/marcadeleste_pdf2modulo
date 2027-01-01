@@ -320,3 +320,80 @@ def unir(assets, piezas, fondo="#ffffff"):
             a, b = round((x - x0) * k), round((y - y0) * k); c, d = round((x + w - x0) * k), round((y + h - y0) * k)      # bordes redondeados: sin rendijas
             im = im.resize((max(1, c - a), max(1, d - b)), Image.LANCZOS); lienzo.paste(im, (a, b), im)
     return _nueva(lienzo, assets, "mapa-unido", MAX_UNION)
+
+
+# ---------------------------------------------------------------- ¿en qué punto de la página está este texto?
+_sin_tildes = lambda t: re.findall(r"[a-z0-9]+", __import__("unicodedata").normalize("NFD", t or "").encode("ascii", "ignore").decode().lower())  # noqa: E731
+_claves = {}
+
+
+def _palabras(pdf, n, cache):
+    """Palabras de la página `n` con su sitio: [(palabra, x0, y0, x1, y1, bloque)], y el tamaño de la página. Las de la capa de texto o,
+    si la página se leyó por OCR, las líneas que guardó la extracción (cada palabra, en su parte proporcional de la línea)."""
+    import pymupdf
+    with pymupdf.open(pdf) as d:
+        if not 1 <= n <= len(d):
+            return [], (1, 1)
+        p = d[n - 1]; tam = (p.rect.width, p.rect.height)
+        pal = [(t, *w[:4], w[5]) for w in p.get_text("words") for t in _sin_tildes(w[4])]
+    if len(pal) < 40 and cache and os.path.isdir(cache):
+        import hashlib, json
+        k = (pdf, os.path.getmtime(pdf))
+        if k not in _claves:
+            with open(pdf, "rb") as f:
+                _claves[k] = hashlib.md5(f.read()).hexdigest()[:12]      # la misma clave con la que pdfdoc guarda el OCR
+        try:
+            with open(os.path.join(cache, f"{_claves[k]}-p{n}-2.json"), encoding="utf-8") as f:
+                lineas = json.load(f)
+        except (OSError, ValueError):
+            lineas = []
+        for i, l in enumerate(lineas):
+            largo = max(1, len(l["texto"]))
+            for m in re.finditer(r"\S+", l["texto"]):
+                x0, x1 = (l["x0"] + (l["x1"] - l["x0"]) * c / largo for c in m.span())
+                pal += [(t, x0, l["y0"], x1, l["y1"], ("ocr", l.get("col", 0), i // 400)) for t in _sin_tildes(m.group())]
+    return pal, tam
+
+
+def _alinear(tokens, pal):
+    """Índices de `pal` que siguen, en orden y con algún salto, a `tokens` (palabras cortadas con guion, letras que el PDF trae de otra manera…)."""
+    donde = {}
+    for i, w in enumerate(pal):
+        donde.setdefault(w[0], []).append(i)
+    mejor = []
+    for k in range(min(4, len(tokens))):          # puede que las primeras palabras no estén tal cual
+        for i in donde.get(tokens[k], []):
+            j, hechos = i, []
+            for t in tokens[k:]:
+                q = next((q for q in range(j, min(j + 8, len(pal))) if pal[q][0] == t), None)
+                if q is not None:
+                    hechos.append(q); j = q + 1
+            if len(hechos) > len(mejor):
+                mejor = hechos
+    return mejor if len(mejor) >= max(2, 0.5 * len(tokens)) else []
+
+
+def donde(pdf, n, texto, cache=None):
+    """Dónde está `texto` en la página `n` (o, si no, en la siguiente o la anterior). → {"pag", "zonas": [[x, y, ancho, alto], …]} en
+    fracciones de la página, una zona por bloque de texto; sin zonas si no se encuentra."""
+    tokens = _sin_tildes(re.sub(r"^Citada en la pág\. \d+: ", "", texto or ""))[:220]
+    if len(tokens) >= 2:
+        for m in (n, n + 1, n - 1):
+            pal, (ancho, alto) = _palabras(pdf, m, cache)
+            hechos = _alinear(tokens, pal)
+            if not hechos:
+                continue
+            cajas = {}
+            for q in range(hechos[0], hechos[-1] + 1):      # con lo que queda entre medias: es un trozo seguido
+                _, x0, y0, x1, y1, b = pal[q]
+                c = cajas.setdefault(b, [x0, y0, x1, y1]); c[:] = [min(c[0], x0), min(c[1], y0), max(c[2], x1), max(c[3], y1)]
+            zonas = []
+            for c in sorted(cajas.values(), key=lambda c: (c[1], c[0])):      # renglones seguidos de una misma columna (hay PDF con un bloque por renglón) → una zona
+                z = next((z for z in zonas if c[1] - z[3] < 0.8 * (c[3] - c[1]) and min(c[2], z[2]) - max(c[0], z[0]) > 0.3 * min(c[2] - c[0], z[2] - z[0])), None)
+                if z:
+                    z[:] = [min(z[0], c[0]), min(z[1], c[1]), max(z[2], c[2]), max(z[3], c[3])]
+                else:
+                    zonas.append(list(c))
+            r = lambda v: round(max(0, min(1, v)), 4)  # noqa: E731
+            return {"pag": m, "zonas": [[r(x0 / ancho), r(y0 / alto), r((x1 - x0) / ancho), r((y1 - y0) / alto)] for x0, y0, x1, y1 in zonas]}
+    return {"pag": n, "zonas": []}

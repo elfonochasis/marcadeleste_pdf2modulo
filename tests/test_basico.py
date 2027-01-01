@@ -164,6 +164,27 @@ class Revision(unittest.TestCase):
             e.retratos(A, I, "")
         self.assertEqual({a["datos"]["nombre"]: a["retrato"] for a in A if a.get("retrato")}, {"Kjindar, kenku": "kenku"})
 
+    def test_donde_esta_en_la_pagina(self):
+        import hashlib, json, tempfile, pymupdf
+        from m2f import laminas
+        with tempfile.TemporaryDirectory() as t:
+            pdf = os.path.join(t, "a.pdf"); d = pymupdf.open(); p = d.new_page(width=600, height=800)
+            p.insert_textbox((40, 60, 280, 300), "La sala está vacía. Nada de interés por aquí, salvo polvo y telarañas viejas.", fontsize=11)
+            p.insert_textbox((320, 400, 560, 520), "Orco jefe: CA 5, DG 3, PG 14, Ataques: 1 hacha de ba-\ntalla (1d8), Moral 9, PX 50", fontsize=11)
+            d.new_page(width=600, height=800); d.save(pdf); d.close()
+            r = laminas.donde(pdf, 1, "CA 5, DG 3, PG 14, Ataque: 1 hacha de batalla (1d8), ML 9, PX 50")      # ni el guion ni lo que la extracción normalizó lo despistan
+            self.assertEqual((r["pag"], len(r["zonas"])), (1, 1)); x, y, an, al = r["zonas"][0]
+            self.assertTrue(0.5 < x < 0.62 and 0.48 < y < 0.56 and an < 0.45 and al < 0.1, r)
+            self.assertEqual(laminas.donde(pdf, 2, "Orco jefe: CA 5, DG 3, PG 14")["pag"], 1)      # la página apuntada era la de al lado
+            self.assertEqual(laminas.donde(pdf, 1, "Un dragón rojo duerme sobre su tesoro"), {"pag": 1, "zonas": []}); self.assertEqual(laminas.donde(pdf, 99, "CA 5, DG 3")["zonas"], [])
+            # página leída por OCR: sirven las líneas que guardó la extracción
+            with open(pdf, "rb") as f:
+                clave = hashlib.md5(f.read()).hexdigest()[:12]
+            with open(os.path.join(t, f"{clave}-p2-2.json"), "w", encoding="utf-8") as f:
+                json.dump([{"pag": 2, "x0": 50, "y0": 100 + 14 * i, "x1": 290, "y1": 112 + 14 * i, "texto": x, "tam": 10, "fuente": "OCR", "ocr": True, "col": 0} for i, x in enumerate(["Título de la sala", "Goblin: CA 6, DG 1, PG 4,", "Ataques: 1 lanza (1d6)"])], f)
+            r = laminas.donde(pdf, 2, "Goblin: CA 6, DG 1, PG 4, Ataques: 1 lanza (1d6)", t)
+            self.assertEqual((r["pag"], len(r["zonas"])), (2, 1)); self.assertTrue(0.13 < r["zonas"][0][1] < 0.15 and r["zonas"][0][3] < 0.04, r)
+
     def test_que_es_cada_imagen(self):
         from unittest import mock
         from PIL import Image, ImageDraw

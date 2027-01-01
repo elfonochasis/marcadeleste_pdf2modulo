@@ -6,6 +6,7 @@
   y los PNJ con características (FUE 15 (+1) DES 18…), conjuros y equipo."""
 import re
 import unicodedata
+from . import efectos
 
 CLAVES = [
     ("ca", r"(?i:Clase de armadura)|CA"),
@@ -33,7 +34,7 @@ RE_CLAVE = re.compile(rf"(?:(?<=^)|(?<=[\s;,.(\[/]))(?:{_ALT})(?=\s*[:.]?\s*[\-+
 INICIO = re.compile(r"(?:^|[\s;,(])(?:CA|(?i:Clase de armadura))\s*(?::?\s*-?\d|:\s*(?:ningun[oa]|nula|[—–-]+)\s*[;,.]|:\s*Siempre\b)", re.U)
 CARACT_LARGA = re.compile(r"\b(Fuerza|Destreza|Constituci[oó]n|Inteligencia|Sabidur[ií]a|Carisma)\s*:?\s*(\d{1,2})\b(?=\s*(?:\(?[+\-−]\d|Fuerza|Destreza|Constit|Intelig|Sabidur|Carisma|$))", re.I)
 CARACT = re.compile(r"\b(FUE|DES|CON|INT|SAB|CAR)\s*:?\s*(\d{1,2})\b(?:\s*\(([+\-−]?\d)\))?(?:\s*/\s*(\d{1,2})\s*\(([+\-−]?\d)\))?")
-DADO = re.compile(r"(\d*)\s*[dD]\s*(\d+)(?:\s*([+\-−‐‑‒–—])\s*(\d+))?")
+DADO = re.compile(r"(\d*)\s*[dD]\s*(\d+)(?:\s*([+\-−‐‑‒–—])\s*(\d+)(?!\s*[dD]\s*\d|\d))?")      # «1d8 + 1d6 de fuego» no es 1d8+1
 CLASES_TS = [
     (r"gue|g\b|guerrero", "Guerrero", "F"), (r"lad|l\b|ladr", "Ladrón", "F"), (r"mag|m\b|mago", "Mago", "M"), (r"cl[eé]|c\b|cl[ée]rigo", "Clérigo", "M"),
     (r"elf|e\b|elfo", "Elfo", "M"), (r"ena|enano|d\b", "Enano", "F"), (r"med|h\b|hal|mediano", "Halfling", "F"), (r"dru|druida", "Druida", "M"),
@@ -207,7 +208,7 @@ def _ataques(atq, dano, ba):
     out = []
     # «1 x arco (1d6)», «2 zarpazos (1d8/1d8) o mordedura (1d4)», «Espada flamígera (1d8+1/1d6 fuego)»
     fuente = atq if DADO.search(atq) else dano
-    for m in re.finditer(r"(?:(\d+)\s*(?:x|×)?\s*)?([A-Za-zÁÉÍÓÚáéíóúñü][^,;()/]*?)\s*\((\s*\d*\s*[dD]\d+[^)]*)\)", fuente):
+    for m in re.finditer(r"(?:\b[yo]\s+)?(?:(\d+)\s*(?:x|×)?\s*)?([A-Za-zÁÉÍÓÚáéíóúñü][^,;()/]*?)\s*\((\s*\d*\s*[dD]\d+[^)]*)\)", fuente):
         nombre = m.group(2).strip(" ,.")
         if re.match(r"(?:aunque|uno|una|pero|si|que|cuando|m[aá]s|salvo|excepto)\b", nombre, re.I):
             # «2 x cimitarra doble, aunque puede sustituir uno por… (2d4)»: el arma es lo que va antes de la coma
@@ -348,7 +349,7 @@ def analizar(texto, nombre="", previo=""):
         "nombre": nom, "numero": num or c.get("num", ""),
         "ca": ca, "ca_asc": ca_asc, "dg": n, "caras": caras, "dg_bonus": bon, "pg": pg,
         "mov": _int(mov_t, 9) or 9, "mov_texto": mov_t,
-        "ataques": [list(a) for a in _ataques(c.get("atq"), c.get("dano"), ba)],
+        "ataques": efectos.de_ataques(_ataques(c.get("atq"), c.get("dano"), ba), c.get("atq"), c.get("dano"), c.get("esp"), texto),
         "ba": ba, "ts_clase": clase, "ts_nivel": nivel, "ts_cat": cat, "ts_texto": ts_txt,
         "moral": max(2, min(12, _int(c.get("ml"), 12 if re.search(r"n/?a|—|-|fanát", c.get("ml", "") or "", re.I) else 8) or 8)),
         "tesoro": (c.get("vt") or "").strip(" .;"), "alineamiento": _al(c.get("al")),
@@ -622,6 +623,15 @@ def extraer(parrafos, secciones_de, conocidos=None):
         # descripción: párrafos entre el título y la ficha (si pertenecen a esta criatura)
         desc = [q for q in bloque_prev if not CARACT.search(q)]
         d["descripcion"] = desc[-6:] if (k >= 0 and parrafos[k].tipo == "titulo") else []
+        despues = []                                    # «Mordedura agonizante: TS contra venenos…» suele ir justo debajo de la ficha
+        for q in parrafos[max(idx) + 1:max(idx) + 3]:
+            if q.tipo != "texto" or len(q.texto) > 700 or "dg" in trocear(q.texto):
+                break
+            despues.append(q.texto)
+        d["ataques"] = efectos.completar(d["ataques"], despues + d["descripcion"])
+        for at in d["ataques"]:
+            for e in at[3] if len(at) > 3 else []:
+                e.pop("provisional", None)
         usados.update(idx)
         out.append((d, sorted({orig[j] for j in idx})))
     return out

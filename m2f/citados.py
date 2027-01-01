@@ -132,7 +132,7 @@ def sin_datos(a, numero, frase, pag):
 def _del_bestiario(v):
     doc = v["e"]["doc"]; s = doc["system"]; hd = s.get("hd") or {}; ac = s.get("ac") or {}
     mv = re.match(r"([A-Za-zÁÉÍÓÚáéíóú]+)\s*(\d+)", str(s.get("saveText") or "")); ca = ac.get("value") if isinstance(ac.get("value"), int) else 9
-    at = [[i["name"], (i["system"].get("damage") or "1d6"), ""] for i in doc.get("items") or [] if i.get("type") in ("weapon", "attack", "npcAttack") and isinstance(i.get("system"), dict)]
+    at = [[i["name"], (i["system"].get("damage") or "1d6"), ""] + ([i["system"]["extras"]] if i["system"].get("extras") else []) for i in doc.get("items") or [] if i.get("type") in ("weapon", "attack", "npcAttack") and isinstance(i.get("system"), dict)]
     d = {"nombre": re.sub(r"\s*\(\d*d?\d+[^)]*\)$", "", doc["name"]), "numero": v["numero"], "ca": ca, "ca_asc": 19 - ca, "dg": hd.get("count") or 1, "caras": hd.get("faces") or 8, "dg_bonus": hd.get("bonus") or 0,
          "pg": (s.get("hp") or {}).get("max") or 4, "mov": s.get("movement") if isinstance(s.get("movement"), int) else 9, "mov_texto": s.get("movementText") or "", "ataques": at, "ba": s.get("ba") or 0, "ts_clase": "Guerrero",
          "ts_nivel": int(mv.group(2)) if mv else max(1, hd.get("count") or 1), "ts_cat": s.get("saveCat") or "F", "ts_texto": s.get("saveText") or "", "moral": s.get("morale") or 8, "tesoro": s.get("treasure") or "",

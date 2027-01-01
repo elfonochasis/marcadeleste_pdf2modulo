@@ -1,5 +1,6 @@
 """Generación de los documentos de Foundry (v13/v14, sistema «marca-del-este») y del módulo con sus compendios."""
 import math, copy, hashlib, html, json, os, re, shutil, zipfile
+from . import efectos
 from .externos import binario, ejecutar
 from .fichas import gsave, SK, norm
 
@@ -67,6 +68,12 @@ def origen_mapa(sc, cuad):
     return math.ceil(pad * sc["width"] / g) * g + dx, math.ceil(pad * sc["height"] / g) * g + dy
 
 
+# Campos que el sistema tiene (module/data-models.mjs) aunque ningún documento de sus compendios los traiga: la plantilla, que sale de
+# esos documentos, no los conoce, y sin esto se perdían con el aviso de que «el sistema ya no tiene el campo».
+EN_EL_SISTEMA = {"Item.weapon": ("magic", "mastery", "extras"), "Actor.npc": ("hireling", "role", "loyalty", "wage", "employer"),
+                 "Item.equipment": ("spell", "charges"), "Item.consumable": ("spell", "charges")}
+
+
 class Modulo:
     def __init__(self, proyecto, ref=None):
         self.pr = proyecto
@@ -101,8 +108,13 @@ class Modulo:
         return self._por_uuid.get(uuid)
 
     def _plantilla(self, clave, datos):
-        from .sistema import con_plantilla
+        from .sistema import con_plantilla, _version_tupla
         out, descartados = con_plantilla(self.ref, clave, datos)
+        for c in EN_EL_SISTEMA.get(clave, ()):
+            if c in descartados:
+                descartados.remove(c); out[c] = datos[c]
+        if out.get("extras") and _version_tupla((self.ref.get("sistema") or {}).get("version") or "") < (0, 15, 175):
+            self.avisos_formato.add("Los efectos añadidos de los ataques (veneno, parálisis…) se ven con el sistema 0.15.175 o posterior: actualiza el sistema en Foundry")
         for c in descartados:
             self.avisos_formato.add(f"{clave}: el sistema ya no tiene el campo «{c}»")
         return out
@@ -126,12 +138,13 @@ class Modulo:
         if isinstance(d.get("salvaciones"), dict):        # editadas a mano en el editor
             saves.update({k: int(v) for k, v in d["salvaciones"].items() if k in SK and str(v).lstrip("-").isdigit() and int(v) > 0})
         items = []
-        for i, (nombre, danio, desc) in enumerate(d.get("ataques") or []):
+        for i, (nombre, danio, desc, *ef) in enumerate(d.get("ataques") or []):
             iid = mkid(_id, "atq", i, nombre)
             items.append({"_id": iid, "name": nombre[:60], "type": "weapon", "img": IMG["weapon"],
                           "system": self._plantilla("Item.weapon", {"ruleset": self.juego, "description": p(desc) if desc else "", "quantity": 1, "weight": 0, "ve": 0, "cost": 0, "damage": danio, "bonus": 0,
                                      "ranged": bool(re.search(r"arco|ballesta|honda|jabalina|dardo|cerbatana|escupitajo|proyectil|rayo", nombre, re.I)), "thrown": False, "range": "",
-                                     "equipped": True, "crit": "", "size": "", "damageType": "", "properties": "", "magic": ""}),
+                                     "equipped": True, "crit": "", "size": "", "damageType": "", "properties": "", "magic": "",
+                                     **({"extras": efectos.para_sistema(ef[0], self.juego)} if ef and ef[0] else {})}),
                           "effects": [], "folder": None, "sort": (i + 1) * 100000, "ownership": {"default": 0}, "flags": {}, "_stats": STATS,
                           "_key": f"!actors.items!{_id}.{iid}"})
         for j, o in enumerate(a.get("equipo") or []):
@@ -278,6 +291,8 @@ class Modulo:
                     "sort": 0, "ownership": {"default": PERMISO[visibilidad(self.pr, "objetos", o)]}, "flags": {SYS: {"fuente": self.pr["titulo"], "pagina": o.get("pag"), **({"origen": o["uuid_ref"]} if o.get("uuid_ref") else {})}},
                     "_stats": STATS, "_key": f"!items!{_id}"})
         doc["system"]["ruleset"] = self.juego
+        if doc["system"].get("extras"):
+            doc["system"]["extras"] = efectos.para_sistema(doc["system"]["extras"], self.juego)
         doc["system"] = self._plantilla(f"Item.{doc['type']}", doc["system"])
         self.docs["objetos"].append(doc)
         return doc

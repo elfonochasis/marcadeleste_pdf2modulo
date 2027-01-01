@@ -1,6 +1,7 @@
 """Comprueba y repara el proyecto antes de construir: campos que faltan, valores imposibles, imágenes perdidas, fórmulas de dados…
 Los problemas leves se corrigen y se avisan; los graves detienen la construcción con un mensaje claro."""
 import os, re
+from . import efectos
 
 DADO = re.compile(r"^\s*\d*d\d+(?:\s*[+\-]\s*\d+)?(?:\s*[+\-]\s*\d*d\d+)*\s*$", re.I)
 ID_MODULO = re.compile(r"^[a-z0-9][a-z0-9\-_]*$")
@@ -56,7 +57,8 @@ def validar(pr, carpeta):
             n, dmg = str(at[0])[:60] or "Ataque", str(at[1]).replace(" ", "")
             if not DADO.match(dmg):
                 av(f"actor «{nom}»: daño «{dmg}» de «{n}» no es una fórmula válida; se usa 1d6"); dmg = "1d6"
-            ataques.append([n, dmg, at[2] if len(at) > 2 else ""])
+            ef = efectos.limpios(at[3]) if len(at) > 3 else []
+            ataques.append([n, dmg, at[2] if len(at) > 2 else ""] + ([ef] if ef else []))
         d["ataques"] = ataques
         a["datos"] = d
         if a.get("carpeta") not in ("PNJ", "Criaturas"):

@@ -1,5 +1,5 @@
 """Pruebas de regresión de los analizadores (sin PDF). Ejecuta: python3 -m unittest discover tests"""
-import atexit, contextlib, io, json, os, re, shutil, sys, tempfile, time, unittest
+import atexit, contextlib, copy, io, json, os, re, shutil, sys, tempfile, time, unittest
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, RAIZ)
 CASA = tempfile.mkdtemp(prefix="m2f-pruebas-"); atexit.register(shutil.rmtree, CASA, ignore_errors=True)
@@ -163,6 +163,43 @@ class Revision(unittest.TestCase):
         with mock.patch.object(e, "recortar_token", return_value="t"):
             e.retratos(A, I, "")
         self.assertEqual({a["datos"]["nombre"]: a["retrato"] for a in A if a.get("retrato")}, {"Kjindar, kenku": "kenku"})
+
+    def test_efectos_de_los_ataques(self):
+        from m2f import efectos
+        from m2f.estructura import Parrafo
+        def f(*ts):
+            ps = [Parrafo("titulo", "Bicho", [], 1)] + [Parrafo("texto", t, [], 1) for t in ts]
+            return [(a[0], a[1], [(e["label"], e["damage"], e["save"]) for e in (a[3] if len(a) > 3 else [])]) for a in fichas.extraer(ps, lambda i: "S")[0][0]["ataques"]]
+        # en la línea del ataque, con su salvación; el veneno paralizante es parálisis, como en el sistema
+        self.assertEqual(f("CA: 6; DG: 2; PG: 9; Ataques: 2 garras (1d3/1d3), 1 mordisco (1d3 + parálisis); Salvación: G2; Moral: 9"), [("Garras 1", "1d3", []), ("Garras 2", "1d3", []), ("Mordisco", "1d3", [("Parálisis", "", "paralisis")])])
+        self.assertEqual(f("CA 9 [10], DG 1, At 1 x mordisco (Veneno), BA +2, GAC0 19, MV 16m, S G1, M 7, AL Neutral, PX 6", "Mordedura agonizante: TS contra Venenos. El dolor dura 1d10 días."), [("Mordisco", "1d6", [("Veneno", "", "veneno")])])
+        self.assertEqual(f("CA 5; DG 3; Ataques: 1 aguijón (1d4 + veneno paralizante); TS G3; ML 8")[0][2], [("Parálisis", "", "paralisis")])
+        # daño añadido con su tipo; «1d8 + 1d6» ya no se lee como 1d8+1, y el aliento es otro ataque
+        self.assertEqual(f("CA 3; DG 5; Ataques: 1 espada flamígera (1d8 + 1d6 fuego); TS G5; ML 9"), [("Espada flamígera", "1d8", [("Fuego", "1d6", "")])])
+        self.assertEqual(f("CA 2; DG 8; Ataques: 1 mordisco (2d8) o aliento de fuego 8d6; TS G8; ML 10")[0][2], [])
+        # solo lo cuenta el texto: vale si nombra el ataque; la inmunidad o una mención suelta no
+        self.assertEqual(f("CA 5; DG 4; Ataques: 2 garras (1d4) y 1 mordisco (1d8); TS G4; ML 10. Su mordisco inocula un veneno letal: salvación contra veneno o muerte en 1d4 asaltos."),
+                         [("Garras", "1d4", []), ("Mordisco", "1d8", [("Veneno", "", "veneno")])])
+        self.assertEqual(f("CA 7; DG 3; Ataques: 1 garrote (1d6); TS G3; ML 8. Inmune al veneno. Odia el fuego y la parálisis de los necrófagos.")[0][2], [])
+        e = fichas.extraer([Parrafo("titulo", "Bicho", [], 1), Parrafo("texto", "CA 6; DG 2; Ataques: 1 mordisco (1d3); TS G2; ML 9", [], 1), Parrafo("texto", "El mordisco paraliza 2d4 asaltos si se falla una salvación contra parálisis. Mitad de nada.", [], 1)], lambda i: "S")[0][0]["ataques"][0][3][0]
+        self.assertEqual((e["save"], e["onSave"], e["effect"][:21]), ("paralisis", "negates", "El mordisco paraliza "))
+        # al sistema: Aventuras salva por categoría y Crónicas con una característica; lo que no vale se limpia
+        ef = [{"label": "Veneno", "damage": "1d6", "type": "Veneno", "save": "veneno", "onSave": "half", "effect": "x", "otro": 1}, {"label": "", "save": "magia"}, {"label": "Miedo", "save": "sab", "damage": "mucho"}, "roto"]
+        self.assertEqual([(x["save"], x["onSave"], x["damage"]) for x in efectos.para_sistema(ef, "aventuras")], [("veneno", "half", "1d6"), ("", "", "")])
+        self.assertEqual([(x["save"], x["onSave"]) for x in efectos.para_sistema(ef, "cronicas")], [("con", "half"), ("sab", "negates")]); self.assertEqual(set(efectos.limpios(ef)[0]), set(efectos.CAMPOS))
+        # armas del tesoro: solo lo que dice su texto junto al nombre
+        self.assertEqual([(x["label"], x["damage"]) for x in efectos.de_arma("Espada larga +1", "<p>Espada larga +1 flamígera: causa 1d6 adicional de daño por fuego.</p>")], [("Fuego", "1d6")])
+        self.assertEqual(efectos.de_arma("Maza +2", "dos redomas con veneno mortal y una maza +2"), []); self.assertEqual(efectos.de_arma("Daga envenenada", "una daga envenenada")[0]["save"], "veneno")
+
+    def test_registros_con_mayuscula(self):
+        from m2f.extraer import mayuscula, registros_con_mayuscula
+        for a, b in (("joya pectoral representando un águila", "Joya pectoral representando un águila"), ("«espada» de plata", "«Espada» de plata"), ("<em>ópalo</em> negro", "<em>Ópalo</em> negro"),
+                     ("1d4 lobos", "1d4 lobos"), ("d6", "d6"), ("mo", "mo"), ("2 perlas", "2 perlas"), ("Anillo", "Anillo"), ("", ""), (None, None)):
+            self.assertEqual(mayuscula(a), b)
+        pr = registros_con_mayuscula({"tesoros": [{"seccion": "cripta", "objetos": [{"que": "anillo de oro"}], "notas": ["oculto tras el altar"], "magicos": ["daga +1"]}],
+                                      "tablas": [{"nombre": "encuentros", "columna": "monstruo", "filas": [{"texto": "manada de lobos (1d6)"}, {"texto": "2d6 gnolls"}]}], "objetos": [{"doc": {"name": "poción de volar"}}]})
+        self.assertEqual((pr["tesoros"][0]["objetos"][0]["que"], pr["tesoros"][0]["notas"], pr["tesoros"][0]["magicos"], [f["texto"] for f in pr["tablas"][0]["filas"]], pr["tablas"][0]["nombre"], pr["objetos"][0]["doc"]["name"]),
+                         ("Anillo de oro", ["Oculto tras el altar"], ["daga +1"], ["Manada de lobos (1d6)", "2d6 gnolls"], "Encuentros", "Poción de volar"))      # «magicos» son claves: no se tocan
 
     def test_borra_el_repositorio_de_solo_lectura(self):
         import stat, tempfile
@@ -528,6 +565,17 @@ class Tokens(unittest.TestCase):
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True); self.assertEqual(r.stderr, ""); con, sin = json.loads(r.stdout)
         self.assertEqual((con["parte"], con["fuera"], con["dentro"], con["linea"]), (1, 0, 255, [0, 0, 0, 255])); self.assertEqual(sin["dentro"], 0)      # sin cerrar huecos se cuela
         self.assertEqual(con["borde"][:3], [0, 0, 0]); self.assertAlmostEqual(con["borde"][3], 127, delta=2)      # sin halo blanco
+
+    def test_los_efectos_llegan_al_modulo(self):
+        from m2f.foundry import Modulo
+        d = {**fichas.analizar("CA: 6; DG: 2 (9 PG); Mov: 9 m; Ataques: 2 garras (1d3/1d3), 1 mordisco (1d3 + parálisis); Salvación: G2; Moral: 9; PX: 25", "Necrófago"), "pag": 1}
+        for juego, salva in (("aventuras", "paralisis"), ("cronicas", "con")):
+            M = Modulo({"titulo": "Prueba", "id_modulo": "marca-prueba", "juego": juego}, REF); doc = M.actor({"datos": copy.deepcopy(d), "carpeta": "Criaturas"}, REF.get("clases", {}))
+            armas = [i for i in doc["items"] if i["type"] == "weapon"]
+            self.assertEqual([[(x["label"], x["save"], x["onSave"]) for x in i["system"].get("extras") or []] for i in armas], [[], [], [("Parálisis", salva, "negates")]])
+            self.assertIn("magic", armas[0]["system"]); self.assertEqual(M.avisos_formato, set())      # ni se pierden ni se avisa de campos que el sistema sí tiene
+        M = Modulo({"titulo": "Prueba", "id_modulo": "marca-prueba", "juego": "aventuras"}, {**REF, "sistema": {**REF["sistema"], "version": "0.15.100"}})
+        M.actor({"datos": copy.deepcopy(d), "carpeta": "Criaturas"}, REF.get("clases", {})); self.assertIn("0.15.175", "".join(M.avisos_formato))
 
     def test_el_token_hecho_llega_al_modulo(self):
         from m2f.foundry import Modulo

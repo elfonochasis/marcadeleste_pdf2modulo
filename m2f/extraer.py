@@ -354,6 +354,7 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             proyecto["version"] = json.load(open(previo, encoding="utf-8")).get("version", "1.0.0")
         except Exception:  # noqa: BLE001
             pass
+    registros_con_mayuscula(proyecto)
     ruta = os.path.join(salida, "proyecto.json")
     from .almacen import escribir
     escribir(ruta, proyecto, indent=1)
@@ -363,6 +364,31 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
     reproceso.anotar(salida, proyecto, **reproceso.firma(ref), ocr=ocr, imagenes=imagenes_on, pierde=None)
     reg.guardar()
     return proyecto
+
+
+def mayuscula(t):
+    """«joya pectoral representando un águila» → «Joya pectoral…». Ni los dados («d6», «1d4 lobos») ni las monedas («mo») se tocan."""
+    if not isinstance(t, str) or re.fullmatch(r"(?i)\s*(?:[mp][opec]|pp|px|pg|dg|ca|n/a)\.?\s*", t):
+        return t
+    m = re.match(r"((?:<[^>]+>|[\s«\"'“‘(\[¡¿*•·–—-])*)([a-záéíóúüñ])(?!\d)", t)
+    return t[:m.start(2)] + m.group(2).upper() + t[m.end(2):] if m else t
+
+
+def registros_con_mayuscula(pr):
+    """Cada registro de tesoros, objetos de valor, objetos y tablas empieza por mayúscula (al final: por dentro se comparan en minúsculas)."""
+    for t in pr.get("tesoros") or []:
+        t["seccion"] = mayuscula(t.get("seccion"))
+        for o in t.get("objetos") or []:
+            o["que"] = mayuscula(o.get("que"))
+        t["notas"] = [mayuscula(x) for x in t.get("notas") or []]      # «magicos» no: son las claves de sus objetos
+    for t in pr.get("tablas") or []:
+        t["nombre"], t["columna"] = mayuscula(t.get("nombre")), mayuscula(t.get("columna"))
+        for f in t.get("filas") or []:
+            f["texto"] = mayuscula(f.get("texto"))
+    for o in pr.get("objetos") or []:
+        if isinstance(o.get("doc"), dict):
+            o["doc"]["name"] = mayuscula(o["doc"].get("name"))
+    return pr
 
 
 def _misma_ficha(a, b):

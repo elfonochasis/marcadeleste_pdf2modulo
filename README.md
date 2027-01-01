@@ -15,7 +15,7 @@ El módulo trae estos compendios:
 |---|---|
 | **Aventura (importar todo)** | Un documento *Aventura*: un clic en «Importar» y lo crea todo en el mundo, con carpetas. |
 | **Diarios** | El texto del módulo, una página por capítulo, con el texto para leer en voz alta destacado, las tablas, las ilustraciones y enlaces a los PNJ, criaturas, objetos, tablas y mapas. Un segundo diario reúne las ilustraciones y mapas para enseñarlos a los jugadores. |
-| **PNJ y criaturas** | Una ficha `npc` del sistema por cada bloque de estadísticas (CA, DG, PG, BA, movimiento, ataques con su daño, salvaciones según clase y nivel, moral, tesoro, alineamiento, PX). Los PNJ llevan su equipo, sus características y sus conjuros enlazados al compendio del sistema. |
+| **PNJ y criaturas** | Una ficha `npc` del sistema por cada bloque de estadísticas (CA, DG, PG, BA, movimiento, ataques con su daño y sus efectos añadidos (veneno, parálisis…), salvaciones según clase y nivel, moral, tesoro, alineamiento, PX). Los PNJ llevan su equipo, sus características y sus conjuros enlazados al compendio del sistema. |
 | **Objetos** | Armas y armaduras mágicas (`espada larga +2` → copia de la *Espada larga* del sistema con +2), objetos mágicos del compendio del sistema (*Bastón de Luz*, *Anillo de Protección +1*…) y pociones, pergaminos, varitas… que se citan en el texto. |
 | **Tablas aleatorias** | Rumores, encuentros aleatorios, ofertas… Las tablas de varias columnas se separan en una tabla por columna. Los resultados que nombran una criatura del módulo o del bestiario del sistema se enlazan con su ficha. |
 | **Escenas y mapas** | Una escena por cada mapa detectado. Si el plano tiene cuadrícula dibujada, se escala para que la casilla mida 100 px. Lleva **pines de zona** (las notas «3. Almacén…» que abren su página del diario) y los **tokens de los encuentros** ya colocados y ocultos. |
@@ -203,7 +203,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.18.1 && git push origin v2.18.1
+git tag v2.19.0 && git push origin v2.19.0
 ```
 
 ### Ejecutar sin compilar
@@ -393,9 +393,17 @@ Todo son propuestas: quita lo que sobre en el editor.
   (no un paisaje ni un objeto). Ante la duda se queda sin retrato, y lo eliges tú.
 - **Personajes con nombre** sin ficha: los que el texto trata como personas (tienen oficio o familia, hablan, actúan). Salen con los valores de una persona corriente y lo
   que se cuenta de ellos.
+- **Efectos añadidos de un ataque** (veneno, parálisis, petrificación, enfermedad, drenaje de energía, o daño extra de fuego, ácido, frío o electricidad):
+  «mordisco (1d6 + veneno)», «1d8 + 1d6 de fuego», o una frase de la ficha que nombre el ataque («su mordisco paraliza…»). Cada ataque lleva los suyos con la
+  salvación que le toca (la de veneno o la de parálisis, o la que diga el texto), el daño extra si viene junto al efecto y las frases de la ficha que lo explican.
+  En el módulo son los **efectos añadidos** del arma (sistema 0.15.175 o posterior): al tirar el daño sale una tarjeta por efecto, con su salvación. En Crónicas,
+  veneno y parálisis se salvan con CON. Se editan bajo cada ataque con «+ Efecto». Un arma del tesoro lleva el suyo si su texto lo dice junto al nombre
+  («espada +1 flamígera: 1d6 adicional de fuego») o si se llama envenenada. No se supone nada: sin mención clara, el ataque queda sin efecto.
 - **Objetos mágicos**: también los que tienen nombre propio («Espada de Khaboras») y los de una enumeración («una poción de volar y otra de fuerza»). Los ataques de las
   fichas de 3.5 y 5e («gran maza +8») no son objetos.
 - **Tesoros**: una lista de monedas, gemas y joyas es un solo tesoro con su total. Los precios de tiendas y posadas no cuentan.
+- Cada registro de **tesoros, objetos de valor, objetos y tablas** empieza por mayúscula («joya pectoral representando un águila» → «Joya pectoral…»).
+  Los dados y las monedas («1d4 lobos», «mo») se dejan como están.
 
 - Lo que sale en una tabla de encuentros y no tiene ficha ni en el módulo ni en el compendio («5d10 pirañas») se propone con valores de relleno: ponle los suyos.
 

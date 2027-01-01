@@ -273,12 +273,13 @@ def preguntar(c, pr, progreso=print):
 def aplicar(pr, r, ref, modelo):
     """Añade lo que falta y deja sin marcar lo que sobra. → {añadidos, quitados}"""
     from . import citados, enriquecer, objetos
+    from .extraer import mayuscula
     juego = pr.get("juego") or "aventuras"; bes = citados.bestiario(ref, juego); cat = objetos.Catalogo(ref, juego); marca = f"({modelo})"; pars = r["pars"]; mas, menos = [], []
     hay = [(("objeto" if t == "objeto" else "actor"), _raices(n)) for t, n in _detectado(pr)]; frases = [" ".join(norm(t.get("frase") or "").split()) for t in pr.get("tesoros") or []]
     for x in r["faltan"]:
         n, p = x["nombre"].strip(" .,;:«»\"'"), pars[x["i"]]; frase = objetos._frase(p.texto, *_donde(p.texto, x["cita"]))[:400]; ap = {"ia": True, "nuevo": True, "por": f"Lo ha encontrado el modelo {marca}"}
         if x["tipo"] == "tesoro":
-            mon, objs, notas = enriquecer.tesoro_de_frase(frase); llana = " ".join(norm(frase).split())
+            mon, objs, notas = enriquecer.tesoro_de_frase(frase); objs = [{**o, "que": mayuscula(o.get("que"))} for o in objs]; llana = " ".join(norm(frase).split())
             if (mon or any(o.get("valor") for o in objs)) and not any(llana[:60] in f or f[:60] and f[:60] in llana for f in frases):
                 frases.append(llana); mas.append("tesoro")
                 pr.setdefault("tesoros", []).append({"seccion": "", "pag": p.pag, "frase": frase, "monedas": mon, "objetos": objs, "notas": notas, "valor_mo": enriquecer.valor_tesoro(mon, objs), "origen": "texto", "incluir": True, "magicos": [], "aprendido": ap})

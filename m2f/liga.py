@@ -552,7 +552,7 @@ def tesoros(pr, secs, crs, rama, P=SERIE, quitadas=()):
             continue
         from .enriquecer import OTRAS_MONEDAS
         mo = int(_en_mo(fr, P)[0]) if set(t.get("monedas") or {}) & set(OTRAS_MONEDAS) else int(t.get("valor_mo") or 0)
-        que = [f"{o['cantidad']} {o['que']}" if (o.get("cantidad") or 1) != 1 else o["que"] for o in t.get("objetos") or [] if o.get("valor") or o.get("tipo") in ("gema", "joya", "arte")]
+        que = [f"{o['cantidad']} {o['que'][:1].lower()}{o['que'][1:]}" if (o.get("cantidad") or 1) != 1 else o["que"] for o in t.get("objetos") or [] if o.get("valor") or o.get("tipo") in ("gema", "joya", "arte")]
         if t.get("monedas"):
             que.append(", ".join(f"{v} monedas de {k}" if k in ("oro", "plata", "cobre", "electro", "platino") else f"{v} {k}{'' if v == 1 else 'es' if k[-1] not in 'aeiou' else 's'}" for k, v in t["monedas"].items()))
         if not (que or mo):

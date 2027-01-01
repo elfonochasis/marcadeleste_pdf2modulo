@@ -2,6 +2,7 @@
 («Bastón de Luz», «anillo de protección +1»), pociones, pergaminos, varitas… y el equipo de los PNJ.
 Se enlazan con los objetos del sistema (data/referencia.json) cuando existen; si no, se crean desde el texto."""
 import copy, re
+from . import efectos
 from .fichas import norm, DADO
 
 ARMAS = {"espada": "1d8", "espadon": "1d10", "mandoble": "1d10", "daga": "1d4", "puñal": "1d4", "cuchillo": "1d4", "hacha": "1d6", "lanza": "1d6", "arco": "1d6",
@@ -108,6 +109,8 @@ def _nuevo(tipo, nombre, juego, desc, extra=None):
         tipo = "equipment"
         sis.update({"equipped": False, "acBonus": 0, "saveBonus": 0, "abilityMods": [], "spell": "", "charges": {"enabled": False, "value": 0, "max": 0}})
     sis.update(extra or {})
+    if tipo == "weapon" and efectos.de_arma(nombre, desc):
+        sis["extras"] = efectos.de_arma(nombre, desc)
     return {"name": nombre, "type": tipo, "system": sis}
 
 
@@ -138,6 +141,8 @@ def construir(cat, texto_obj, desc, bonus=None, danio=None):
                 s["bonus"] = bonus; s["properties"] = ", ".join(x for x in [s.get("properties"), "Mágica"] if x); s["magic"] = f"+{bonus}"
                 if danio:
                     s["damage"] = danio
+                if efectos.de_arma(doc["name"], desc):
+                    s["extras"] = (s.get("extras") or []) + efectos.de_arma(doc["name"], desc)
             else:
                 s["acBonus"] = (s.get("acBonus") or 0) + bonus
             s["description"] = desc + (s.get("description") or "")

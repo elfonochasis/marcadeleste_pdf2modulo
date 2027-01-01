@@ -1,5 +1,6 @@
 """Proyecto (proyecto.json + assets/) → módulo de Foundry con compendios: diarios, PNJ y criaturas, objetos, tablas, escenas y una Aventura para importarlo todo."""
 import html, json, os, re
+from . import efectos
 from PIL import Image
 from .foundry import Modulo, compilar, empaquetar, esc, mkid, visibilidad
 from .fichas import norm, partir_relato
@@ -76,7 +77,7 @@ def _ficha_html(a, texto, numero):
            ("Mov.", s.get("movementText") or s.get("movement")), ("TS", s.get("saveText")), ("Moral", s.get("morale")), ("PX", s.get("xp"))]
     val = [(k, re.sub(r"\s*metros?\b", " m", str(v))[:22]) for k, v in val if v not in (None, "")]
     tabla = "<table><thead><tr>" + "".join(f"<th>{k}</th>" for k, _ in val) + "</tr></thead><tbody><tr>" + "".join(f"<td>{esc(v)}</td>" for _, v in val) + "</tr></tbody></table>"
-    at = [f"{esc(i['name'])} {tirables(esc(i['system'].get('damage') or ''))}".strip() for i in doc.get("items") or [] if i.get("type") == "weapon" and (i.get("flags") or {}) == {}]
+    at = [f"{esc(i['name'])} {tirables(esc(i['system'].get('damage') or ''))}".strip() + (f" + {esc(efectos.texto(i['system']['extras']))}" if i["system"].get("extras") else "") for i in doc.get("items") or [] if i.get("type") == "weapon" and (i.get("flags") or {}) == {}]
     ataques = f"<p><strong>Ataques:</strong> {', '.join(at)}.</p>" if at else ""
     otros = "".join(f"<p><strong>{k}:</strong> {tirables(esc(str(v)))}.</p>" for k, v in (("Tesoro", s.get("treasure")), ("Alineamiento", s.get("alignment"))) if v and not re.fullmatch(r"(?i)\s*(?:ningun[oa]|nada|[—-]+)\s*", str(v)))
     return f"<section class=\"marca-ficha\">{cab}{tabla}{ataques}{otros}" + (f"<p class=\"marca-original\"><em>{esc(texto)}</em></p>" if texto else "") + "</section>"

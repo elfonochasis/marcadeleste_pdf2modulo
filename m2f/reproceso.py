@@ -125,6 +125,8 @@ def _lista(tipo, base, mio, nuevo):
                 y = {**y, "tipo": "mapa"}                   # ha trabajado en él (pines, muros, cuadrícula…): sigue siendo un mapa
             if tipo == "imagenes" and re.match(r"(?:Ilustración|Página|Mapa) \(?(?:pág\. )?\d+\)?$", x.get("nombre") or ""):
                 y = {**y, "nombre": n[mn[k]].get("nombre")}
+            if tipo == "actores" and not base and n[mn[k]]["datos"].get("ataques") and [a[:2] for a in x["datos"].get("ataques") or []] == [a[:2] for a in n[mn[k]]["datos"].get("ataques") or []] and not any(len(a) > 3 for a in x["datos"].get("ataques") or []):
+                y = {**y, "datos": {**y["datos"], "ataques": copy.deepcopy(n[mn[k]]["datos"]["ataques"])}}      # los mismos ataques, ahora con sus efectos
             if tipo == "actores" and x.get("retrato_cambiado"):
                 y = {**y, **{q: x.get(q) for q in ("retrato", "token", "recorte", "token_hecho") if q in x}}
             out[mn[k]] = y
@@ -231,7 +233,8 @@ def fundir(base, mio, nuevo):
 
 # ---------------------------------------------------------------- ¿es mejor?
 MEDIDAS = [("fichas", "ficha", "fichas"), ("conjuros", "conjuro enlazado", "conjuros enlazados"), ("objetos", "objeto", "objetos"), ("tablas", "tabla", "tablas"), ("completas", "tabla sin huecos", "tablas sin huecos"), ("tesoros", "tesoro", "tesoros"),
-           ("mapas", "mapa", "mapas"), ("pines", "pin", "pines"), ("retratos", "retrato", "retratos"), ("imagenes", "imagen", "imágenes")]
+           ("mapas", "mapa", "mapas"), ("pines", "pin", "pines"), ("retratos", "retrato", "retratos"), ("imagenes", "imagen", "imágenes"),
+           ("efectos", "ataque con efecto añadido (veneno, parálisis…)", "ataques con efecto añadido (veneno, parálisis…)")]
 
 
 def _sin_huecos(t):
@@ -247,7 +250,8 @@ def medir(pr):
     si = lambda k: [x for x in pr.get(k) or [] if _cuenta(x)]  # noqa: E731
     act = si("actores"); mapas = [x for x in si("imagenes") if x.get("tipo") == "mapa"]
     return {"fichas": len(act), "conjuros": sum(1 for a in act for c in a.get("conjuros") or [] if c.get("uuid_ref")), "objetos": len(si("objetos")), "tablas": len(si("tablas")), "completas": sum(map(_sin_huecos, si("tablas"))), "tesoros": len(si("tesoros")),
-            "mapas": len(mapas), "pines": sum(len(x.get("zonas") or []) for x in mapas), "retratos": sum(1 for a in act if a.get("retrato")), "imagenes": len(si("imagenes"))}
+            "mapas": len(mapas), "pines": sum(len(x.get("zonas") or []) for x in mapas), "retratos": sum(1 for a in act if a.get("retrato")), "imagenes": len(si("imagenes")),
+            "efectos": sum(1 for a in act for x in a["datos"].get("ataques") or [] if len(x) > 3 and x[3])}
 
 
 def _parrafos_que_faltan(antes, despues):
@@ -282,7 +286,7 @@ def comparar(antes, despues):
         n = d[k] - a[k]
         if k == "fichas":
             n = len(vd) - len(quedan)
-        if n and (n > 0 or k != "retratos"):          # los que puso el usuario se conservan siempre; de los automáticos, los que ya no salen estaban mal
+        if n and (n > 0 or k not in ("retratos", "efectos")):          # los que puso el usuario se conservan siempre; de los automáticos, los que ya no salen estaban mal
             (gana if n > 0 else pierde).append(f"{abs(n)} {uno if abs(n) == 1 else varios}")
     faltan = _parrafos_que_faltan(antes, despues)
     if faltan:

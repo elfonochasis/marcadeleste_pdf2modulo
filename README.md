@@ -625,3 +625,7 @@ python3 herramientas/generar_referencia.py foundryvtt_marcadeleste
 Tipografía Grenze (Omnibus-Type, SIL Open Font License 1.1) e iconos Lucide (licencia ISC), incluidos en `m2f/_recursos.py`.
 Ampliación de imágenes: modelo «realesr-animevideov3» de [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) (BSD de 3 cláusulas; `data/nitidez.npz` y `data/nitidez-LICENCIA.txt`).
 Mapas y retratos: rasgos de [SqueezeNet 1.1](https://github.com/onnx/models/tree/main/validated/vision/classification/squeezenet) (Apache 2.0; `data/vision.npz` y `data/vision-LICENCIA.txt`), con clasificadores propios.
+
+## Licencia
+
+El código de marca2foundry tiene [licencia MIT](LICENSE). Las librerías, modelos, tipografías e iconos conservan la suya. El contenido de los juegos (`data/referencia.json`) es de sus autores y queda fuera de ella.

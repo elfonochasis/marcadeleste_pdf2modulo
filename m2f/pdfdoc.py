@@ -43,6 +43,7 @@ class Documento:
     fuente_cuerpo: str
     paginas_ocr: list
     pdf: object = None
+    primera: int = 1         # en un PDF recortado (aventuras.py), la primera página que no está en blanco
 
 
 def _estilo(span):
@@ -188,10 +189,47 @@ def _texto_dibujado(page):
     return n > 500
 
 
+def motor_ocr():
+    """Con qué se leen las páginas escaneadas: "tesseract" (más rápido) si está instalado; si no, "incluido" (m2f/ocr.py); None si no hay ninguno.
+    M2F_OCR_MOTOR=incluido|tesseract obliga a uno."""
+    from . import ocr
+    quiere = os.environ.get("M2F_OCR_MOTOR", "auto")
+    if quiere == "incluido" and ocr.disponible():
+        return "incluido"
+    if quiere != "incluido" and binario("tesseract"):
+        return "tesseract"
+    return "incluido" if quiere != "tesseract" and ocr.disponible() else None
+
+
+def _ocr_incluido(page, pn, dpi=200, minimo=0.72):
+    """Lo mismo que _ocr_pagina con el OCR incluido en el programa."""
+    from PIL import Image
+    from . import ocr
+    pix = page.get_pixmap(dpi=dpi, alpha=False); k = 72.0 / dpi
+    renglones = ocr.leer(Image.frombytes("RGB", (pix.width, pix.height), pix.samples))
+    confs = [r["confianza"] for r in renglones for _ in re.findall(r"[A-Za-zÁÉÍÓÚáéíóúñÑ]{3,}", r["texto"])]
+    if len(confs) < 25 or sum(confs) / len(confs) < minimo:
+        return []
+    out = []; altos = sorted((r["caja"][3] - r["caja"][1]) * k for r in renglones)
+    def cuerpo(h):      # la caja de un renglón baila un punto arriba o abajo: el tamaño es el de los renglones de su altura
+        v = [a for a in altos if 0.86 * h <= a <= 1.16 * h]
+        return round(v[len(v) // 2] * 2) / 2
+    for r in renglones:
+        x0, y0, x1, y1 = (v * k for v in r["caja"]); txt = unicodedata.normalize("NFC", r["texto"])
+        if r["confianza"] < 0.5 or not txt:
+            continue
+        out.append(Linea(pn + 1, x0, y0, x1, y1, txt, cuerpo(y1 - y0), "OCR", spans=[(txt, False, False)], ocr=True,
+                         celdas=_celdas([(a * k, 0, b * k, 0, w) for a, b, w in r["palabras"]], (y1 - y0) * 1.2, None)))
+    return out
+
+
 def _ocr_pagina(page, pn, dpi=300, minimo=60):
     """OCR de una página con tesseract (TSV). Devuelve líneas con el alto de línea como «tamaño».
     Si la confianza media es baja (mapas, ilustraciones, portadas), devuelve [] para no meter basura."""
-    if not binario("tesseract"):
+    motor = motor_ocr()
+    if motor == "incluido":
+        return _ocr_incluido(page, pn)
+    if not motor:
         return []
     pix = page.get_pixmap(dpi=dpi)
     with tempfile.TemporaryDirectory() as td:
@@ -298,9 +336,11 @@ def cargar(ruta, ocr="auto", progreso=lambda *a, **k: None, cache=None):
         datos = f.read()
     pdf = pymupdf.open("pdf", datos)      # desde la memoria: abierto por su ruta, Windows no deja borrar ni mover el archivo mientras tanto
     clave = hashlib.md5(datos).hexdigest()[:12]
-    if ocr != "nunca" and not binario("tesseract"):
-        progreso("  (Tesseract no está instalado: las páginas sin texto no se podrán leer)")
+    if ocr != "nunca" and not motor_ocr():
+        progreso("  (no hay OCR: ni Tesseract ni el incluido, que necesita onnxruntime; las páginas sin texto no se podrán leer)")
         ocr = "nunca"
+    elif ocr != "nunca" and motor_ocr() == "incluido":
+        progreso("  (sin Tesseract: las páginas escaneadas se leen con el OCR incluido, más lento)")
     ancho, alto = pdf[0].rect.width, pdf[0].rect.height
     lineas, ocr_pags = [], []; lig = _ligaduras(pdf)
     if lig:
@@ -310,7 +350,7 @@ def cargar(ruta, ocr="auto", progreso=lambda *a, **k: None, cache=None):
         letras = sum(len(l.texto) for l in ls)
         area = page.rect.width * page.rect.height
         cob = sum((pymupdf.Rect(i["bbox"]) & page.rect).get_area() for i in page.get_image_info()) / area if page.get_images() else 0
-        if ocr == "siempre" or (ocr == "auto" and letras < 1200 and _texto_dibujado(page)) or (ocr == "auto" and page.get_images() and (letras < 40 or (letras < 700 and cob > 0.35))):
+        if ocr == "siempre" and page.get_contents() or (ocr == "auto" and letras < 1200 and _texto_dibujado(page)) or (ocr == "auto" and page.get_images() and (letras < 40 or (letras < 700 and cob > 0.35))):
             progreso(f"  OCR de la página {pn + 1}/{len(pdf)}…", fin="\r")
             o = _ocr_con_cache(page, pn, cache, clave)
             if o:
@@ -335,7 +375,8 @@ def cargar(ruta, ocr="auto", progreso=lambda *a, **k: None, cache=None):
             acc += n
             if acc >= tot / 2:
                 cuerpo, fuente = t, "OCR"; break
-    return Documento(ruta, lineas, len(pdf), ancho, alto, cuerpo, fuente, ocr_pags, pdf)
+    from .aventuras import primera
+    return Documento(ruta, lineas, len(pdf), ancho, alto, cuerpo, fuente, ocr_pags, pdf, primera(pdf))
 
 
 def _quitar_cabeceras(lineas, npag, alto):

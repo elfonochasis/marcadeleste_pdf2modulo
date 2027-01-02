@@ -214,6 +214,8 @@ _VERBOS = [   # tipo, infinitivos, plantilla según el objeto ({X} con mayúscul
 ]
 _PERSONA = re.compile(r"\b(?:hij[oa]s?|ni[ñn][oa]s?|muchach[oa]s?|princesa|pr[ií]ncipe|alcalde|espos[oa]|herman[oa]s?|padre|madre|prisioner[oa]s?|cautiv[oa]s?|reh[eé]n|rehenes|aldean[oa]s?|mercader(?:es)?|familia|doncella|noble|sacerdote|ermita[ñn]o|desaparecid[oa]s?|joven|j[oó]venes|vecin[oa]s?|se[ñn]or|se[ñn]ora|compa[ñn]er[oa]s?|criatura|unicornio|potrillo|viajer[oa]s?|soldados?|gente|pueblo|aldea|villa|ciudad)\b", re.I)
 
+_NO_ES_META = re.compile(r"\b(?:trampillas?|(?:el|del) mal$|legendari[oa]$|riendas|poder|poco|favor|minas?|fortaleza|castillo|palacio|guarida|(?:la|una|su) casa$|hogar|dosis|valor|atencion|datos|madera|cuero|telas?|metal|hierro|piedras?|ropas?|agua|comida|viveres|armas?|armaduras?|materiales?|componentes|ingredientes|empleo|trabajo|refugio|cobijo|descanso|suelo|aire|articulos?|nombres?|mapas?$|huellas?|restos|cuerpos?|cadaver\w*|manchas?|marcas?|objetos?|articulos?|numeros?|detalles?|referencias?|motivos?|respuestas?|salida|entrada|permiso|beneficios?|bonus|sentido|equipo)\b")
+_DE_REGLAS = re.compile(r"(?i)\b(?:capacidad(?:es)? (?:de|para)|capa(?:z|ces) de|recomendamos|aconsejamos|podemos (?:leer|encontrar)|escenario de campa[ñn]a|gazetteer|caja (?:azul|roja|verde)|manual (?:b[aá]sico|de)|se alimenta|este conjuro|reglamento|reglas|en la p[aá]gina|estad[ií]sticas|el (?:m[aá]ster|narrador|dj) (?:puede|debe|podr))\b")
 _LUGAR = re.compile(r"\b(?:pueblo|aldea|villa|ciudad|barrio|gentes?|aldean[oa]s|poblado|comarca|reino|familia|bosque)\b", re.I)
 
 
@@ -223,9 +225,9 @@ def _objeto(t):
     pal = []
     for w in t.split():
         q = norm(w)
-        if pal and re.match(r"\d", w):
+        if pal and re.match(r"[+\-]?\d", w):
             break
-        if pal and (q in _PARA or (len(pal) > 1 and re.search(r"(?:ando|iendo|aron|ieron|aban|ian|ara|ira|era)$", q) and len(q) > 5)):
+        if pal and (q in _PARA or (len(pal) > 1 and re.search(r"(?:ando|iendo|aron|ieron|aban|ian|[aei]ran?)$", q) and len(q) > 5)):
             break
         pal.append(w)
         if len(pal) >= 9:
@@ -246,9 +248,9 @@ def _frase(plantilla, x, pl, gen):
     return plantilla.format(**d)
 
 
-def metas(secs, maximo=8):
+def metas(secs, maximo=8, titulo=""):
     """Objetivos que el texto plantea a los héroes, escritos como estados del mundo. → [{tipo, enunciado, frase, pag, peso}], de más a menos claro."""
-    hall = {}
+    hall = {}; tit = {w for w in norm(titulo).split(" ") if len(w) > 4}; todo = norm(" ".join(t for s in secs for _, t in s["textos"]))
     for s in secs:
         if s.get("uso") in ("reglas", "fichas", "pregen") or s.get("apendice"):
             continue
@@ -263,13 +265,19 @@ def metas(secs, maximo=8):
                         continue
                     if re.search(r"\b(?:no|sin|imposible|nadie)\s(?:\S+\s){0,3}$", t[max(0, m.start() - 40):m.start()], re.I) or (tipo == "impedir" and not re.search(r"(?i)^(?:el|la|los|las|un|una|su)\s", o[0])):
                         continue
+                    cab = next((w for w in norm(o[0]).split(" ") if len(w) > 3 and w not in ("esta", "este", "estos", "dicho")), "")
+                    if tipo in ("objeto", "destruir") and (_NO_ES_META.search(norm(o[0])) or _SITIO.match(norm(o[0]))):
+                        continue
                     tp, plant = tipo, pl_
                     if tipo in ("destruir", "amenaza") and _LUGAR.search(o[0]):       # «una trama para destruir la ciudad»: lo que importa es que siga en pie
                         tp, plant = "proteger", "{X} {sigue} a salvo"
                     if tipo == "objeto" and _PERSONA.search(o[0]):
                         tp, plant = "rescate", "{X} {está} a salvo"
                     ini = max(t.rfind(". ", 0, m.start()) + 1, 0); fin = t.find(".", m.end()); fr = t[ini:fin + 1 if fin > 0 else len(t)].strip()
-                    v = 1 + (1.5 if gancho else 0) + (1 if re.search(r"h[eé]roes|aventurer|personajes|\bgrupo|\bPJ|misi[oó]n|encarg|recompensa|deb(?:e|en|er[aá]n?)\b|objetivo|contrat|ruega|pide", fr) else 0) - (0.8 if re.match(r"(?i)una?\s", o[0]) else 0) - (0.5 if tipo in ("objeto", "impedir") and not gancho else 0)
+                    v = 1 + (1.5 if gancho else 0) + (1 if re.search(r"h[eé]roes|aventurer|personajes|\bgrupo|\bPJ|misi[oó]n|encarg|recompensa|deb(?:e|en|er[aá]n?)\b|objetivo|contrat|ruega|pide", fr) else 0) - ((1.6 if tipo == "objeto" else 0.8) if re.match(r"(?i)una?\s", o[0]) else 0) - (0.8 if re.match(r"(?i)sus?\s", o[0]) else 0) - (0.5 if tipo in ("objeto", "impedir") and not gancho else 0)
+                    v += (1.2 if tit & set(norm(o[0]).split(" ")) else 0) + (0.4 if cab and todo.count(cab) >= 4 else -0.7 if cab and todo.count(cab) < 2 else 0)
+                    if _DE_REGLAS.search(fr) or (tipo == "objeto" and re.search(r"(?i)\b(?:rebusc|registr|busc|examin|inspeccion)\w*", fr) and not gancho):      # lo que una criatura sabe hacer, o lo que aparece al rebuscar
+                        v -= 2
                     if re.search(r"\bsi (?:los|el|alg)|tirada|\d+d\d+|podr[ií]an?|\bPG\b", fr):
                         v -= 0.8
                     k = (tp, " ".join(norm(o[0]).split(" ")[1:3]) or norm(o[0]))

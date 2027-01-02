@@ -24,7 +24,11 @@ def _limpiar_titulo(t):
 def titulo_del_pdf(doc, ruta):
     # 1) Los módulos de la Marca ponen el título, en grande, justo encima de «Créditos» (la portada suele ser una imagen
     #    y su OCR no es fiable: «Duesos De IxAMBEL»).
-    lineas = [l for l in doc.lineas if l.pag <= 4]
+    from . import aventuras
+    suyo = aventuras.titulo_elegido(doc.pdf) if doc.pdf else ""
+    if suyo:
+        return suyo
+    lineas = [l for l in doc.lineas if l.pag <= doc.primera + 3]
     for i, l in enumerate(lineas):
         if re.fullmatch(r"\s*cr[ée]ditos\s*:?\s*", l.texto, re.I) and i:
             bloque = []
@@ -37,14 +41,14 @@ def titulo_del_pdf(doc, ruta):
                 t = _limpiar_titulo(" ".join(x.texto for x in bloque if abs(x.tam - mayor) < 0.6))
                 if 3 < len(t) < 90:
                     return t
-    cand = [l for l in doc.lineas if l.pag <= 3 and re.search(r"[A-Za-zÁÉÍÓÚáéíóú]{3}", l.texto) and not re.search(r"m[oó]dulo para|para su uso|compatible|nivel", l.texto, re.I)]
+    cand = [l for l in doc.lineas if l.pag <= doc.primera + 2 and re.search(r"[A-Za-zÁÉÍÓÚáéíóú]{3}", l.texto) and not re.search(r"m[oó]dulo para|para su uso|compatible|nivel", l.texto, re.I)]
     if cand:
         mayor = max(l.tam for l in cand)
         if mayor >= doc.cuerpo * 1.6:
             partes = [l for l in cand if abs(l.tam - mayor) < 0.6]
             pag = partes[0].pag
             t = _limpiar_titulo(" ".join(l.texto for l in partes if l.pag == pag))
-            if 3 < len(t) < 90:
+            if 3 < len(t) < 90 and not re.fullmatch(r"(?i)(?:[ií]ndice|cr[eé]ditos|pr[oó]logo|introducci[oó]n|presentaci[oó]n|cr[oó]nicas|contenidos?|sumario|aventuras?)\W*", t):      # mejor el nombre del archivo que «Índice»
                 return t
     base = os.path.splitext(os.path.basename(ruta))[0]
     base = re.sub(r"^[0-9a-f]{8}-", "", base)
@@ -341,8 +345,8 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             lista_idx = {remap[i]: (k, remap.get(fin, fin - sum(1 for q in quitar if q < fin))) for i, (k, fin) in lista_idx.items() if i in remap}
 
     # 7) diario: páginas con bloques (texto, fichas, tablas, imágenes)
-    paginas = _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos, cuadros, [a["datos"]["nombre"] for a in actores])
-    proyecto = {"version_formato": 1, "version": "1.0.0", "titulo": titulo, "codigo": codigo, "id_modulo": "marca-" + slug((codigo + " " if codigo else "") + titulo, 40),
+    paginas = _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos, cuadros, [a["datos"]["nombre"] for a in actores], doc.primera)
+    proyecto = {"version_formato": 1, "version": "1.0.0", "titulo": titulo, "codigo": codigo, "id_modulo": "marca-" + slug((codigo + " " if codigo else "") + titulo),
                 "juego": juego, "fuente": os.path.abspath(ruta_pdf), "paginas_pdf": doc.paginas, "paginas_ocr": doc.paginas_ocr,
                 "diario": paginas, "tablas_html": {str(k): {"dado": v["dado"], "columnas": v["columnas"], "titulo": v.get("titulo"), "pag": v.get("pag"),
                                                      "filas": [{"rango": f["rango"], "celdas": f["celdas"]} for f in v["filas"]]} for k, v in tablas_html.items()},
@@ -509,7 +513,7 @@ def _basura(p, voc):
     return len(buenas) < 0.3 * len(pal) or letras < 0.6 * len(p.texto.replace(" ", ""))
 
 
-def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos=None, cuadros=(), nombres=()):
+def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, cuantos=None, cuadros=(), nombres=(), primera=1):
     """Agrupa los párrafos en páginas de diario. Si hay muchos títulos del nivel superior y algunos son capítulos numerados,
     solo los capítulos abren página; el resto pasa a subtítulo."""
     grandes = [p for p in pars if p.tipo == "titulo" and p.nivel == 0 and p.pag > 1 and norm(p.texto) != norm(titulo) and not LICENCIA.search(p.texto)]
@@ -528,7 +532,7 @@ def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, 
             return False
         return bool(CAPITULO.match(p.texto)) if capitulos else True
     paginas = [{"nombre": "Créditos y presentación", "bloques": [], "pag": 1}]
-    voc = _vocabulario(); portada = {norm(p.texto)[:60] for p in pars if p.pag <= 2 and len(p.texto) > 90}; ultima = max((p.pag for p in pars), default=1)
+    voc = _vocabulario(); portada = {norm(p.texto)[:60] for p in pars if p.pag <= primera + 1 and len(p.texto) > 90}; ultima = max((p.pag for p in pars), default=1)
     imgs_pend = sorted([(im["pag"], k) for k, im in enumerate(imgs)], reverse=True)
     licencia = False
     saltar_hasta = -1
@@ -540,12 +544,12 @@ def _paginas(pars, seccion_de, par_ficha, lista_idx, tablas_html, imgs, titulo, 
         # la contraportada repite el resumen de la portada, y de la portada solo interesa el resumen
         if p.pag > 4 and p.pag >= ultima - 1 and (norm(p.texto)[:60] in portada or any(x[20:50] in norm(p.texto) for x in portada) or (licencia and p.pag == ultima and p.pag != paginas[-1]["pag"] and not LICENCIA.search(p.texto) and re.search(r"(?i)m[oó]dulo para|nivel(?:es)? \d|\bISBN\b", p.texto) and len(p.texto) < 120)):
             continue
-        if p.pag == 1 and p.tipo != "tabla" and len(p.texto) < 60 and not re.search(r"(?i)personajes|nivel|jugadores", p.texto):
+        if p.pag == primera and p.tipo != "tabla" and len(p.texto) < 60 and not re.search(r"(?i)personajes|nivel|jugadores", p.texto):
             continue
         if p.tipo == "cuadro" and i not in par_ficha:
             c = cuadros[p.cuadro]; paginas[-1]["bloques"].append({"t": "cuadro", "filas": [[_esc(x) for x in f] for f in c["filas"]], "cabecera": c["cabecera"], "pag": p.pag}); continue
         if p.tipo == "titulo":
-            if norm(p.texto) == norm(titulo) and p.pag <= 3 or (p.nivel == 0 and not licencia):
+            if norm(p.texto) == norm(titulo) and p.pag <= primera + 2 or (p.nivel == 0 and not licencia):
                 paginas[-1]["bloques"].append({"t": "p", "html": f"<strong>{p.html()}</strong>", "pag": p.pag}) if norm(p.texto) != norm(titulo) and p.pag > 1 else None
                 continue
             if LICENCIA.search(p.texto) and not licencia:

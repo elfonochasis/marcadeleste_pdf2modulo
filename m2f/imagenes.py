@@ -112,18 +112,63 @@ def cuadricula(img):
         if hi <= lo + 2:
             return None
         k = lo + int(np.argmax(ac[lo:hi]))
-        res.append((k, float(ac[k])))
-    (kx, cx), (ky, cy) = res
-    if abs(kx - ky) <= max(1, 0.04 * kx) and min(cx, cy) >= 0.3:
+        fino = max([ac[j] for j in range(2, min(10, k - 1)) if ac[j - 1] <= ac[j] >= ac[j + 1]] or [0])      # la trama de impresión y los bloques del JPEG se repiten cada pocos píxeles: no son casillas
+        res.append((k, float(ac[k]), float(fino)))
+    (kx, cx, tx), (ky, cy, ty) = res
+    if abs(kx - ky) <= max(1, 0.04 * kx) and min(cx, cy) >= 0.3 and max(im.size) / kx <= 100 and not (tx > 0.85 * cx and ty > 0.85 * cy):
         return round((kx + ky) / 2 / f, 2)
     return None
 
 
-def datos_cuadricula(img):
+def _baldosa(img):
+    """Ancho en píxeles de la baldosa (el rombo) de un plano isométrico: cada cuánto se repiten las líneas a 30° y a 150°. None si no está claro."""
+    import numpy as np
+    im = img.convert("L"); f = min(1.0, 1600 / max(im.size)); im = im.resize((max(3, int(im.width * f)), max(3, int(im.height * f))))
+    a = np.asarray(im, dtype="f4"); gx, gy = np.zeros_like(a), np.zeros_like(a)
+    gx[:, 1:-1] = a[:, 2:] - a[:, :-2]; gy[1:-1] = a[2:] - a[:-2]
+    fuerza, linea, ds, suma = np.hypot(gx, gy), (np.degrees(np.arctan2(gy, gx)) + 90) % 180, np.arange(8, 90), 0
+    if min(a.shape) < 200:
+        return None
+    for centro, sentido in ((29, 1), (151, -1)):
+        e = np.where((abs(linea - centro) < 7) & (fuerza > 25), 1.0, 0.0); e -= e.mean()
+        ac = np.fft.irfft2(np.abs(np.fft.rfft2(e, (2 * a.shape[0], 2 * a.shape[1]))) ** 2); ac /= ac[0, 0] + 1e-9
+        suma = suma + np.array([max(ac[int(round(-sentido * d * 0.57735)) + j, d] for j in (-1, 0, 1)) for d in ds]) / 2
+    q = suma - np.convolve(np.pad(suma, 7, "edge"), np.ones(15) / 15, "valid"); k = int(np.argmax(q))
+    k = next((j for j in range(2, len(q) - 2) if q[j] >= 0.6 * q[k] and q[j] == q[j - 2:j + 3].max()), k)      # el primer periodo, no uno de sus múltiplos
+    return 2 * ds[k] / f if q[k] >= 0.01 else None
+
+
+def escala_estimada(img, cobertura=None):
+    """Cuánto ampliar en Foundry un mapa sin cuadrícula detectada, para que fichas y pines (100 px por casilla) guarden proporción con las salas.
+    En un isométrico se mide la baldosa; en los demás se supone lo normal en los 114 mapas del Códex con cuadrícula: unas 32 casillas de lado a
+    página completa, y menos si el mapa ocupa menos página."""
+    lado = max(img.size); casillas = max(14, min(36, 32 * (min(1, cobertura or 1) / 0.8) ** 0.5))
+    try:
+        baldosa = _baldosa(img) if isometrico(img) else None
+        if baldosa and 7 <= lado / baldosa <= 60:
+            casillas = lado / baldosa
+    except Exception:  # noqa: BLE001  (sin numpy o con una imagen rara: la escala normal)
+        pass
+    return round(min(6, 100 * casillas / lado), 4)
+
+
+SIN_CUADRICULA = {"tam": 100, "escala": 1, "opacidad": 0, "distancia": 1.5, "unidades": "m", "detectada": False}
+
+
+def reescalar(assets, im):
+    """Un mapa de un proyecto anterior que nadie ha ajustado (todo por defecto, escala 1): con la escala estimada."""
+    if im.get("tipo") == "mapa" and im.get("cuadricula") == SIN_CUADRICULA and os.path.exists(os.path.join(assets, im["archivo"])):
+        with Image.open(os.path.join(assets, im["archivo"])) as img:
+            im["cuadricula"] = {**SIN_CUADRICULA, "escala": escala_estimada(img, im.get("cobertura")), "estimada": True}
+
+
+def datos_cuadricula(img, cobertura=None):
     """Cuadrícula para la escena: la imagen se escala para que la casilla mida 100 px en Foundry."""
+    if img.mode in ("RGBA", "LA", "P"):      # lo transparente guarda debajo cuadros negros del JPEG que parecen casillas
+        img = img.convert("RGBA"); img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img).convert("RGB")
     c = cuadricula(img)
     if not c:
-        return {"tam": 100, "escala": 1, "opacidad": 0, "distancia": 1.5, "unidades": "m", "detectada": False}
+        return {**SIN_CUADRICULA, "escala": escala_estimada(img, cobertura), "estimada": True}
     from .laminas import encajar_cuadricula
     ox = oy = 0
     try:
@@ -180,7 +225,17 @@ def _ocr_numeros(img):
 def _ocr_numeros_sin_cache(img):
     """Números sueltos (claves de zonas: 1, 2, 12, 26a…) que lee el OCR en la imagen (dos pasadas: texto disperso y con orientación)."""
     if not binario("tesseract"):
-        return set(), 0, []
+        from . import ocr
+        if not ocr.disponible():
+            return set(), 0, []
+        nums, pos, palabras, (W, H) = set(), [], 0, img.size      # sin Tesseract, con el OCR incluido: los rótulos que sean un número
+        for r in ocr.leer(img):
+            for x0, x1, t in r["palabras"]:
+                if r["confianza"] > 0.6 and re.fullmatch(r"\d{1,2}[a-z]?", t):
+                    nums.add(t); pos.append((t, round(r["confianza"] * 100, 1), round((x0 + x1) / 2 / W, 4), round((r["caja"][1] + r["caja"][3]) / 2 / H, 4)))
+                elif r["confianza"] > 0.8 and re.search(r"[A-Za-z]{4,}", t):
+                    palabras += 1
+        return nums, palabras, pos
     im = img.convert("L")
     f = 1800 / max(im.size)
     if f < 1:
@@ -437,7 +492,7 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
         lineas = _lineas_pagina(page)
         palabras_pag = sum(len(t.split()) for t, _, _ in lineas if not NUM_ZONA.fullmatch(t))
         zt = zonas_texto(lineas, page.rect, claves) if claves else []
-        if len(zt) >= 4 and palabras_pag < 120 and not es_pag_ocr and 0 < pn < len(pdf) - 1:
+        if len(zt) >= 4 and palabras_pag < 120 and not es_pag_ocr and doc.primera <= pn < len(pdf) - 1:
             # «La casa del mago»: plano (vectorial o imagen) con los números de las zonas como texto → página entera, pines exactos
             pix = page.get_pixmap(dpi=150)
             img = _pix_a_pil(pix)
@@ -457,7 +512,7 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
             nombre = f"{prefijo}-p{pn + 1:02d}.webp"
             ancho, alto = _guardar(img, os.path.join(carpeta, nombre))
             nums, pal, pos = _ocr_numeros(img) if ocr_mapas else (set(), 0, [])
-            puntos = 1 + _puntos_numeros(nums, claves) + _palabras(titulo + " " + texto_pag[:500]) + _puntos_eje(img) - (2 if pn == 0 or pn == len(pdf) - 1 else 0)
+            puntos = 1 + _puntos_numeros(nums, claves) + _palabras(titulo + " " + texto_pag[:500]) + _puntos_eje(img) - (2 if pn == doc.primera - 1 or pn == len(pdf) - 1 else 0)
             mapa, dudosa, figura = _que_es(img, puntos, 0)
             out.append({"archivo": nombre, "pag": pn + 1, "ancho": ancho, "alto": alto, "puntos": puntos, "nums": len(nums), "figura": figura, "dudosa": dudosa,
                         "tipo": "mapa" if mapa else "ilustracion", "nombre": titulo or f"Página {pn + 1}", "pagina_completa": True,
@@ -515,7 +570,7 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
             zt = zonas_texto(lineas, bb, claves) if claves else []
             pie = _leyenda(lineas, bb, (getattr(doc, "cuerpo", 10) or 10) * 1.25)
             # lámina: página casi sin texto (los planos del final del módulo), con la imagen grande
-            lamina = palabras_pag - len((pie or "").split()) < 40 and cob >= 0.25 and 1 < pn < len(pdf) - 2
+            lamina = palabras_pag - len((pie or "").split()) < 40 and cob >= 0.25 and doc.primera < pn < len(pdf) - 2
             titulos = {norm_t(t) for t in titulos_por_pagina.values() if t}
             pie_es_lugar = bool(pie) and any(norm_t(pie) in t or t in norm_t(pie) for t in titulos if len(t) > 4)
             # una cuadrícula dibujada es la mejor señal de que es un plano
@@ -523,7 +578,7 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
             if not rejilla and cob > 0.3 and isometrico(img):
                 rejilla = 3
             puntos = (_puntos_numeros(_nums_fiables(nums, pos, eje, lamina), claves) + _palabras(cerca) + (1 if cob > 0.5 else 0) + (2 if eje > 0.6 else 1 if eje > 0.35 else 0) + rejilla
-                      - (2 if pn == 0 or pn == len(pdf) - 1 else 0) + (3 if len(zt) >= 3 else 0) + (2 if lamina else 0) + (1 if lamina and pie else 0) + (1 if lamina and pie_es_lugar else 0))
+                      - (2 if pn == doc.primera - 1 or pn == len(pdf) - 1 else 0) + (3 if len(zt) >= 3 else 0) + (2 if lamina else 0) + (1 if lamina and pie else 0) + (1 if lamina and pie_es_lugar else 0))
             if _es_hoja_de_texto(img, pal, cob, pn == len(pdf) - 1):
                 puntos = min(puntos, 0)
             leyenda = next((l.strip() for l in cerca.splitlines() if PALABRAS_MAPA.search(l) and len(l.strip()) < 60 and not l.strip()[0].islower()), "") or (pie if lamina or pie_es_lugar else "")
@@ -538,7 +593,7 @@ def extraer(doc, carpeta, prefijo, titulos_por_pagina, progreso=lambda *a, **k: 
         if im["tipo"] == "mapa":
             try:
                 with Image.open(os.path.join(carpeta, im["archivo"])) as i:
-                    im["cuadricula"] = datos_cuadricula(i)
+                    im["cuadricula"] = datos_cuadricula(i, im.get("cobertura"))
                     if claves and not im.get("zonas_texto"):
                         progreso(f"  buscando las zonas numeradas del mapa de la pág. {im['pag']}…", fin="\r")
                         im["zonas"] = zonas_de(_componentes_con_cache(i), claves)

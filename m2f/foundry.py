@@ -6,7 +6,7 @@ from .fichas import gsave, SK, norm
 
 SYS = "marca-del-este"
 GI = "systems/marca-del-este/icons/gi"
-STATS = {"systemId": SYS, "systemVersion": "0.15.0", "coreVersion": "13.351"}      # formato de la 13: la 14 lo migra al abrirlo, y ya lleva dentro lo que la 14 cambia
+STATS = {"systemId": SYS, "systemVersion": "0.15.0", "coreVersion": "13.341"}      # formato de la 13: la 14 lo migra al abrirlo, y ya lleva dentro lo que la 14 cambia
 COMPAT = {"minimum": "13", "verified": "14"}
 NIVEL0 = "defaultLevel0000"           # el nivel que Foundry 14 da a una escena de una sola planta
 PERMISO = {"oculto": 0, "limitado": 1, "visible": 2}
@@ -31,7 +31,22 @@ def mkid(*partes):
 def slug(t, n=48):
     t = norm(t)
     t = re.sub(r"[^a-z0-9]+", "-", t).strip("-")
-    return t[:n].strip("-") or "aventura"
+    if len(t) > n:                       # se corta entre palabras: «…-azgoz-el-testar» no dice nada
+        t = t[:n + 1].rsplit("-", 1)[0] if "-" in t[:n + 1] else t[:n]
+    return t.strip("-") or "aventura"
+
+
+def nombre_zip(carpeta):
+    """Ruta del .zip de un módulo o un mundo: con el título entero y qué es («el-tumulo-perdido-de-azgoz-el-testarudo-modulo.zip»)."""
+    carpeta = os.path.abspath(carpeta).rstrip("/\\")
+    for archivo, que in (("module.json", "modulo"), ("world.json", "mundo")):
+        try:
+            with open(os.path.join(carpeta, archivo), encoding="utf-8") as f:
+                m = json.load(f)
+            return os.path.join(os.path.dirname(carpeta), f"{slug(m.get('title') or m['id'], 90)}-{que}.zip")
+        except (OSError, ValueError, KeyError):
+            continue
+    return carpeta + ".zip"
 
 
 def esc(t):
@@ -74,6 +89,9 @@ EN_EL_SISTEMA = {"Item.weapon": ("magic", "mastery", "extras"), "Actor.npc": ("h
                  "Item.equipment": ("spell", "charges"), "Item.consumable": ("spell", "charges")}
 
 
+RAIZ_AV = "\0aventura"      # clave de la carpeta con el nombre de la aventura, distinta de cualquier nombre de carpeta
+
+
 class Modulo:
     def __init__(self, proyecto, ref=None):
         self.pr = proyecto
@@ -93,11 +111,14 @@ class Modulo:
     def carpeta(self, pack, nombre, color=None):
         if not nombre:
             return None
-        c = self.carpetas[pack]
+        c = self.carpetas[pack]; tipo = self.packs[pack][0]
+        if RAIZ_AV not in c:             # todo cuelga de una carpeta con el nombre de la aventura: con varias en un mundo no se mezclan
+            rid = mkid(self.id, pack, "raiz")
+            c[RAIZ_AV] = {"_id": rid, "name": self.pr["titulo"], "type": tipo, "folder": None, "sorting": "a", "sort": 0, "color": "#8a2a22", "description": "",
+                          "flags": {"marca2foundry": {"aventura": self.id}}, "_stats": STATS, "_key": f"!folders!{rid}"}
         if nombre not in c:
-            tipo = self.packs[pack][0]
             fid = mkid(self.id, pack, "carpeta", nombre)
-            c[nombre] = {"_id": fid, "name": nombre, "type": tipo, "folder": None, "sorting": "a", "sort": len(c) * 1000, "color": color, "description": "",
+            c[nombre] = {"_id": fid, "name": nombre, "type": tipo, "folder": c[RAIZ_AV]["_id"], "sorting": "a", "sort": len(c) * 1000, "color": color, "description": "",
                          "flags": {}, "_stats": STATS, "_key": f"!folders!{fid}"}
         return c[nombre]["_id"]
 
@@ -425,7 +446,15 @@ class Modulo:
         return mkid(diario["_id"], k, nombre)
 
     # ---------- aventura (importación completa) ----------
+    def a_su_carpeta(self):
+        """Lo que no tiene carpeta propia (diarios, escenas, tablas) va a la de la aventura."""
+        for pack in ("actores", "objetos", "diarios", "escenas", "tablas"):
+            for d in self.docs[pack]:
+                if not d.get("folder"):
+                    d["folder"] = self.carpeta(pack, RAIZ_AV)
+
     def aventura(self, portada, descripcion):
+        self.a_su_carpeta()
         _id = mkid(self.id, "aventura")
         def limpiar(d):
             d = copy.deepcopy(d); d.pop("_key", None)
@@ -487,12 +516,17 @@ class Modulo:
         if self.pr.get("_portada_url") and self.pr["_portada_url"].startswith("modules/"):
             manifest["media"] = [{"type": "cover", "url": self.pr["_portada_url"]}]
         manifest["styles"] = [estilos(destino)]
-        from .sistema import RAIZ
-        os.makedirs(os.path.join(destino, "scripts"), exist_ok=True); shutil.copy2(os.path.join(RAIZ, "data", "carpeta.mjs"), os.path.join(destino, "scripts", "carpeta.mjs"))
-        manifest["esmodules"] = ["scripts/carpeta.mjs"]
+        manifest["esmodules"] = [guion(destino)]
         with open(os.path.join(destino, "module.json"), "w", encoding="utf-8") as f:
             json.dump(manifest, f, ensure_ascii=False, indent=2)
         return manifest
+
+
+def guion(destino):
+    """Copia data/aventura.mjs (pines, escenas sueltas, carpeta de compendios) en el módulo, el mundo o la biblioteca. → ruta para el manifiesto"""
+    from .sistema import RAIZ
+    os.makedirs(os.path.join(destino, "scripts"), exist_ok=True); shutil.copy2(os.path.join(RAIZ, "data", "aventura.mjs"), os.path.join(destino, "scripts", "aventura.mjs"))
+    return "scripts/aventura.mjs"
 
 
 def estilos(destino):
@@ -522,7 +556,7 @@ def compilar(destino, raiz_herramienta, origen=None, salida=None):
     return r.stdout or ""
 
 
-def empaquetar(destino, zip_ruta):
+def empaquetar(destino, zip_ruta, leeme=None):
     with zipfile.ZipFile(zip_ruta + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
         raiz = os.path.basename(destino.rstrip("/"))
         for base, dirs, files in os.walk(destino):
@@ -531,5 +565,7 @@ def empaquetar(destino, zip_ruta):
             for f in files:
                 full = os.path.join(base, f)
                 z.write(full, os.path.join(raiz, os.path.relpath(full, destino)), zipfile.ZIP_STORED if f.endswith((".webp", ".png", ".jpg")) else None)      # las imágenes ya van comprimidas
+        if leeme:
+            z.writestr("LEEME.txt", "\ufeff" + leeme.replace("\n", "\r\n"))
     os.replace(zip_ruta + ".tmp", zip_ruta)
     return zip_ruta

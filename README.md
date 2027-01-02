@@ -18,8 +18,10 @@ El módulo trae estos compendios:
 | **PNJ y criaturas** | Una ficha `npc` del sistema por cada bloque de estadísticas (CA, DG, PG, BA, movimiento, ataques con su daño y sus efectos añadidos (veneno, parálisis…), salvaciones según clase y nivel, moral, tesoro, alineamiento, PX). Los PNJ llevan su equipo, sus características y sus conjuros enlazados al compendio del sistema. |
 | **Objetos** | Armas y armaduras mágicas (`espada larga +2` → copia de la *Espada larga* del sistema con +2), objetos mágicos del compendio del sistema (*Bastón de Luz*, *Anillo de Protección +1*…) y pociones, pergaminos, varitas… que se citan en el texto. |
 | **Tablas aleatorias** | Rumores, encuentros aleatorios, ofertas… Las tablas de varias columnas se separan en una tabla por columna. Los resultados que nombran una criatura del módulo o del bestiario del sistema se enlazan con su ficha. |
-| **Escenas y mapas** | Una escena por cada mapa detectado. Si el plano tiene cuadrícula dibujada, se escala para que la casilla mida 100 px. Lleva **pines de zona** (las notas «3. Almacén…» que abren su página del diario) y los **tokens de los encuentros** ya colocados y ocultos. |
+| **Escenas y mapas** | Una escena por cada mapa detectado. Si el plano tiene cuadrícula dibujada, se escala para que la casilla mida 100 px; en los isométricos se mide la baldosa y en los demás se estima, para que fichas y pines guarden proporción con las salas. Lleva **pines de zona** (las notas «3. Almacén…» que abren el diario en ese apartado) y los **tokens de los encuentros** ya colocados y ocultos. |
 | **Para el narrador** | Un diario con lo que hay que revisar a mano (tablas incompletas, imágenes dudosas, pines por confirmar, PX estimados…), los encuentros por zona y qué criaturas, objetos y conjuros son **nuevos** frente a los compendios del sistema. |
+
+En cada compendio, y en el mundo al importar, todo cuelga de **una carpeta con el nombre de la aventura**: con varias en el mismo mundo no se mezclan.
 
 ## Interfaz gráfica
 
@@ -32,6 +34,11 @@ la página solo escucha en `127.0.0.1` y rechaza las órdenes que lleguen de otr
 
 - **Convertir**: suelta uno o varios PDF en cualquier parte de la página. Se hacen de uno en uno; cada trabajo muestra su progreso, se puede
   **cancelar** y sigue en marcha aunque recargues la página. Si ya hay un proyecto con ese nombre, pregunta antes de rehacerlo.
+- **Elegir páginas**: marca esa casilla antes de soltar un manual o un recopilatorio y escoge en las miniaturas (o escribiendo `12-40, 45`) qué páginas son la
+  aventura. Las demás se quedan fuera y cada página conserva su número.
+- **Varias aventuras en un PDF**: si parece traer más de una, se muestra cada una con su título y sus páginas para corregirlas, quitar las que no quieras o
+  añadir otra. Sale un proyecto por cada una. También puedes convertir el PDF entero. Se detectan por sus portadas e introducciones, así que
+  un PDF escaneado sin texto no se separa solo: usa «Elegir páginas» y «Añadir otra aventura».
 - **Proyectos**: cada aventura con su portada y su estado (sin construir, **cambios sin construir**, módulo listo). **Editar** y **Construir** están
   a la vista; en «…» están crear un mundo, instalar, descargar, actualizar los enlaces, **reprocesar conservando tus cambios**, **volver a extraer desde cero**, abrir la carpeta y la papelera.
   Al volver a extraer desde cero, lo que hiciste en el editor queda en `proyecto-anterior.json`.
@@ -73,8 +80,8 @@ presupuesto, hitos de partida, criterios fijados con las tiradas de reacción ya
 revisa**.
 
 Para proponer, primero **lee la aventura por apartados**: separa lo que se juega del trasfondo, las reglas, los listados de PNJ y los personajes de ejemplo;
-distingue enemigos de aliados; estima la dificultad de cada grupo frente a los héroes de diseño (número y dados de golpe), y busca en el texto lo que se
-pide a los héroes (rescatar, recuperar, impedir…). Con eso elige los encuentros que más pesan, repartidos por la aventura, el antagonista y los hitos. Si la
+distingue enemigos de aliados y los que hablan de los que no (un limo o una bestia no negocian); si faltan encuentros, los busca entre las criaturas que el texto cita sin ficha y en las trampas; estima la dificultad de cada grupo frente a los héroes de diseño (número y dados de golpe), y busca en el texto lo que se
+pide a los héroes (rescatar, recuperar, impedir…). Si hay tabla de encuentros errantes, la tira y deja la secuencia fija. Con eso elige los encuentros que más pesan, repartidos por la aventura, el antagonista y los hitos. Si la
 aventura no dice su nivel, propone el rango en el que mejor encajan sus enemigos. Son estimaciones: no puntúan y se pueden cambiar todas.
 
 El editor tiene una pantalla por paso: Resumen, Revisión guiada, Datos, Alcance, Criaturas, Ambigüedades, Hitos, Encuentros, Tesoro, Criterios, Pregenerados, En la mesa, Parámetros y Documento.
@@ -137,7 +144,8 @@ python3 marca2foundry.py
 - **Node.js 18+** (para compilar los compendios con la CLI oficial de Foundry; la primera vez se instala sola con `npm install`).
 - **Tesseract OCR** con el idioma español (`spa`) para los PDF escaneados o con el texto incrustado como imagen y para reconocer los mapas
   (Windows: instalador de UB Mannheim; macOS: `brew install tesseract tesseract-lang`; Linux: `apt install tesseract-ocr tesseract-ocr-spa`).
-  Sin Tesseract funciona igual con los PDF que tienen texto, pero no lee los escaneados.
+  **No es imprescindible**: el programa lleva su propio OCR (modelos PP-OCR en `data/`, con `onnxruntime`), que acierta lo mismo en el texto corriente pero tarda
+  unas cuatro veces más y lee peor los títulos de letra decorativa. Si hay Tesseract, se usa Tesseract; se elige con `--motor-ocr`.
 
 Para usar el programa sin instalar nada de esto, descarga el ejecutable de [Releases](https://github.com/elfonochasis/marcadeleste_pdf2modulo/releases) o compílalo tú.
 
@@ -203,7 +211,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.20.0 && git push origin v2.20.0
+git tag v2.21.0 && git push origin v2.21.0
 ```
 
 ### Ejecutar sin compilar
@@ -237,6 +245,9 @@ Opciones:
 | Opción | Para qué |
 |---|---|
 | `--juego cronicas` | Fichas para Crónicas (CA ascendente = 19 − CA, salvaciones físicas/mentales). |
+| `--paginas 12-40,45` | Solo esas páginas del PDF. Con `--titulo "…"` se pone además el título. |
+| `--separar` | Si el PDF trae varias aventuras, un proyecto (y un módulo) por cada una. |
+| `--motor-ocr auto\|tesseract\|incluido` | Con qué se leen las páginas escaneadas. |
 | `--ocr auto\|siempre\|nunca` | OCR de las páginas sin texto o con el texto como imagen (por defecto, `auto`). |
 | `--sin-imagenes` | No extrae ilustraciones ni mapas (mucho más rápido). |
 | `--instalar [RUTA]` | Copia el módulo a `Data/modules` de Foundry. Sin RUTA busca la carpeta de datos por defecto del sistema operativo. |
@@ -270,9 +281,15 @@ aparte. Tarda uno o dos minutos la primera vez; después se guarda. En **Imágen
 **Foundry 14 y 13.** Las escenas llevan la imagen en los dos formatos: el nivel de escena que usa la 14 y el fondo de la 13. Los mundos nacen en el formato
 de la 13, así que la 14 avisa la primera vez de que va a migrarlos: acepta. Un mundo ya migrado a la 14 no vuelve a abrirse en la 13.
 
-Para instalarlo, «Instalar en Foundry» o descomprime el `.zip` en `Data/worlds/` (queda `Data/worlds/marca-…/world.json`). Si ya existe un mundo con
-ese id, se guarda antes como copia (`…-copia-FECHA`): reconstruir un mundo **no** conserva lo jugado en él. Con «Módulo y mundo» se descarga un `.zip`
-con los dos.
+Para instalarlo, «Instalar en Foundry», o a mano: descomprime el `…-mundo.zip` y copia la carpeta `marca-…` en `Data/worlds/`. Tiene que quedar
+`Data/worlds/marca-…/world.json`; el .zip lleva un `LEEME.txt` con los pasos. Si Foundry no muestra el mundo o no lo abre, suele ser por esto:
+
+- la carpeta ha quedado dentro de otra («Extraer todo» de Windows crea una más) o se le ha cambiado el nombre: tiene que llamarse igual que el `id` de `world.json`;
+- se ha copiado en `Data/modules`, o se ha descargado el `…-modulo.zip`: el nombre del archivo dice qué es;
+- falta el sistema La Marca del Este o es antiguo (hace falta el 0.15.175 o posterior). Al instalar desde el programa, avisa.
+
+Si ya existe un mundo con ese id, se guarda antes en `Data/marca2foundry-copias`: reconstruir un mundo **no** conserva lo jugado en él. Las copias de
+versiones anteriores, que se quedaban en `worlds` y Foundry rechazaba, se llevan también ahí. Con «Módulo y mundo» se descarga un `.zip` con los dos.
 
 ### Biblioteca de aventuras: un módulo con todas
 

@@ -201,13 +201,13 @@ class Revision(unittest.TestCase):
         self.assertEqual((pr["tesoros"][0]["objetos"][0]["que"], pr["tesoros"][0]["notas"], pr["tesoros"][0]["magicos"], [f["texto"] for f in pr["tablas"][0]["filas"]], pr["tablas"][0]["nombre"], pr["objetos"][0]["doc"]["name"]),
                          ("Anillo de oro", ["Oculto tras el altar"], ["daga +1"], ["Manada de lobos (1d6)", "2d6 gnolls"], "Encuentros", "Poción de volar"))      # «magicos» son claves: no se tocan
 
-    def test_una_sola_carpeta_de_compendios(self):
+    def test_guion_de_la_aventura(self):
         import shutil, subprocess
         raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         if not shutil.which("node"):
             self.skipTest("sin Node")
-        r = subprocess.run(["node", os.path.join(raiz, "tests", "carpeta.prueba.mjs"), os.path.join(raiz, "data", "carpeta.mjs")], capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("sin GM no toca: true", r.stdout)
+        r = subprocess.run(["node", os.path.join(raiz, "tests", "aventura.prueba.mjs"), os.path.join(raiz, "data", "aventura.mjs")], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr); self.assertIn("bien", r.stdout)
 
     def test_borra_el_repositorio_de_solo_lectura(self):
         import stat, tempfile
@@ -1011,6 +1011,74 @@ class MundoYBiblioteca(unittest.TestCase):
                 bib.CARPETA = viejo
 
 
+def pdf_de_aventuras(titulos, paginas=6):
+    """Un PDF con varias aventuras seguidas: portada, introducción y texto."""
+    import pymupdf
+    d = pymupdf.open(); texto = "Los personajes avanzan por la galería entre restos de antiguas batallas. " * 20
+    for t in titulos:
+        d.new_page().insert_text((60, 200), t, fontsize=40)
+        for k in range(paginas - 1):
+            p = d.new_page(); p.insert_text((50, 60), "Introducción" if not k else f"Sala {k}", fontsize=18, fontname="hebo"); p.insert_textbox((50, 80, 545, 800), texto, fontsize=10)
+    return d.tobytes()
+
+
+class LigaPropuestas(unittest.TestCase):
+    def test_quien_habla(self):
+        from m2f.liga import sin_mente
+        for n, pnj, mudo in (("Jalea ocre", 0, 1), ("Estirges", 0, 1), ("Jabalí", 0, 1), ("Zombi de Azgoz", 1, 1), ("Pirata", 0, 0), ("Hombre lobo", 0, 0), ("Brok el Oso", 1, 0), ("Goblin", 0, 0)):
+            self.assertEqual(sin_mente({"nombre": n, "pnj": pnj}), bool(mudo), n)
+
+    def test_errantes_fijos(self):
+        from m2f.liga import errantes
+        t = lambda nombre, *f: {"titulo": "X", "tablas": [{"nombre": nombre, "pag": 3, "filas": [{"texto": x} for x in f]}]}  # noqa: E731
+        pr = t("Encuentros errantes", "1d6+1 orcos", "2d4 lobos", "No hay encuentro", "1 ogro")
+        r = errantes(pr, []); self.assertEqual(r, errantes(pr, [])); self.assertEqual(len(r.split("\n")), 3); self.assertNotRegex(r, r"\d[dD]\d|No hay"); self.assertIn("(tabla de la pág. 3)", r)
+        self.assertEqual(errantes(t("Rumores", "uno dos", "tres", "cuatro"), []), "")
+
+    def test_piezas_por_lote(self):
+        from m2f.liga import _sueltas
+        self.assertEqual(_sueltas(["corona de oro, cetro (plata, rubí), 30 monedas de oro"], 3), [["corona de oro"], ["cetro (plata, rubí)"], ["30 monedas de oro"]]); self.assertIsNone(_sueltas(["lo que llevan encima Orco"], 2))
+
+    def test_metas_sin_reglas(self):
+        from m2f.liga_lee import metas
+        sec = lambda t, tit="Introducción": {"titulo": tit, "capitulo": "", "uso": "juego", "textos": [(4, t)]}  # noqa: E731
+        m = [x["enunciado"] for x in metas([sec("El barón ruega a los personajes recuperar el Cetro de Ámbar. El Cetro de Ámbar fue robado."), sec("Posee la capacidad de destruir la madera y el cuero.", "Sala 4"), sec("Si rebuscan pueden hallar una espada corta.", "Sala 5")])]
+        self.assertEqual(m, ["El grupo tiene el Cetro de Ámbar en su poder"])
+
+
+class Ocr(unittest.TestCase):
+    def test_ocr_incluido(self):
+        from unittest import mock
+        from m2f import ocr, pdfdoc
+        import pymupdf
+        if not ocr.disponible():
+            self.skipTest("sin onnxruntime")
+        from PIL import Image
+        d = pymupdf.open(); p = d.new_page(width=420, height=120); p.insert_text((20, 50), "La cripta del nigromante", fontsize=18); p.insert_text((20, 90), "Tres esqueletos guardan el arcón", fontsize=14)
+        x = p.get_pixmap(dpi=150); r = ocr.leer(Image.frombytes("RGB", (x.width, x.height), x.samples)); self.assertEqual([y["texto"] for y in r], ["La cripta del nigromante", "Tres esqueletos guardan el arcón"])
+        with mock.patch.dict(os.environ, {"M2F_OCR_MOTOR": "incluido"}):
+            self.assertEqual(pdfdoc.motor_ocr(), "incluido")
+
+
+class Aventuras(unittest.TestCase):
+    def test_rangos(self):
+        from m2f.aventuras import paginas_de, rango
+        self.assertEqual(paginas_de("3-5, 9 12-", 13), [3, 4, 5, 9, 12, 13]); self.assertEqual(paginas_de("", 2), [1, 2]); self.assertEqual(rango([9, 3, 4, 5]), "3-5, 9")
+        for mal in ("a", "-", "90", "3-4-5"):
+            self.assertRaises(ValueError, paginas_de, mal, 20)
+
+    def test_recortar_conserva_los_numeros(self):
+        import pymupdf
+        from m2f import aventuras, extraer, pdfdoc
+        with tempfile.TemporaryDirectory() as t:
+            o = os.path.join(t, "o.pdf"); open(o, "wb").write(pdf_de_aventuras(["La cripta", "El faro", "La mina"]))
+            self.assertEqual(aventuras.mirar(o)[1][1], {"titulo": "El faro", "desde": 7, "hasta": 12})
+            for titulo, sale in (("", "El faro"), ("El faro de sal", "El faro de sal")):
+                r = aventuras.recortar(o, range(7, 13), os.path.join(t, "r.pdf"), titulo); doc = pdfdoc.cargar(r, ocr="nunca", progreso=lambda *a, **k: None)
+                self.assertEqual((doc.paginas, doc.primera, min(l.pag for l in doc.lineas), extraer.titulo_del_pdf(doc, r)), (12, 7, 7, sale)); doc.pdf.close()
+            self.assertEqual(aventuras.mirar(r), (12, [])); self.assertEqual(len(pymupdf.open(o)), 18)
+
+
 class Interfaz(unittest.TestCase):
     """El servidor de la interfaz, con peticiones de verdad."""
     @classmethod
@@ -1072,13 +1140,21 @@ class Interfaz(unittest.TestCase):
         return os.path.join(c, "proyecto.json")
 
     def test_subir(self):
-        self.assertEqual(self.pide("/api/subir?nombre=Mi%20aventura.pdf", b"%PDF-1.4 x"), (200, {"id": "mi-aventura"}))
+        pdf = pdf_de_aventuras(["Sola"]); tres = pdf_de_aventuras(["La cripta", "El faro", "La mina"])
+        self.assertEqual(self.pide("/api/subir?nombre=Mi%20aventura.pdf", pdf)[1]["id"], "mi-aventura")
         self.assertEqual(self.lanzados[-1], ("mi-aventura", True))
-        self.assertEqual(self.pide("/api/subir?nombre=malo.pdf", b"hola")[0], 400)
-        self.proyecto("mi-aventura")
-        self.assertTrue(self.pide("/api/subir?nombre=Mi%20aventura.pdf", b"%PDF-1.4 y")[1]["existe"])      # pregunta antes de rehacerlo
-        self.assertIn("id", self.pide("/api/subir?reemplazar=1&nombre=Mi%20aventura.pdf", b"%PDF-1.4 y")[1])
-        self.assertFalse([f for f in os.listdir(self.tmp.name) if f.startswith(".subida")])
+        self.assertEqual(self.pide("/api/subir?nombre=malo.pdf", b"hola")[0], 400); self.assertEqual(self.pide("/api/subir?nombre=malo.pdf", b"%PDF-1.4 x")[0], 400)
+        self.proyecto("mi-aventura"); n = len(self.lanzados)
+        r = self.pide("/api/subir?nombre=Mi%20aventura.pdf", pdf)[1]; self.assertTrue(r["existe"]); self.assertEqual(len(self.lanzados), n)      # pregunta antes de rehacerlo
+        self.assertEqual(self.pide("/api/partir/" + r["espera"], b'{"reemplazar": true}')[1]["id"], "mi-aventura")
+        # varias aventuras: se eligen y sale un proyecto de cada una
+        r = self.pide("/api/subir?nombre=Manual.pdf", tres)[1]; self.assertEqual([(v["titulo"], v["desde"]) for v in r["varias"]], [("La cripta", 1), ("El faro", 7), ("La mina", 13)])
+        u = "/api/partir/" + r["espera"]; manda = lambda **d: self.pide(u, json.dumps(d).encode())  # noqa: E731
+        self.assertEqual(manda(partes=[{"titulo": "x", "paginas": "90-99"}])[0], 400); self.assertEqual(manda(partes=[{"titulo": "x"}, {"titulo": "X"}])[0], 400); self.assertEqual(manda(partes="x")[0], 400)
+        self.assertEqual(manda(partes=[{"titulo": "El faro", "paginas": "7-12"}, {"titulo": "", "paginas": "13-18"}])[1]["ids"], ["el-faro", "manual-pag-13-18"])
+        self.assertEqual(manda(partes=[])[0], 404); self.assertEqual(self.pide("/api/partir/..", b"{}")[0], 404)      # ya no espera
+        r = self.pide("/api/subir?elegir=1&nombre=Otra.pdf", pdf)[1]; self.assertEqual((r["paginas"], r["varias"]), (6, [])); self.pide("/api/partir/" + r["espera"], b'{"cancelar": true}')
+        self.assertEqual(os.listdir(os.path.join(self.tmp.name, ".esperas")), [])
 
     def test_otras_paginas_no_mandan(self):
         self.assertEqual(self.pide("/api/papelera/vaciar", b"", Origin="https://otra.example")[0], 403)
@@ -1370,6 +1446,51 @@ class Foundry14(unittest.TestCase):
                 mundo.portada(t, {"fuente": pdf, "portada": elegida}, os.path.join(t, "assets")); self.assertEqual(Image.open(os.path.join(t, "assets", "portada.webp")).height, mundo.LADO_PORTADA)
             Image.new("RGB", (300, 100), "red").save(os.path.join(t, "assets", "otra.webp")); mundo.portada(t, {"fuente": pdf, "portada": "otra.webp"}, os.path.join(t, "assets")); self.assertEqual(Image.open(os.path.join(t, "assets", "portada.webp")).size, (1200, 400))      # una imagen pequeña se amplía, como mucho, cuatro veces
 
+    def test_instalar_mundo_y_nombres(self):
+        from m2f import mundo
+        from m2f.foundry import empaquetar, nombre_zip, slug
+        import zipfile
+        self.assertEqual(slug("El túmulo perdido de Azgoz el testarudo y los cuatro reyes", 30), "el-tumulo-perdido-de-azgoz-el"); self.assertEqual(slug("x" * 60), "x" * 48)
+        with tempfile.TemporaryDirectory() as t:
+            hecho = os.path.join(t, "hecho", "marca-x"); os.makedirs(hecho); data = os.path.join(t, "Data"); w = os.path.join(data, "worlds"); os.makedirs(w)
+            json.dump({"id": "marca-x", "title": "El túmulo perdido"}, open(os.path.join(hecho, "world.json"), "w"))
+            z = nombre_zip(hecho); self.assertEqual(os.path.basename(z), "el-tumulo-perdido-mundo.zip")
+            empaquetar(hecho, z, mundo.LEEME.format(titulo="X", id="marca-x", sistema="1")); self.assertEqual(sorted(zipfile.ZipFile(z).namelist()), ["LEEME.txt", "marca-x/world.json"])
+            # las copias no se quedan en «worlds», donde Foundry las rechaza
+            os.makedirs(os.path.join(w, "marca-x-copia-20260101-101010")); os.makedirs(os.path.join(w, "otro-copia-20260101-101010")); mundo.instalar(hecho, data); mundo.instalar(hecho, data)
+            self.assertEqual(sorted(os.listdir(w)), ["marca-x", "otro-copia-20260101-101010"]); self.assertEqual(len(os.listdir(os.path.join(data, "marca2foundry-copias"))), 2)
+            self.assertIn("no está el sistema", mundo.aviso_sistema(w)); os.makedirs(os.path.join(data, "systems", "marca-del-este"))
+            for v, mal in (("0.15.9", True), ("0.15.175", False), ("1.0.0", False)):
+                json.dump({"version": v}, open(os.path.join(data, "systems", "marca-del-este", "system.json"), "w")); self.assertEqual(bool(mundo.aviso_sistema(data)), mal)
+
+    def test_construir_mundo_y_ambos(self):
+        from m2f import construir
+        if not os.path.isdir(os.path.join(construir.RAIZ, "node_modules")):
+            self.skipTest("sin la CLI de Foundry")
+        import zipfile
+        with tempfile.TemporaryDirectory() as t:
+            json.dump({"titulo": "Prueba", "id_modulo": "marca-prueba", "juego": "aventuras", "actores": [], "objetos": [], "tablas": [], "tablas_html": {}, "claves_zona": [], "tesoros": [], "imagenes": [],
+                       "diario": [{"nombre": "A", "uid": "pa", "bloques": [{"t": "p", "html": "fin"}]}]}, open(os.path.join(t, "proyecto.json"), "w"))
+            for crear, sale in (("modulo", "prueba-modulo.zip"), ("mundo", "prueba-mundo.zip"), ("ambos", "prueba-modulo-y-mundo.zip")):
+                z = construir.construir(t, crear=crear, biblioteca=False, progreso=lambda *a, **k: None)[1]; self.assertEqual(os.path.basename(z), sale)
+            self.assertEqual(zipfile.ZipFile(z).namelist(), ["prueba-modulo.zip", "prueba-mundo.zip"])
+
+    def test_escala_de_mapas(self):
+        from PIL import Image, ImageDraw
+        from m2f.imagenes import datos_cuadricula, reescalar, SIN_CUADRICULA
+        liso = datos_cuadricula(Image.new("RGB", (600, 900), "white"), .8); self.assertEqual((liso["detectada"], round(900 * liso["escala"] / 100)), (False, 32))
+        iso = Image.new("RGB", (3600, 3600), "white"); d = ImageDraw.Draw(iso)
+        for k in range(-3600, 7200, 184):      # rombos de 80 px de ancho, con el trazo suavizado al reducir
+            d.line((0, k, 3600, k + 2080), fill="black", width=9); d.line((0, k, 3600, k - 2080), fill="black", width=9)
+        iso = iso.resize((900, 900))
+        self.assertAlmostEqual(900 * datos_cuadricula(iso)["escala"] / 100, 900 / 80, delta=2)
+        trama = Image.effect_noise((800, 800), 10).convert("RGB")      # ruido: sin casillas inventadas
+        self.assertFalse(datos_cuadricula(trama)["detectada"])
+        with tempfile.TemporaryDirectory() as t:
+            Image.new("RGB", (600, 900), "white").save(os.path.join(t, "m.png"))
+            im = {"archivo": "m.png", "tipo": "mapa", "cuadricula": dict(SIN_CUADRICULA)}; reescalar(t, im); self.assertGreater(im["cuadricula"]["escala"], 3)
+            suyo = {"archivo": "m.png", "tipo": "mapa", "cuadricula": {**SIN_CUADRICULA, "escala": 2}}; reescalar(t, suyo); self.assertEqual(suyo["cuadricula"]["escala"], 2)
+
     def test_unir_imagenes(self):
         from PIL import Image
         from m2f import laminas
@@ -1445,6 +1566,9 @@ class EscenasYDiario(unittest.TestCase):
             d, _ = construir.construir(t, compilar_packs=False, zip_final=False, progreso=lambda *a, **k: None, biblioteca=False)
             lee = lambda p: [json.load(open(os.path.join(d, "src", "packs", p, f))) for f in os.listdir(os.path.join(d, "src", "packs", p)) if ".carpeta" not in f]  # noqa: E731
             esc = lee("escenas")[0]; dia = next(x for x in lee("diarios") if x["name"] == "Prueba"); pag = {p["name"]: p for p in dia["pages"]}
+            for p in ("escenas", "diarios", "tablas"):      # todo cuelga de la carpeta de la aventura
+                fs = {x["_id"]: x for f in os.listdir(os.path.join(d, "src", "packs", p)) if ".carpeta" in f for x in [json.load(open(os.path.join(d, "src", "packs", p, f)))]}
+                self.assertEqual([x["name"] for x in fs.values() if not x["folder"]], ["Prueba"]); self.assertTrue(all(x["folder"] in fs for x in lee(p)))
             self.assertEqual([w["c"] for w in esc["walls"]], [[0, 500, 1000, 500], [1000, 500, 1100, 500]])
             self.assertEqual((esc["walls"][1]["door"], esc["walls"][1]["ds"]), (1, 2))
             self.assertEqual((esc["lights"][0]["x"], esc["lights"][0]["config"]["dim"]), (1000, 9))

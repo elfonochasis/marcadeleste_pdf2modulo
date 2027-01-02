@@ -1,11 +1,11 @@
 """Interfaz gráfica: una página local (http://127.0.0.1) donde se arrastra el PDF, se sigue el progreso, se revisa en el editor
 y se descarga o instala el módulo. Solo usa la biblioteca estándar de Python; no expone nada fuera del propio ordenador."""
-import contextlib, json, os, re, shutil, sys, threading, time, traceback, urllib.parse, webbrowser
+import collections, contextlib, glob, json, os, re, secrets, shutil, sys, threading, time, traceback, urllib.parse, webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-from . import almacen, aprender, ia, extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, reproceso, biblioteca as bib
+from . import almacen, aprender, aventuras, ia, extraer as ex, construir as co, informe, sistema, aplicacion, enriquecer, codex, laminas, liga_web, reproceso, biblioteca as bib
 from .pagina import PAGINA
-from .foundry import PERMISO, slug, VISIBILIDAD
+from .foundry import nombre_zip, PERMISO, slug, VISIBILIDAD
 from .registro import Registro
 from .externos import binario
 
@@ -136,7 +136,9 @@ def _diagnostico():
     node = binario("node")
     l(node, "Node.js (compila los compendios)", "Instala Node.js 18+ desde nodejs.org")
     tess = binario("tesseract")
-    l(tess, "Tesseract OCR (PDF escaneados y números de los mapas)", "Instálalo con el idioma español")
+    from . import ocr
+    l(tess or ocr.disponible(), "OCR para PDF escaneados y números de los mapas: " + ("Tesseract" if tess else "el incluido en el programa (más lento que Tesseract)"),
+      "Instala onnxruntime (pip install onnxruntime) para usar el OCR incluido, o Tesseract con el idioma español")
     ref = sistema.cargar_referencia()
     v = (ref.get("sistema") or {}).get("version")
     l(bool(ref), f"Referencia del sistema La Marca del Este {v or ''}".strip(), "Pulsa «Actualizar compendios»")
@@ -204,6 +206,45 @@ class Manejador(BaseHTTPRequestHandler):
         if not isinstance(d, tipo):
             raise Peticion("Los datos recibidos no son los esperados")
         return d
+
+    def _espera(self, ficha):
+        c = os.path.join(self.servidor_carpeta, ".esperas", ficha)
+        return c if re.fullmatch(r"[0-9a-f]{16}", ficha) and os.path.isfile(os.path.join(c, "espera.json")) else None
+
+    def _empezar(self, c, espera, partes, reemplazar):
+        """Convierte el PDF que espera en la carpeta `c`: entero o, con `partes` ([{"titulo", "paginas"}]), un proyecto por cada una.
+        Si ya hay proyectos con ese nombre no toca nada y lo dice (con la ficha de la espera, para poder repetirlo con `reemplazar`)."""
+        origen, base, hacer = os.path.join(c, "a.pdf"), os.path.splitext(espera["nombre"])[0], []
+        if not isinstance(partes, list) or len(partes) > 40 or not all(isinstance(p, dict) for p in partes):
+            raise Peticion("Las partes elegidas no se entienden")
+        for p in partes:
+            titulo = " ".join(str(p.get("titulo") or "").split())[:90]
+            try:
+                pags = aventuras.paginas_de(str(p.get("paginas") or ""), espera["paginas"])
+            except ValueError as e:
+                return {"error": (f"«{titulo}»: " if titulo else "") + str(e), "codigo": 400}
+            hacer.append((slug(titulo or f"{base} pag {pags[0]}-{pags[-1]}", 50), titulo or f"{base} (págs. {aventuras.rango(pags)})", titulo, pags))
+        hacer = hacer or [(slug(base, 50), base, "", None)]
+        repes = [x for x, n in collections.Counter(h[0] for h in hacer).items() if n > 1]
+        if repes:
+            return {"error": "Hay dos aventuras con el mismo título: cámbialo en una.", "codigo": 400}
+        for pid, nombre, _, _ in hacer:
+            if pid in TRABAJOS and not TRABAJOS[pid].get("terminado"):
+                return {"error": f"«{nombre}» ya se está convirtiendo", "codigo": 409}
+        ya = [pid for pid, *_ in hacer if os.path.exists(os.path.join(self.servidor_carpeta, pid, "proyecto.json"))]
+        if ya and not reemplazar:
+            return {"existe": True, "titulo": "», «".join((self._resumen(p, os.path.join(self.servidor_carpeta, p), os.path.join(self.servidor_carpeta, p, "proyecto.json")) or {}).get("titulo") or p for p in ya), "espera": os.path.basename(c)}
+        for pid, nombre, titulo, pags in hacer:
+            carpeta = os.path.join(self.servidor_carpeta, pid); os.makedirs(carpeta, exist_ok=True)
+            for viejo in os.listdir(carpeta):
+                if viejo.lower().endswith(".pdf"):
+                    os.remove(os.path.join(carpeta, viejo))
+            if pags:
+                pdf = aventuras.recortar(origen, pags, os.path.join(carpeta, pid + ".pdf"), titulo)
+            else:
+                pdf = os.path.join(carpeta, re.sub(r"[^\w\-. ]+", "_", espera["nombre"]).strip() or "aventura.pdf"); os.replace(origen, pdf)
+            _lanzar(pid, pdf, carpeta, espera["opciones"], titulo=nombre)
+        return {"id": hacer[0][0], "ids": [h[0] for h in hacer]}
 
     def _recibir(self, ruta, maximo, que):
         """Guarda en el disco el archivo que se sube, y comprueba que ha llegado entero."""
@@ -396,6 +437,12 @@ class Manejador(BaseHTTPRequestHandler):
                     return self._archivo(laminas.pagina(pdf, int(partes[3]), os.path.join(c, ".paginas"), urllib.parse.parse_qs(u.query).get("ancho", ["1100"])[0]))
                 except ValueError:
                     return self.send_error(404)
+            if partes[:2] == ["api", "espera"] and len(partes) == 4 and partes[3].isdigit():      # las miniaturas para elegir páginas
+                c = self._espera(partes[2])
+                try:
+                    return self._archivo(laminas.pagina(os.path.join(c, "a.pdf"), int(partes[3]), os.path.join(c, "pag"), 220)) if c else self.send_error(404)
+                except (ValueError, OSError):      # OSError: se ha cancelado mientras se dibujaban
+                    return self.send_error(404)
             if partes[:2] == ["api", "donde"] and len(partes) == 4 and partes[3].isdigit():      # el punto de la página del que salió una ficha, un objeto…
                 c = self._carpeta(partes[2])
                 pdf = c and informe.pdf_de(c, _leer(os.path.join(c, "proyecto.json")))
@@ -442,34 +489,41 @@ class Manejador(BaseHTTPRequestHandler):
                 return None if liga_web.post(self, partes, q, largo) else self.send_error(404)
             if partes[:2] == ["api", "subir"]:
                 nombre = os.path.basename(q.get("nombre", ["aventura.pdf"])[0].replace("\\", "/"))
-                pid = slug(os.path.splitext(nombre)[0], 50)
-                carpeta = os.path.join(self.servidor_carpeta, pid)
-                seguro = re.sub(r"[^\w\-. ]+", "_", nombre).strip() or "aventura.pdf"
-                recibido = os.path.join(self.servidor_carpeta, f".subida-{pid}-{threading.get_ident()}")
-                try:
-                    self._recibir(recibido, 600 << 20, "El PDF")
-                    with open(recibido, "rb") as f:
-                        if f.read(5) != b"%PDF-":
-                            return self._json({"error": f"«{nombre}» no es un PDF válido"}, 400)
-                    if pid in TRABAJOS and not TRABAJOS[pid].get("terminado"):
-                        return self._json({"error": f"«{nombre}» ya se está convirtiendo"}, 409)
-                    pj = os.path.join(carpeta, "proyecto.json")
-                    if os.path.exists(pj) and not q.get("reemplazar"):
-                        return self._json({"existe": True, "titulo": (self._resumen(pid, carpeta, pj) or {}).get("titulo") or pid})
-                    os.makedirs(carpeta, exist_ok=True)
-                    for viejo in os.listdir(carpeta):
-                        if viejo.lower().endswith(".pdf"):
-                            os.remove(os.path.join(carpeta, viejo))
-                    pdf = os.path.join(carpeta, seguro)
-                    os.replace(recibido, pdf)
-                finally:
-                    if os.path.exists(recibido):
-                        os.remove(recibido)
                 j = q.get("juego", ["aventuras"])[0]
                 opciones = {"juego": j.split(">")[0] if j.split(">")[0] in ("aventuras", "cronicas") else "aventuras",
                             "para": j.split(">")[1] if ">" in j and j.split(">")[1] in ("aventuras", "cronicas", "ambos") else None, "ocr": q.get("ocr", ["auto"])[0], "imagenes_on": not q.get("sin_imagenes", [""])[0]}
-                _lanzar(pid, pdf, carpeta, opciones, titulo=os.path.splitext(nombre)[0])
-                return self._json({"id": pid})
+                esperas = os.path.join(self.servidor_carpeta, ".esperas")      # un PDF subido, mientras se decide qué páginas se convierten
+                for viejo in glob.glob(os.path.join(glob.escape(esperas), "*")):
+                    if time.time() - os.path.getmtime(viejo) > 86400:
+                        shutil.rmtree(viejo, ignore_errors=True)
+                ficha = secrets.token_hex(8); c = os.path.join(esperas, ficha); pdf = os.path.join(c, "a.pdf"); os.makedirs(c); sigue = False
+                try:
+                    self._recibir(pdf, 600 << 20, "El PDF")
+                    with open(pdf, "rb") as f:
+                        if f.read(5) != b"%PDF-":
+                            return self._json({"error": f"«{nombre}» no es un PDF válido"}, 400)
+                    try:
+                        ex.abrir_pdf(pdf); n, varias = aventuras.mirar(pdf)
+                    except ex.ErrorPDF as e:
+                        return self._json({"error": str(e)}, 400)
+                    espera = {"nombre": nombre, "opciones": opciones, "paginas": n}; almacen.escribir(os.path.join(c, "espera.json"), espera)
+                    r = {"espera": ficha, "paginas": n, "varias": varias} if varias or q.get("elegir") else self._empezar(c, espera, [], bool(q.get("reemplazar")))
+                    sigue = "espera" in r
+                    return self._json(r, r.pop("codigo", 200))
+                finally:
+                    if not sigue:
+                        shutil.rmtree(c, ignore_errors=True)
+            if partes[:2] == ["api", "partir"] and len(partes) == 3:      # lo que se ha elegido para un PDF en espera
+                c = self._espera(partes[2])
+                if not c:
+                    return self._json({"error": "Ha pasado mucho tiempo: vuelve a subir el PDF."}, 404)
+                d = self._datos(1 << 20)
+                if d.get("cancelar"):
+                    shutil.rmtree(c, ignore_errors=True); return self._json({"ok": True})
+                r = self._empezar(c, _leer(os.path.join(c, "espera.json")), d.get("partes") or [], bool(d.get("reemplazar")))
+                if "espera" not in r and not r.get("error"):
+                    shutil.rmtree(c, ignore_errors=True)
+                return self._json(r, r.pop("codigo", 200))
             if partes[:2] == ["api", "proyecto"] and len(partes) == 3:
                 c = self._carpeta(partes[2])
                 if not c:
@@ -633,7 +687,7 @@ class Manejador(BaseHTTPRequestHandler):
                 u = self._ultima(c) or {}
                 hechos = [co.instalar_modulo(d, ruta) for d in destinos] if not u.get("mundos") or u.get("solo_mundo") is not True else []
                 hechos += [mu.instalar(m, ruta) for m in u.get("mundos", [])]
-                return self._json({"ok": True, "ruta": ", ".join(hechos)})
+                return self._json({"ok": True, "ruta": ", ".join(hechos), "aviso": mu.aviso_sistema(ruta)})
             if partes[:2] == ["api", "actualizar"]:
                 msgs = []
                 with _en_turno():
@@ -811,7 +865,7 @@ class Manejador(BaseHTTPRequestHandler):
             if ambos:
                 return max(ambos, key=os.path.getmtime)
         m = self._modulo(c)
-        return m + ".zip" if m and os.path.exists(m + ".zip") else None
+        return next((z for z in (nombre_zip(m), m + ".zip") if os.path.exists(z)), None) if m else None
 
     def _resumen(self, d, c, pj):
         """Datos de un proyecto para la lista; solo se vuelve a leer proyecto.json si ha cambiado."""

@@ -15,6 +15,7 @@ en un módulo de Foundry VTT (v13/v14) para el sistema «La Marca del Este» (ma
   python3 marca2foundry.py codex --convertir b24-la-niebla        # descarga del Códex y convierte
 
 Opciones: --juego aventuras|cronicas  --para aventuras|cronicas|ambos  --ocr auto|siempre|nunca  --sin-imagenes  --autor NOMBRE
+          --paginas 12-40  (solo esa parte del PDF)  --separar  (un módulo por cada aventura que traiga)
           --instalar [RUTA|auto]  (copia el módulo a la carpeta Data/modules de Foundry)
           --abrir (abre revision.html)  --forzar (re-extrae aunque hayas editado proyecto.json)  -v (trazas de error)
 """
@@ -22,7 +23,7 @@ import argparse, glob, os, re, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "2.20.0"
+VERSION = "2.21.0"
 
 
 def _ref():
@@ -54,7 +55,9 @@ def diagnostico():
     linea(os.path.isdir(os.path.join(RAIZ, "node_modules", "@foundryvtt")), "CLI de Foundry (node_modules)", "(opcional) se instala sola la primera vez; o ejecuta «npm install» aquí")
     tess = binario("tesseract")
     langs = (ejecutar([tess, "--list-langs"]).stdout or "") if tess else ""
-    linea(bool(tess), "Tesseract OCR", "(opcional) necesario para PDF escaneados y para reconocer mapas")
+    from m2f import ocr
+    linea(bool(tess), "Tesseract OCR", "(opcional) lee más rápido los PDF escaneados y los números de los mapas")
+    linea(ocr.disponible(), "OCR incluido (onnxruntime)", "(opcional) lee los PDF escaneados sin Tesseract: pip install onnxruntime")
     if tess:
         linea("spa" in langs.split(), "Tesseract: idioma español (spa)", "(opcional) instala el paquete de idioma «spa» de Tesseract")
     from m2f import sistema
@@ -76,8 +79,27 @@ def cmd_extraer(a, pdf=None, salida=None):
     from m2f import extraer as ex, informe
     from m2f.foundry import slug
     from m2f.registro import Registro
+    from m2f import aventuras
     pdf = pdf or a.pdf
-    salida = salida or a.salida or os.path.join(os.getcwd(), slug(os.path.splitext(os.path.basename(pdf))[0], 50))
+    if getattr(a, "motor_ocr", "auto") != "auto":
+        os.environ["M2F_OCR_MOTOR"] = a.motor_ocr
+    base = slug(os.path.splitext(os.path.basename(pdf))[0], 50); pags = getattr(a, "paginas", None); titulo = getattr(a, "titulo", "") or ""
+    ex.abrir_pdf(pdf)
+    if pags:
+        import pymupdf
+        with pymupdf.open(pdf) as d:
+            try:
+                pags = aventuras.paginas_de(pags, len(d))
+            except ValueError as e:
+                raise ex.ErrorPDF(str(e)) from e
+        base = slug(titulo, 50) if titulo else f"{base}-pag-{pags[0]}-{pags[-1]}"
+    salida = salida or a.salida or os.path.join(os.getcwd(), base)
+    if pags:
+        os.makedirs(salida, exist_ok=True); pdf = aventuras.recortar(pdf, pags, os.path.join(salida, base + ".pdf"), titulo)
+        print(f"Páginas elegidas: {aventuras.rango(pags)}")
+    elif not getattr(a, "separar", False) and (varias := aventuras.detectar(pdf)):
+        print(f"ℹ Este PDF parece traer {len(varias)} aventuras: " + "; ".join(f"«{v['titulo']}» ({v['desde']}-{v['hasta']})" for v in varias)
+              + ".\n  Con --separar se hace un módulo de cada una, y con --paginas 12-40 solo de esas páginas.")
     reg = Registro(os.path.join(salida, "registro.txt"), detallado=a.detallado)
     pr = ex.extraer(pdf, salida, juego=a.juego, ocr=a.ocr, imagenes_on=not a.sin_imagenes, ref=_ref(), progreso=reg, forzar=a.forzar)
     r = informe.generar(salida)
@@ -85,6 +107,21 @@ def cmd_extraer(a, pdf=None, salida=None):
     if getattr(a, "abrir", False):
         webbrowser.open("file://" + os.path.abspath(r))
     return salida
+
+
+def cmd_separar(a):
+    """Un proyecto por cada aventura que traiga el PDF. → [carpeta]"""
+    from m2f import aventuras
+    from m2f.foundry import slug
+    varias = aventuras.detectar(a.pdf)
+    if not varias:
+        print("Solo se ve una aventura en este PDF: se convierte entero."); return [cmd_extraer(a)]
+    raiz, hechas = a.salida or os.path.join(os.getcwd(), slug(os.path.splitext(os.path.basename(a.pdf))[0], 50)), []
+    for v in varias:
+        print(f"\n«{v['titulo']}» (páginas {v['desde']}-{v['hasta']})")
+        a.paginas, a.titulo = f"{v['desde']}-{v['hasta']}", v["titulo"]
+        hechas.append(cmd_extraer(a, salida=os.path.join(raiz, f"{len(hechas) + 1}-{slug(v['titulo'], 40)}")))
+    return hechas
 
 
 def cmd_construir(a, carpeta=None):
@@ -113,6 +150,7 @@ def main():
         if extraer:
             p.add_argument("--juego", choices=["aventuras", "cronicas"], default="aventuras", help="reglamento de las fichas (por defecto: aventuras)")
             p.add_argument("--ocr", choices=["auto", "siempre", "nunca"], default="auto", help="OCR para páginas sin texto (por defecto: auto)")
+            p.add_argument("--motor-ocr", choices=["auto", "tesseract", "incluido"], default="auto", help="con qué se leen las páginas escaneadas (auto: Tesseract si está instalado; si no, el incluido)")
             p.add_argument("--sin-imagenes", action="store_true", help="no extraer ilustraciones ni mapas")
             p.add_argument("--forzar", action="store_true", help="vuelve a extraer aunque proyecto.json tenga cambios (guarda copia .bak)")
             p.add_argument("--abrir", action="store_true", help="abre revision.html en el navegador al terminar")
@@ -126,9 +164,14 @@ def main():
                            help="qué crear: módulo (por defecto), mundo de Foundry con la aventura cargada, o los dos")
             p.add_argument("--mundo", dest="crear", action="store_const", const="mundo", help="atajo de --crear mundo")
             p.add_argument("--sin-biblioteca", action="store_true", help="no añadir la aventura a la biblioteca de aventuras")
-    p = sub.add_parser("extraer", help="PDF → proyecto editable"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p, construir=False)
+    def partes(p):
+        q = p.add_mutually_exclusive_group()
+        q.add_argument("--paginas", metavar="RANGO", help="solo esas páginas del PDF: 12-40, o 12-40,55")
+        q.add_argument("--separar", action="store_true", help="si el PDF trae varias aventuras, un proyecto por cada una")
+        p.add_argument("--titulo", help="título de la aventura (con --paginas)")
+    p = sub.add_parser("extraer", help="PDF → proyecto editable"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p, construir=False); partes(p)
     p = sub.add_parser("construir", help="proyecto → módulo de Foundry"); p.add_argument("proyecto"); comunes(p, extraer=False)
-    p = sub.add_parser("convertir", help="PDF → módulo en un paso"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p)
+    p = sub.add_parser("convertir", help="PDF → módulo en un paso"); p.add_argument("pdf"); p.add_argument("-o", "--salida"); comunes(p); partes(p)
     p = sub.add_parser("lote", help="convierte todos los PDF de una carpeta"); p.add_argument("carpeta"); p.add_argument("-o", "--salida", default="salida"); comunes(p)
     p = sub.add_parser("revisar", help="regenera y abre revision.html de un proyecto"); p.add_argument("proyecto")
     sub.add_parser("diagnostico", help="comprueba las dependencias")
@@ -236,11 +279,12 @@ def main():
             from m2f import informe
             webbrowser.open("file://" + os.path.abspath(informe.generar(a.proyecto)))
         elif a.orden == "extraer":
-            cmd_extraer(a)
+            cmd_separar(a) if a.separar else cmd_extraer(a)
         elif a.orden == "construir":
             cmd_construir(a)
         elif a.orden == "convertir":
-            cmd_construir(a, cmd_extraer(a))
+            for c in cmd_separar(a) if a.separar else [cmd_extraer(a)]:
+                cmd_construir(a, c)
         elif a.orden == "lote":
             from m2f.foundry import slug
             pdfs = sorted(glob.glob(os.path.join(a.carpeta, "*.pdf")) + glob.glob(os.path.join(a.carpeta, "*.PDF")))

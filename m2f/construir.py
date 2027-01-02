@@ -2,7 +2,7 @@
 import html, json, os, re
 from . import efectos
 from PIL import Image
-from .foundry import Modulo, compilar, empaquetar, esc, mkid, visibilidad
+from .foundry import Modulo, compilar, empaquetar, esc, mkid, nombre_zip, visibilidad
 from .fichas import norm, partir_relato
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -128,13 +128,13 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
             hechos.append(construir(carpeta_proyecto, salida, compilar_packs, zip_final, autor, progreso, instalar, para=j, crear=crear, biblioteca=biblioteca))
         zips = [z for _, z in hechos if z]
         for d, _ in hechos:      # y los mundos, si se han creado
-            zm = os.path.join(os.path.dirname(os.path.abspath(d)), "mundo", os.path.basename(os.path.abspath(d)) + ".zip")
+            zm = nombre_zip(os.path.join(os.path.dirname(os.path.abspath(d)), "mundo", os.path.basename(os.path.abspath(d))))
             if os.path.exists(zm) and zm not in zips and (crear or pr.get("crear")) in ("mundo", "ambos"):
                 zips.append(zm)
         conjunto = None
         if len(zips) >= 2:
             import zipfile
-            conjunto = os.path.join(os.path.dirname(zips[0]), re.sub(r"-(cronicas|aventuras)$", "", os.path.basename(hechos[0][0])) + "-ambos.zip")
+            conjunto = os.path.join(os.path.dirname(zips[0]), re.sub(r"-(?:cronicas|aventuras)?-?(?:modulo|mundo)\.zip$", "", os.path.basename(zips[0])) + "-ambos.zip")
             with zipfile.ZipFile(conjunto + ".tmp", "w", zipfile.ZIP_STORED) as z:
                 for x in zips:
                     z.write(x, ("mundo-" if os.sep + "mundo" + os.sep in x else "") + os.path.basename(x))
@@ -213,12 +213,13 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
         enl.anadir(doc["name"], M.uuid("objetos", "Item", doc["_id"]))
     # Escenas (mapas)
     escenas = {}
-    from .imagenes import datos_cuadricula
+    from .imagenes import datos_cuadricula, reescalar
     for k, im in enumerate(pr.get("imagenes", [])):
         if im.get("incluir", True) and im.get("tipo") == "mapa":
             if "cuadricula" not in im and os.path.exists(os.path.join(assets_src, im["archivo"])):
                 with Image.open(os.path.join(assets_src, im["archivo"])) as i:
-                    im["cuadricula"] = datos_cuadricula(i)
+                    im["cuadricula"] = datos_cuadricula(i, im.get("cobertura"))
+            reescalar(assets_src, im)
             cu = im.get("cuadricula") or {}
             if cu.get("detectada") and cu.get("casilla_px") and "offset_x" not in cu and not cu.get("manual"):      # proyectos anteriores: faltaba dónde caen las líneas
                 try:
@@ -493,7 +494,7 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
     if compilar_packs:
         compilar(destino, RAIZ)
         if zip_final:
-            zip_ruta = empaquetar(destino, destino.rstrip("/") + ".zip")
+            zip_ruta = empaquetar(destino, nombre_zip(destino))
         if instalar and crear != "mundo":
             progreso(f"Instalado en {instalar_modulo(destino, instalar)}")
         manifest = json.load(open(os.path.join(destino, "module.json"), encoding="utf-8"))
@@ -505,11 +506,14 @@ def construir(carpeta_proyecto, salida=None, compilar_packs=True, zip_final=True
                 zip_ruta = zm or zip_ruta
             if crear == "ambos" and zip_ruta and zm:
                 import zipfile
-                junto = destino.rstrip("/") + "-modulo-y-mundo.zip"
+                junto = re.sub(r"-modulo\.zip$", "", zip_ruta) + "-modulo-y-mundo.zip"
                 with zipfile.ZipFile(junto + ".tmp", "w", zipfile.ZIP_STORED) as z:
-                    z.write(zip_ruta, os.path.basename(zip_ruta)); z.write(zm, "mundo-" + os.path.basename(zm))
+                    z.write(zip_ruta, os.path.basename(zip_ruta)); z.write(zm, os.path.basename(zm))
                 os.replace(junto + ".tmp", junto)
                 zip_ruta = junto
+        aviso = mundo.aviso_sistema(instalar) if instalar else ""
+        if aviso:
+            progreso("  ⚠ " + aviso)
         from . import biblioteca as bib
         if biblioteca if biblioteca is not None else bib.automatica():
             try:
@@ -570,7 +574,7 @@ def _num_criaturas(n):
 
 
 ICONOS_PIN = {"libro": "icons/svg/book.svg", "puerta": "icons/svg/door-closed.svg", "cofre": "icons/svg/chest.svg", "calavera": "icons/svg/skull.svg",
-              "combate": "icons/svg/combat.svg", "trampa": "icons/svg/trap.svg", "escaleras": "icons/svg/stairs.svg", "estrella": "icons/svg/star.svg",
+              "combate": "icons/svg/combat.svg", "trampa": "icons/svg/trap.svg", "escaleras": "icons/svg/ladder.svg", "estrella": "icons/svg/sun.svg",
               "casa": "icons/svg/house.svg", "ojo": "icons/svg/eye.svg", "fuego": "icons/svg/fire.svg", "agua": "icons/svg/waterfall.svg",
               "ciudad": "icons/svg/city.svg", "cueva": "icons/svg/cave.svg", "tienda": "icons/svg/coins.svg", "templo": "icons/svg/temple.svg"}
 
@@ -647,7 +651,7 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
                                 "texture": {"src": ICONOS_PIN.get(z.get("icono") or "libro", "icons/svg/book.svg"), "tint": z.get("color") or "#ffffff"},
                                 "iconSize": int(z.get("tam") or 40), "text": texto,
                                 "fontFamily": "Signika", "fontSize": int(z.get("letra") or 24), "textAnchor": 1, "textColor": "#ffffff", "global": bool(z.get("global")),
-                                "flags": {}, "_stats": STATS, "_key": f"!scenes.notes!{sc['_id']}.{nid}"})
+                                "flags": {"marca2foundry": {"clave": z["clave"], "apartado": tit}} if idx is not None and tit else {}, "_stats": STATS, "_key": f"!scenes.notes!{sc['_id']}.{nid}"})
             # encuentro: tokens alrededor del pin
             celdas = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1), (2, 0), (2, 1), (0, 2), (-2, 0)]
             cx, cy = int(x // g), int(y // g)
@@ -675,9 +679,10 @@ def _pines_y_encuentros(M, pr, escenas, diario, zonas_pag, encuentros, actores, 
 
 
 ABREV_MONEDA = {"oro": "mo", "plata": "mp", "cobre": "mc", "electro": "me", "platino": "mpt"}
-ICONO_TESORO = {"gema": "icons/commodities/gems/gem-faceted-round-white.webp", "joya": "icons/equipment/neck/necklace-simple-gold.webp",
-                "arte": "icons/commodities/treasure/statue-gold-cat.webp", "objeto": "icons/commodities/treasure/chest-wooden-brass.webp",
-                "magico": "icons/commodities/treasure/token-runed-gold.webp"}
+# comprobados uno a uno en los iconos de Foundry 14.371: uno que no exista sale como imagen rota
+ICONO_TESORO = {"gema": "icons/commodities/gems/gem-faceted-round-white.webp", "joya": "icons/commodities/treasure/brooch-gold-ruby.webp",
+                "arte": "icons/commodities/treasure/statue-gold-laurel-wreath.webp", "objeto": "icons/containers/chest/chest-oak-steel-brown.webp",
+                "magico": "icons/commodities/treasure/token-runed-fehu-gold.webp"}
 
 
 def texto_monedas(mon):

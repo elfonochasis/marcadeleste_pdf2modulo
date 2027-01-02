@@ -140,7 +140,7 @@ async function instalarEn(url) {
     if (!ruta) return null; const g = await post('/api/ajustes', JSON.stringify({foundry_data: ruta}), 'application/json');
     if (g.error) { avisar(g.error, {tipo: 'mal'}); return null; } d = await post(url);
   }
-  avisar(d.error ? 'No se ha podido instalar: ' + d.error : `Instalado en ${d.ruta}.\nReinicia Foundry para verlo.`, {tipo: d.error ? 'mal' : 'bien', ms: d.error ? 12000 : 7000}); return d;
+  avisar(d.error ? 'No se ha podido instalar: ' + d.error : `Instalado en ${d.ruta}.\n${d.aviso || 'Reinicia Foundry para verlo.'}`, {tipo: d.error ? 'mal' : d.aviso ? 'aviso' : 'bien', ms: d.error || d.aviso ? 12000 : 7000}); return d;
 }
 
 // ---------- lo que ven los jugadores (editor y Ajustes)

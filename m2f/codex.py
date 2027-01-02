@@ -428,11 +428,11 @@ def arreglar_titulo(pr, titulo):
     a, b = norm(pr.get("titulo") or ""), norm(titulo or "")
     if not b:
         return pr
-    cod = pr.get("codigo") or ""; auto = "marca-" + slug((cod + " " if cod else "") + (pr.get("titulo") or ""), 40)
+    cod = pr.get("codigo") or ""; auto = "marca-" + slug((cod + " " if cod else "") + (pr.get("titulo") or ""))
     if m and not cod:
         cod = pr["codigo"] = m.group(1)
     if pr.get("id_modulo") == auto:
-        pr["id_modulo"] = "marca-" + slug((cod + " " if cod else "") + titulo, 40)
+        pr["id_modulo"] = "marca-" + slug((cod + " " if cod else "") + titulo)
     if a != b or pr.get("titulo") == (pr.get("titulo") or "").lower():      # si solo cambian tildes o mayúsculas, vale el del libro
         pr["titulo"] = titulo
     return pr

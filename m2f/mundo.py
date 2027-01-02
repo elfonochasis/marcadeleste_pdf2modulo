@@ -6,8 +6,9 @@ a ser documentos del mundo, con los enlaces y las rutas de imágenes cambiados."
 import glob, json, os, re, shutil, threading, time
 from html import escape as esc
 
-from .foundry import COMPAT, STATS, SYS
+from .foundry import COMPAT, STATS, SYS, nombre_zip
 
+SISTEMA_MINIMO = "0.15.175"      # el primero con todo lo que usan las fichas (efectos añadidos de los ataques)
 COLECCION = {"actores": "actors", "objetos": "items", "diarios": "journal", "escenas": "scenes", "tablas": "tables"}
 
 
@@ -45,7 +46,8 @@ def imagen_portada(assets, pr, progreso=print, lado=LADO_PORTADA):
         try:
             import pymupdf
             with pymupdf.open(fuente) as d:
-                n = 0 if im is None else next((k for k in range(min(3, len(d))) if _parecidas(im, _pagina(d[k], 160))), None)
+                from .aventuras import primera
+                p0 = primera(d) - 1; n = p0 if im is None else next((k for k in range(p0, min(p0 + 3, len(d))) if _parecidas(im, _pagina(d[k], 160))), None)
                 if n is not None:
                     p = pagina_natural(d[n], lado); im = p if im is None or p.width > im.width else im
         except Exception as e:  # noqa: BLE001
@@ -137,6 +139,28 @@ def html_descripcion(texto, pr=None):
 
 
 # ---------------------------------------------------------------- mundo
+LEEME = """{titulo}: mundo para Foundry VTT
+
+QUÉ ES: un mundo (no un módulo) con la aventura ya cargada. Vale para Foundry 13 y 14.
+
+ANTES: instala en Foundry el sistema «La Marca del Este» ({sistema} o posterior). Pestaña «Sistemas» > «Instalar sistema» > «URL del manifiesto»:
+https://github.com/elfonochasis/foundryvtt_marcadeleste/releases/latest/download/system.json
+Sin el sistema, el mundo sale en la lista pero no se puede abrir.
+
+INSTALARLO:
+1. Cierra Foundry.
+2. Descomprime este archivo en cualquier sitio. Dentro está la carpeta «{id}».
+3. Copia ESA carpeta en la carpeta «worlds» de los datos de Foundry (no en «modules»). En Windows suele ser:
+   %LOCALAPPDATA%\\FoundryVTT\\Data\\worlds
+   Tiene que quedar:  worlds\\{id}\\world.json
+   Si queda  worlds\\otra-carpeta\\{id}\\world.json  (pasa con «Extraer todo» de Windows), Foundry no lo ve: saca la carpeta un nivel.
+4. No cambies el nombre de la carpeta: si no coincide con el identificador del mundo, Foundry lo descarta.
+5. Abre Foundry: está en la pestaña «Mundos».
+
+LA PRIMERA VEZ: Foundry 14 avisa de que va a migrar el mundo; acepta. Se entra como «Gamemaster», sin contraseña.
+"""
+
+
 def _cambiar(texto, mid, wid):
     texto = texto.replace(f"modules/{mid}/", f"worlds/{wid}/")
     # enlaces a los compendios del módulo → documentos del mundo
@@ -191,8 +215,8 @@ def crear(modulo, manifest, pr, ref=None, progreso=print, compilar_datos=True, z
              "background": fondo, "joinTheme": "default", "nextSession": None, "resetKeys": False, "safeMode": False, "version": manifest.get("version", "1.0.0"),
              "flags": {"marca2foundry": {"juego": (manifest.get("flags") or {}).get("marca2foundry", {}).get("juego"), "modulo": mid,
                                          "creado": time.strftime("%Y-%m-%d %H:%M")}}}
-    from .foundry import estilos
-    mundo["styles"] = [estilos(destino)]
+    from .foundry import estilos, guion
+    mundo["styles"] = [estilos(destino)]; mundo["esmodules"] = [guion(destino)]
     with open(os.path.join(destino, "world.json"), "w", encoding="utf-8") as g:
         json.dump(mundo, g, ensure_ascii=False, indent=2)
     progreso(f"Mundo «{wid}»: " + ", ".join(f"{n} {k}" for k, n in cuenta.items()) + (", con portada de fondo" if fondo else ""))
@@ -200,8 +224,23 @@ def crear(modulo, manifest, pr, ref=None, progreso=print, compilar_datos=True, z
     if compilar_datos:
         compilar(destino, raiz, os.path.join("src", "data"), "data")
         if zip_final:
-            zip_ruta = empaquetar(destino, destino + ".zip")
+            zip_ruta = empaquetar(destino, nombre_zip(destino), LEEME.format(titulo=pr["titulo"], id=wid, sistema=mundo["systemVersion"]))
     return destino, zip_ruta
+
+
+def aviso_sistema(data):
+    """Lo que dirá Foundry al abrir el mundo o activar el módulo si falta el sistema o es viejo. «» si está bien."""
+    if data == "auto":
+        from .construir import carpeta_foundry
+        data = carpeta_foundry() or ""
+    data = os.path.normpath(data); data = os.path.dirname(data) if os.path.basename(data) in ("worlds", "modules") else data
+    try:
+        with open(os.path.join(data, "systems", SYS, "system.json"), encoding="utf-8") as f:
+            v = str(json.load(f).get("version") or "")
+    except (OSError, ValueError):
+        return "En este Foundry no está el sistema «La Marca del Este»: instálalo desde la pestaña «Sistemas» o no podrás abrir la aventura."
+    n = lambda t: [int(x) for x in re.findall(r"\d+", t)[:3]]
+    return f"El sistema «La Marca del Este» de este Foundry es el {v}: actualízalo al {SISTEMA_MINIMO} o posterior." if v and n(v) < n(SISTEMA_MINIMO) else ""
 
 
 def instalar(destino, data):
@@ -215,12 +254,18 @@ def instalar(destino, data):
     if not os.path.isdir(base):
         raise RuntimeError(f"{base} no existe. Indica la carpeta Data de Foundry (la que contiene «worlds»).")
     wid = json.load(open(os.path.join(destino, "world.json"), encoding="utf-8"))["id"]
-    final = os.path.join(base, wid)
+    final = os.path.join(base, wid); copias = os.path.join(os.path.dirname(os.path.normpath(base)), "marca2foundry-copias")
+    # Las copias van fuera de «worlds»: allí Foundry las rechaza («Invalid world») porque la carpeta no se llama como el mundo. Las de antes se llevan también.
+    for vieja in glob.glob(glob.escape(final) + "-copia-[0-9]*-[0-9]*"):
+        try:
+            os.makedirs(copias, exist_ok=True); os.rename(vieja, os.path.join(copias, os.path.basename(vieja)))
+        except OSError:
+            pass
     if os.path.exists(final):
         # un mundo ya jugado no se pisa: se guarda una copia
-        copia = final + time.strftime("-copia-%Y%m%d-%H%M%S")
+        copia = os.path.join(copias, wid + time.strftime("-copia-%Y%m%d-%H%M%S"))
         try:
-            os.rename(final, copia)
+            os.makedirs(copias, exist_ok=True); os.rename(final, copia)
         except OSError as e:
             raise RuntimeError(f"No se puede sustituir el mundo «{wid}»: Foundry lo tiene abierto. Cierra Foundry e inténtalo otra vez. No se ha cambiado nada.") from e
     from .almacen import reemplazar_carpeta

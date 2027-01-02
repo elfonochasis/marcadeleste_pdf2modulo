@@ -81,7 +81,7 @@ def anadir(modulo, manifest, pr=None, progreso=print, compilar_ya=True):
         os.makedirs(dest, exist_ok=True)
         # cada aventura en su carpeta dentro del compendio (los documentos de aventura no admiten carpetas en su compendio)
         fid = mkid(bid, mid, pack, "carpeta")
-        if pack != "aventura":
+        if pack != "aventura" and not glob.glob(os.path.join(glob.escape(d), f"*.{mkid(mid, pack, 'raiz')}.carpeta.json")):      # los módulos nuevos ya traen su carpeta
             with open(os.path.join(dest, f"_carpeta.{fid}.json"), "w", encoding="utf-8") as g:
                 json.dump({"_id": fid, "name": titulo, "type": tipo, "folder": None, "sorting": "a", "sort": 0, "color": "#8a2a22",
                            "description": "", "flags": {"marca2foundry": {"aventura": mid}}, "_stats": STATS, "_key": f"!folders!{fid}"}, g, ensure_ascii=False)
@@ -150,8 +150,8 @@ def _escribir(base, juego, ind):
     portadas = [a["portada"] for a in ind["aventuras"].values() if a.get("portada")]
     if portadas:
         manifest["media"] = [{"type": "cover", "url": portadas[0]}]
-    from .foundry import estilos
-    manifest["styles"] = [estilos(base)]
+    from .foundry import estilos, guion
+    manifest["styles"] = [estilos(base)]; manifest["esmodules"] = [guion(base)]
     with open(os.path.join(base, "module.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
 

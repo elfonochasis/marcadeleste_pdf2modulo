@@ -3,6 +3,11 @@ from . import ed_param
 from .estilo import CSS, JS, JS_TEMA
 
 _CSS = r"""
+dialog.epag{width:min(1040px,calc(100vw - 24px));max-height:92vh}dialog.epag>form{display:flex;flex-direction:column;max-height:92vh;padding:0}.ep-c{padding:18px 22px 0}.ep-l{padding:0 22px 10px;display:grid;gap:6px;flex:none;max-height:36vh;overflow:auto;justify-items:start}
+.ep-v{display:grid;grid-template-columns:auto minmax(0,1fr) 170px;gap:10px;align-items:end;width:100%;padding:6px 8px;border:1px solid transparent;border-radius:4px}.ep-v.on{background:var(--azul-f);border-color:var(--azul)}.ep-v.no label{opacity:.55}.ep-v label{display:grid;gap:2px;font-size:13px;color:var(--tinta2);grid-column:auto}.ep-v>[type=checkbox]{width:20px;height:20px;margin:0 0 7px}.ep-v [hidden]+label{grid-column:1/3}.ep-v [aria-invalid=true]{border-color:var(--rojo)}
+.ep-g{flex:1 1 auto;min-height:150px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;padding:12px 22px;border-block:1px solid var(--linea);background:var(--papel2);position:relative}
+.ep-g button{display:block;padding:4px;position:relative;text-align:center;background:var(--papel);user-select:none}.ep-g img{display:block;width:100%;aspect-ratio:.72;object-fit:contain;background:#fff;opacity:.55}.ep-g b{display:block;font-weight:600;font-size:13px;padding-top:3px}.ep-g [aria-pressed=true]{border-color:var(--azul);box-shadow:0 0 0 2px var(--azul)}.ep-g [aria-pressed=true] img{opacity:1}.ep-g [aria-pressed=true] b{color:var(--azul)}.ep-g [aria-pressed=true] b::after{content:" ✓"}.ep-g .otra{border-style:dashed;border-color:var(--ambar)}
+dialog.epag .pie{margin:0;padding:12px 22px;align-items:center}.ep-e{margin-right:auto}.ep-e.mal{color:var(--rojo)}@media (max-width:620px){.ep-v{grid-template-columns:auto minmax(0,1fr)}.ep-v label+label{grid-column:2}.ep-v [hidden]+label,.ep-v [hidden]+label+label{grid-column:1/3}.ep-g{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));padding:10px 14px}.ep-c,.ep-l,dialog.epag .pie{padding-inline:14px}}
 body{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
 .marca{padding:24px 16px 26px;color:#fff;font:600 27px/1 var(--titulo)}.marca small{display:block;font:13.5px/1.4 var(--texto);color:var(--roca-tx);margin-top:8px}
 aside .bajo{font-size:13px;display:flex;align-items:center;justify-content:space-between}
@@ -63,12 +68,53 @@ async function subirTodos(l) { abrir('proyectos'); for (const f of [...l]) await
 async function subir(f) {
   if (/\.zip$/i.test(f.name)) { const quitar = avisar(`Abriendo ${f.name}…`, {ms: 0}), d = await post('/api/importar', f); quitar(); if (d.error) return avisar(`${f.name}: ${d.error}`, {tipo: 'mal'}); await cargar(); return avisar(`«${d.titulo}» está en tus proyectos.`, {tipo: 'bien', acciones: [['Editar', () => location.href = `/editor/${encodeURIComponent(d.id)}/`]]}); }
   if (!f.name.toLowerCase().endsWith('.pdf')) { avisar(`«${f.name}» no es un PDF ni una copia de un proyecto.`, {tipo: 'mal'}); return; }
-  const q = new URLSearchParams({nombre: f.name, juego: g('juego').value, ocr: g('ocr').value, sin_imagenes: g('sinimg').checked ? '1' : ''});
-  let quitar = avisar(`Subiendo ${f.name}…`, {ms: 0}), d = await post('/api/subir?' + q, f); quitar();
-  if (d.existe) { if (!await dialogo({titulo: 'Ya hay un proyecto con este nombre', texto: `«${d.titulo}» se volverá a convertir desde cero. Los cambios que hiciste en el editor se guardan aparte, en «proyecto-anterior.json».`, aceptar: 'Volver a convertir'})) return;
-    quitar = avisar(`Subiendo ${f.name}…`, {ms: 0}); d = await post('/api/subir?reemplazar=1&' + q, f); quitar(); }
-  if (d.error) { avisar(d.error, {tipo: 'mal'}); return; } trabajos();
+  const q = new URLSearchParams({nombre: f.name, juego: g('juego').value, ocr: g('ocr').value, sin_imagenes: g('sinimg').checked ? '1' : '', elegir: g('elegirpag').checked ? '1' : ''});
+  const quitar = avisar(`Subiendo ${f.name}…`, {ms: 0}); let d = await post('/api/subir?' + q, f); quitar();
+  if (d.paginas) { d = await elegirPaginas(f.name, d); if (!d) return; }
+  else if (d.existe) d = await partir(d.espera, [], d);
+  if (!d) return; if (d.error) { avisar(d.error, {tipo: 'mal'}); return; } trabajos();
 }
+// convierte lo elegido de un PDF que espera; si ya hay proyectos con ese nombre, pregunta. null = no se ha querido
+async function partir(espera, partes, ya) {
+  const u = '/api/partir/' + espera, manda = (x) => post(u, JSON.stringify(x), 'application/json');
+  const d = ya || await manda({partes}); if (!d.existe) return d;
+  if (!await dialogo({titulo: 'Ya hay un proyecto con este nombre', texto: `«${d.titulo}» se volverá a convertir desde cero. Los cambios que hiciste en el editor se guardan aparte, en «proyecto-anterior.json».`, aceptar: 'Volver a convertir'})) { if (ya) manda({cancelar: true}); return null; }
+  return manda({partes, reemplazar: true});
+}
+// ---------- qué páginas son de cada aventura
+const aRango = (s) => { const l = [...s].sort((a, b) => a - b), o = []; for (let i = 0; i < l.length; i++) { const a = l[i]; while (l[i + 1] === l[i] + 1) i++; o.push(a === l[i] ? a : a + '-' + l[i]); } return o.join(', '); };
+function deRango(t, n) { const s = new Set(); for (const x of t.split(/[,;\s]+/).filter(Boolean)) { const m = x.match(/^(\d*)[-–—](\d*)$|^(\d+)$/); if (!m || /^[-–—]$/.test(x)) return null; let a = +(m[3] || m[1] || 1), b = +(m[3] || m[2] || n); if (a > b) [a, b] = [b, a]; if (a < 1 || b > n) return null; for (let k = a; k <= b; k++) s.add(k); } return s; }
+function elegirPaginas(nombre, d) { return new Promise(fin => {
+  const n = d.paginas, V = (d.varias.length ? d.varias : [{titulo: '', desde: 1, hasta: n}]).map(v => ({titulo: v.titulo, p: new Set(Array.from({length: v.hasta - v.desde + 1}, (_, k) => v.desde + k)), si: true}));
+  let act = 0, ult = null, res = null; if (!d.varias.length) V[0].p.clear();
+  const D = document.createElement('dialog'); D.className = 'epag'; D.setAttribute('aria-labelledby', 'ep-t');
+  D.innerHTML = `<form method="dialog"><div class="ep-c"><h3 id="ep-t">${d.varias.length ? `Este PDF parece traer ${d.varias.length} aventuras` : '¿Qué páginas son la aventura?'}</h3><p>${d.varias.length ? 'Se hará un proyecto de cada una. Corrige el título o las páginas si hace falta.' : 'Pulsa la primera y, con Mayús, la última. O escribe el rango.'}</p></div>
+    <div class="ep-l"></div><div class="ep-g" role="group" aria-label="Páginas del PDF">${Array.from({length: n}, (_, k) => `<button type="button" data-p="${k + 1}"><img loading="lazy" alt="" src="/api/espera/${d.espera}/${k + 1}"><b>${k + 1}</b></button>`).join('')}</div>
+    <div class="pie"><small class="ep-e" role="status"></small><button type="button" data-x="no">Cancelar</button><button type="button" data-x="todo">Convertir el PDF entero</button><button type="button" class="pri" data-x="si"></button></div></form>`;
+  const L = D.querySelector('.ep-l'), G = D.querySelector('.ep-g'), E = D.querySelector('.ep-e'), SI = D.querySelector('[data-x=si]');
+  const lista = () => { L.innerHTML = V.map((v, i) => `<div class="ep-v" data-i="${i}"><input type="checkbox" ${v.si ? 'checked' : ''} aria-label="Convertir esta aventura" ${V.length < 2 ? 'hidden' : ''}><label>Título<input type="text" data-k="t" maxlength="90" value="${e(v.titulo)}" placeholder="Se lee del PDF"></label><label>Páginas<input type="text" data-k="p" inputmode="numeric" value="${aRango(v.p)}" placeholder="12-40"></label></div>`).join('') + `<button type="button" class="mudo" data-x="mas">${ico('plus')} Añadir otra aventura</button>`; pinta(); };
+  const pinta = () => {
+    L.querySelectorAll('.ep-v').forEach((x, i) => { x.classList.toggle('on', i === act); x.classList.toggle('no', !V[i].si); });
+    G.querySelectorAll('button').forEach(b => { const k = +b.dataset.p, suya = V[act].p.has(k), de = V.findIndex((v, i) => i !== act && v.si && v.p.has(k)); b.setAttribute('aria-pressed', suya); b.classList.toggle('otra', !suya && de >= 0); b.setAttribute('aria-label', `Página ${k}` + (!suya && de >= 0 ? `, de «${V[de].titulo || 'otra aventura'}»` : '')); });
+    const van = V.filter(v => v.si && v.p.size), mal = V.some(v => v.mal && v.si); SI.disabled = !van.length || mal; SI.textContent = van.length > 1 ? `Convertir ${van.length} aventuras` : 'Convertir esta aventura';
+    E.textContent = mal ? `Ese rango no vale: el PDF tiene ${n} páginas (ejemplo: 12-40, 45).` : !van.length ? 'Elige al menos una página.' : van.length === 1 ? pl(van[0].p.size, 'página elegida', 'páginas elegidas') : ''; E.classList.toggle('mal', mal); };
+  const ver = () => { const k = Math.min(...V[act].p); if (isFinite(k)) { const b = G.querySelector(`[data-p="${k}"]`); G.scrollTop = b.offsetTop - G.offsetTop - 8; } };
+  L.oninput = (ev) => { const i = +ev.target.closest('.ep-v').dataset.i, v = V[i]; if (ev.target.type === 'checkbox') v.si = ev.target.checked; else if (ev.target.dataset.k === 't') v.titulo = ev.target.value; else { const s = deRango(ev.target.value, n); v.mal = !s; ev.target.setAttribute('aria-invalid', !s); if (s) v.p = s; } pinta(); };
+  L.onchange = (ev) => { if (ev.target.dataset.k === 'p') ver(); };
+  L.addEventListener('focusin', (ev) => { const v = ev.target.closest('.ep-v'); if (v && +v.dataset.i !== act) { act = +v.dataset.i; ult = null; pinta(); ver(); } });
+  L.onclick = (ev) => { if (ev.target.closest('[data-x=mas]')) { V.push({titulo: '', p: new Set(), si: true}); act = V.length - 1; ult = null; lista(); L.querySelector('.ep-v:last-of-type [data-k=t]').focus(); } };
+  G.onclick = (ev) => { const b = ev.target.closest('button'); if (!b) return; const k = +b.dataset.p, v = V[act];
+    if (ev.shiftKey && ult) for (let i = Math.min(k, ult); i <= Math.max(k, ult); i++) v.p.add(i); else v.p.has(k) ? v.p.delete(k) : v.p.add(k);
+    ult = k; v.mal = false; const c = L.querySelector(`[data-i="${act}"] [data-k=p]`); c.value = aRango(v.p); c.removeAttribute('aria-invalid'); pinta(); };
+  G.onkeydown = (ev) => { const m = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -0.1, ArrowDown: 0.1}[ev.key], b = ev.target.closest('button'); if (!m || !b) return; ev.preventDefault();
+    const fila = getComputedStyle(G).gridTemplateColumns.split(' ').length, x = G.querySelector(`[data-p="${+b.dataset.p + (Math.abs(m) < 1 ? Math.sign(m) * fila : m)}"]`); if (x) x.focus(); };
+  D.querySelector('form').onsubmit = (ev) => ev.preventDefault();
+  D.querySelector('.pie').onclick = async (ev) => { const b = ev.target.closest('button'), x = b?.dataset.x; if (!x) return; if (x === 'no') return D.close();
+    const r = await ocupado(b, 'Preparando…', () => partir(d.espera, x === 'todo' ? [] : V.filter(v => v.si && v.p.size).map(v => ({titulo: v.titulo.trim(), paginas: aRango(v.p)}))));
+    if (!r) return; if (r.error) { E.textContent = r.error; E.classList.add('mal'); return; } res = r; D.close(); };
+  D.onclose = () => { D.remove(); if (!res) post('/api/partir/' + d.espera, JSON.stringify({cancelar: true}), 'application/json'); fin(res); };
+  document.body.appendChild(D); lista(); D.showModal(); ver();
+}); }
 // ---------- trabajos en marcha (sobreviven a recargar la página)
 const VISTOS = new Set(), TITULO0 = document.title; let sondeo = null;
 async function trabajos() {
@@ -310,10 +356,10 @@ _HTML = f"""
 <div class="cab"><h1>Proyectos</h1><button id="b-papelera" class="mudo" hidden>{_ico('trash-2')} </button><label class="busq">{_ico('search')}<input id="busca" type="search" placeholder="Buscar proyecto" aria-label="Buscar proyecto"></label>
 <select id="filtro" aria-label="Filtrar"><option value="">Todos</option><option value="pend">Por construir</option><option value="ok">Construidos y al día</option></select>
 <select id="orden" aria-label="Ordenar"><option value="fecha">Últimos cambios</option><option value="titulo">Por título</option><option value="fichas">Más fichas</option></select></div>
-<div id="zona"><div class="ll"><b>Suelta aquí el PDF de una aventura</b><small>O varios a la vez, en cualquier parte de la página. También vale el .zip con la copia de un proyecto.</small></div>
+<div id="zona"><div class="ll"><b>Suelta aquí el PDF de una aventura</b><small>O varios a la vez, en cualquier parte de la página. Si trae varias aventuras, podrás separarlas. También vale el .zip con la copia de un proyecto.</small></div>
 <div class="opc"><label>Convertir de y a <select id="juego"><option value="aventuras">Aventuras a Aventuras</option><option value="cronicas">Crónicas a Crónicas</option><option value="aventuras>cronicas">Aventuras a Crónicas</option><option value="aventuras>ambos">Aventuras a los dos</option><option value="cronicas>aventuras">Crónicas a Aventuras</option><option value="cronicas>ambos">Crónicas a los dos</option></select></label>
 <label>Leer texto escaneado (OCR) <select id="ocr"><option value="auto">Solo si hace falta</option><option value="siempre">Siempre</option><option value="nunca">Nunca</option></select></label>
-<label class="l"><input type="checkbox" id="sinimg"> Sin imágenes</label></div>
+<label class="l"><input type="checkbox" id="sinimg"> Sin imágenes</label><label class="l" title="Para sacar una aventura de un manual o de un recopilatorio"><input type="checkbox" id="elegirpag"> Elegir páginas</label></div>
 <button class="pri" id="elegir">{_ico('plus')} Elegir PDF</button><input type="file" id="fich" accept="application/pdf,.zip" multiple hidden></div>
 <div id="atrasadas"></div><div id="proy"></div>
 <div id="lote" hidden><b id="lote-n"></b><button class="pri" id="lote-con">{_ico('hammer')} Construir</button><button id="lote-ins">{_ico('hard-drive-download')} Instalar</button><button class="mal" id="lote-bor">{_ico('trash-2')} Papelera</button><button class="mudo" id="lote-todas">Elegir todas</button><button class="mudo" id="lote-no">Cancelar</button></div>

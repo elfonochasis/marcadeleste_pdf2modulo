@@ -737,6 +737,12 @@ def generar(carpeta, servidor_id=None):
     pr = asegurar_galeria(carpeta, pr)
     from .extraer import registros_con_mayuscula
     registros_con_mayuscula(pr)
+    from .imagenes import reescalar
+    for im in pr.get("imagenes") or []:
+        try:
+            reescalar(os.path.join(carpeta, "assets"), im)
+        except Exception:  # noqa: BLE001  (una imagen dañada no impide abrir el editor)
+            pass
     try:
         from .sistema import cargar_referencia
         from .cronicas import resumen_bestiarios

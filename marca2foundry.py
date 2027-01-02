@@ -23,7 +23,7 @@ import argparse, glob, os, re, sys, time, webbrowser
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, RAIZ)
-VERSION = "2.21.0"
+VERSION = "2.21.1"
 
 
 def _ref():

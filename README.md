@@ -13,7 +13,7 @@ El módulo trae estos compendios:
 
 | Compendio | Contenido |
 |---|---|
-| **Aventura (importar todo)** | Un documento *Aventura*: un clic en «Importar» y lo crea todo en el mundo, con carpetas. |
+| **Aventura (importar todo)** | Un documento *Aventura*: un clic en «Importar» y lo crea todo en el mundo, con carpetas. Los enlaces del diario llevan a las fichas, objetos, tablas y mapas importados. |
 | **Diarios** | El texto del módulo, una página por capítulo, con el texto para leer en voz alta destacado, las tablas, las ilustraciones y enlaces a los PNJ, criaturas, objetos, tablas y mapas. Un segundo diario reúne las ilustraciones y mapas para enseñarlos a los jugadores. |
 | **PNJ y criaturas** | Una ficha `npc` del sistema por cada bloque de estadísticas (CA, DG, PG, BA, movimiento, ataques con su daño y sus efectos añadidos (veneno, parálisis…), salvaciones según clase y nivel, moral, tesoro, alineamiento, PX). Los PNJ llevan su equipo, sus características y sus conjuros enlazados al compendio del sistema. |
 | **Objetos** | Armas y armaduras mágicas (`espada larga +2` → copia de la *Espada larga* del sistema con +2), objetos mágicos del compendio del sistema (*Bastón de Luz*, *Anillo de Protección +1*…) y pociones, pergaminos, varitas… que se citan en el texto. |
@@ -211,7 +211,7 @@ primera vez hay que abrirlo con clic derecho → **Abrir**, porque no está firm
 El flujo **Ejecutables** (pestaña *Actions*) compila las versiones de Windows y macOS. Se lanza a mano o al subir una etiqueta, y entonces las publica en *Releases*:
 
 ```bash
-git tag v2.21.0 && git push origin v2.21.0
+git tag v2.21.1 && git push origin v2.21.1
 ```
 
 ### Ejecutar sin compilar

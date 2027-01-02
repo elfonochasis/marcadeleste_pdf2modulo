@@ -6,7 +6,8 @@ from .fichas import gsave, SK, norm
 
 SYS = "marca-del-este"
 GI = "systems/marca-del-este/icons/gi"
-STATS = {"systemId": SYS, "systemVersion": "0.15.0", "coreVersion": "13.341"}      # formato de la 13: la 14 lo migra al abrirlo, y ya lleva dentro lo que la 14 cambia
+SISTEMA_MINIMO = "0.15.175"           # el primero con todo lo que usan las fichas (efectos añadidos de los ataques)
+STATS = {"systemId": SYS, "systemVersion": SISTEMA_MINIMO, "coreVersion": "13.341"}      # formato de la 13: la 14 lo migra al abrirlo, y ya lleva dentro lo que la 14 cambia
 COMPAT = {"minimum": "13", "verified": "14"}
 NIVEL0 = "defaultLevel0000"           # el nivel que Foundry 14 da a una escena de una sola planta
 PERMISO = {"oculto": 0, "limitado": 1, "visible": 2}
@@ -457,7 +458,8 @@ class Modulo:
         self.a_su_carpeta()
         _id = mkid(self.id, "aventura")
         def limpiar(d):
-            d = copy.deepcopy(d); d.pop("_key", None)
+            # al importarla, todo entra en el mundo con su mismo id: los enlaces llevan a lo importado y no a la copia del compendio
+            d = json.loads(al_mundo(json.dumps(d, ensure_ascii=False), self.id)); d.pop("_key", None)
             for k in ("items", "pages", "results", "notes", "tokens", "walls", "lights", "levels"):
                 for e in d.get(k, []) or []:
                     e.pop("_key", None)
@@ -508,7 +510,7 @@ class Modulo:
         manifest = {"id": self.id, "title": self.pr["titulo"], "description": f"<p>Compendio generado automáticamente a partir del PDF «{esc(os.path.basename(self.pr.get('fuente', '')))}» para el sistema La Marca del Este.</p>",
                     "version": self.pr.get("version", "1.0.0"), "authors": [{"name": autor or "marca2foundry"}],
                     "compatibility": COMPAT,
-                    "relationships": {"systems": [{"id": SYS, "type": "system", "compatibility": {"minimum": "0.15.0"}}]},
+                    "relationships": {"systems": [{"id": SYS, "type": "system", "compatibility": {"minimum": SISTEMA_MINIMO}}]},
                     "packs": packs, "packFolders": [{"name": self.pr["titulo"], "sorting": "m", "color": "#8a2a22", "packs": usados}],
                     "flags": {"marca2foundry": {"juego": self.juego, "codex": (self.pr.get("codex") or {}).get("slug")}}}
         if self.pr.get("_descripcion_html"):
@@ -520,6 +522,11 @@ class Modulo:
         with open(os.path.join(destino, "module.json"), "w", encoding="utf-8") as f:
             json.dump(manifest, f, ensure_ascii=False, indent=2)
         return manifest
+
+
+def al_mundo(texto, mid):
+    """Enlaces a los compendios del módulo → enlaces a los mismos documentos dentro del mundo."""
+    return re.sub(rf"Compendium\.{re.escape(mid)}\.[\w-]+\.((?:Actor|Item|JournalEntry|Scene|RollTable|Adventure))\.", r"\1.", texto)
 
 
 def guion(destino):

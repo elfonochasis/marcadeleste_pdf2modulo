@@ -16,27 +16,36 @@ function irAlApartado(nota, clave, titulo, intentos = 20) {
   el.scrollIntoView({block: "start"});
   el.animate?.([{backgroundColor: "rgba(255, 200, 40, .55)"}, {backgroundColor: "transparent"}], 1600);
 }
-Hooks.on("activateNote", nota => {
+// con varias aventuras instaladas, este archivo se carga una vez por cada una: los pines los atiende solo el primero
+const yaHay = globalThis.marca2foundryPines; globalThis.marca2foundryPines = true;
+if (!yaHay) Hooks.on("activateNote", nota => {
   const doc = nota.document ?? nota, de = doc.flags?.marca2foundry;
   if (de?.apartado && doc.pageId) setTimeout(() => irAlApartado(doc, de.clave ?? "", de.apartado), 50);
 });
 
 // ---------- 2. escenas importadas sueltas
 const esNuestra = escena => String(escena._stats?.compendiumSource ?? "").startsWith(`Compendium.${ID}.escenas.`);
+// Trae un documento del compendio con las carpetas en las que está: Foundry conserva el id de la carpeta, pero no la crea.
+async function traer(coleccion, compendio, id) {
+  const pack = game.packs.get(`${ID}.${compendio}`), faltan = [];
+  for (let c = pack.folders.get(pack.index.get(id)?.folder); c && !game.folders.has(c.id); c = pack.folders.get(c._source.folder)) faltan.unshift(c.toObject());
+  if (faltan.length) await Folder.implementation.createDocuments(faltan, {keepId: true});
+  return coleccion.importFromCompendium(pack, id, {}, {keepId: true});
+}
 async function enlazar(escena, importar) {
   const notas = [], fichas = [];
   for (const n of escena.notes) {
     if (!n.entryId || game.journal.has(n.entryId)) continue;
     const uuid = `Compendium.${ID}.diarios.JournalEntry.${n.entryId}`;
     let d = game.journal.find(j => j._stats?.compendiumSource === uuid);
-    if (!d && importar) d = await game.journal.importFromCompendium(game.packs.get(`${ID}.diarios`), n.entryId, {}, {keepId: true});
+    if (!d && importar) d = await traer(game.journal, "diarios", n.entryId);
     if (d && d.id !== n.entryId) notas.push({_id: n.id, entryId: d.id});
   }
   for (const t of escena.tokens) {
     if (!t.actorId || game.actors.has(t.actorId)) continue;
     const uuid = `Compendium.${ID}.actores.Actor.${t.actorId}`;
     let a = game.actors.find(x => x._stats?.compendiumSource === uuid);
-    if (!a && importar) a = await game.actors.importFromCompendium(game.packs.get(`${ID}.actores`), t.actorId, {}, {keepId: true});
+    if (!a && importar) a = await traer(game.actors, "actores", t.actorId);
     if (a && a.id !== t.actorId) fichas.push({_id: t.id, actorId: a.id});
   }
   if (notas.length) await escena.updateEmbeddedDocuments("Note", notas);

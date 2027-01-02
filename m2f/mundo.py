@@ -6,9 +6,8 @@ a ser documentos del mundo, con los enlaces y las rutas de imágenes cambiados."
 import glob, json, os, re, shutil, threading, time
 from html import escape as esc
 
-from .foundry import COMPAT, STATS, SYS, nombre_zip
+from .foundry import COMPAT, SISTEMA_MINIMO, STATS, SYS, al_mundo, nombre_zip
 
-SISTEMA_MINIMO = "0.15.175"      # el primero con todo lo que usan las fichas (efectos añadidos de los ataques)
 COLECCION = {"actores": "actors", "objetos": "items", "diarios": "journal", "escenas": "scenes", "tablas": "tables"}
 
 
@@ -163,8 +162,7 @@ LA PRIMERA VEZ: Foundry 14 avisa de que va a migrar el mundo; acepta. Se entra c
 
 def _cambiar(texto, mid, wid):
     texto = texto.replace(f"modules/{mid}/", f"worlds/{wid}/")
-    # enlaces a los compendios del módulo → documentos del mundo
-    return re.sub(rf"Compendium\.{re.escape(mid)}\.[\w-]+\.((?:Actor|Item|JournalEntry|Scene|RollTable|Adventure))\.", r"\1.", texto)
+    return al_mundo(texto, mid)
 
 
 def crear(modulo, manifest, pr, ref=None, progreso=print, compilar_datos=True, zip_final=True, raiz=None):
@@ -210,7 +208,7 @@ def crear(modulo, manifest, pr, ref=None, progreso=print, compilar_datos=True, z
     s = (ref or {}).get("sistema") or {}
     fondo = f"worlds/{wid}/assets/portada.webp" if os.path.exists(os.path.join(destino, "assets", "portada.webp")) else None
     mundo = {"id": wid, "title": pr["titulo"], "description": html_descripcion(descripcion(pr), pr) or manifest.get("description", ""),
-             "system": SYS, "systemVersion": s.get("version") or "0.15.0", "coreVersion": STATS["coreVersion"],
+             "system": SYS, "systemVersion": s.get("version") or SISTEMA_MINIMO, "coreVersion": STATS["coreVersion"],
              "compatibility": COMPAT, "authors": manifest.get("authors", []),
              "background": fondo, "joinTheme": "default", "nextSession": None, "resetKeys": False, "safeMode": False, "version": manifest.get("version", "1.0.0"),
              "flags": {"marca2foundry": {"juego": (manifest.get("flags") or {}).get("marca2foundry", {}).get("juego"), "modulo": mid,

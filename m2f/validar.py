@@ -79,7 +79,7 @@ def validar(pr, carpeta):
     # tablas
     for t in pr["tablas"]:
         t.setdefault("incluir", True)
-        t["nombre"] = str(t.get("nombre") or "Tabla")[:120]
+        t["nombre"] = re.sub(r"\s*:?\s*⟦[^⟧]*⟧", "", str(t.get("nombre") or "")).strip()[:120] or "Tabla"
         if not DADO.match(str(t.get("dado", ""))):
             av(f"tabla «{t['nombre']}»: dado «{t.get('dado')}» no válido; se usa 1d6"); t["dado"] = "1d6"
         filas = []
@@ -94,6 +94,8 @@ def validar(pr, carpeta):
             av(f"tabla «{t['nombre']}» sin filas: se omite"); t["incluir"] = False
         t["filas"] = filas
         m = re.match(r"(\d*)d(\d+)", t["dado"])
+        if m and filas and t["incluir"] and len(filas) <= 2 and sum(f["rango"][1] - f["rango"][0] + 1 for f in filas) < 0.5 * (int(m.group(1) or 1) * (int(m.group(2)) - 1) + 1):
+            av(f"tabla «{t['nombre']}»: solo tiene {len(filas)} de los resultados de {t['dado']}; no es una tabla para tirar y se omite (en el diario sigue)"); t["incluir"] = False
         if m and filas:
             maxi = int(m.group(1) or 1) * int(m.group(2))
             if filas[-1]["rango"][1] > maxi:

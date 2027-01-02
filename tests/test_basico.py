@@ -1475,6 +1475,20 @@ class Foundry14(unittest.TestCase):
                 z = construir.construir(t, crear=crear, biblioteca=False, progreso=lambda *a, **k: None)[1]; self.assertEqual(os.path.basename(z), sale)
             self.assertEqual(zipfile.ZipFile(z).namelist(), ["prueba-modulo.zip", "prueba-mundo.zip"])
 
+    def test_enlaces_de_la_aventura_y_minimo(self):
+        from m2f import mundo
+        M = self.modulo(); M.tabla({"nombre": "Encuentros", "dado": "1d1", "filas": [{"rango": [1, 1], "texto": "orco", "enlace": f"Compendium.{M.id}.actores.Actor.abcdefghijklmnop"}]}, lambda t: (None, None))
+        M.aventura(None, "x"); e = lambda d: d["results"][0]["documentUuid"]  # noqa: E731
+        self.assertEqual(e(M.docs["aventura"][0]["tables"][0]), "Actor.abcdefghijklmnop"); self.assertTrue(e(M.docs["tablas"][0]).startswith("Compendium."))      # el compendio sigue enlazando consigo mismo
+        with tempfile.TemporaryDirectory() as t:
+            self.assertEqual(M.escribir(os.path.join(t, "m"), None)["relationships"]["systems"][0]["compatibility"]["minimum"], mundo.SISTEMA_MINIMO)
+
+    def test_tablas_que_no_son_para_tirar(self):
+        f = lambda *r: [{"rango": list(x), "texto": "a"} for x in r]  # noqa: E731
+        pr = {"titulo": "x", "id_modulo": "x", "actores": [], "objetos": [], "imagenes": [], "diario": [], "tablas": [{"nombre": "Tabla de combate", "dado": "1d10", "filas": f((9, 9), (10, 10))},
+              {"nombre": "Cara o cruz", "dado": "1d2", "filas": f((1, 1), (2, 2))}, {"nombre": "Encuentros: ⟦tabla:4⟧", "dado": "1d6", "filas": f((1, 1), (2, 2), (3, 3))}]}
+        validar.validar(pr, "."); self.assertEqual([(t["nombre"], t["incluir"]) for t in pr["tablas"]], [("Tabla de combate", False), ("Cara o cruz", True), ("Encuentros", True)])
+
     def test_escala_de_mapas(self):
         from PIL import Image, ImageDraw
         from m2f.imagenes import datos_cuadricula, reescalar, SIN_CUADRICULA

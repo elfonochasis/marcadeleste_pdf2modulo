@@ -8,7 +8,7 @@ import glob, json, os, re, shutil, time
 from html import escape as esc
 
 from .almacen import DatoInvalido
-from .foundry import COMPAT, mkid, STATS, SYS
+from .foundry import COMPAT, mkid, SISTEMA_MINIMO, STATS, SYS
 
 CARPETA = os.path.join(os.path.expanduser("~"), ".marca2foundry", "biblioteca")
 AJUSTES = os.path.join(os.path.expanduser("~"), ".marca2foundry", "ajustes.json")
@@ -144,7 +144,7 @@ def _escribir(base, juego, ind):
                 "description": f"<p>Todas las aventuras convertidas con marca2foundry, cada una en su carpeta de cada compendio "
                                f"(o completa desde el compendio «Aventuras»).</p><ul>{lista}</ul>",
                 "version": ind["version"], "authors": [{"name": "marca2foundry"}], "compatibility": COMPAT,
-                "relationships": {"systems": [{"id": SYS, "type": "system", "compatibility": {"minimum": "0.15.0"}}]},
+                "relationships": {"systems": [{"id": SYS, "type": "system", "compatibility": {"minimum": SISTEMA_MINIMO}}]},
                 "packs": packs, "packFolders": [{"name": TITULO.get(juego, TITULO["aventuras"]), "sorting": "m", "color": "#8a2a22", "packs": usados}],
                 "flags": {"marca2foundry": {"juego": juego, "biblioteca": True}}}
     portadas = [a["portada"] for a in ind["aventuras"].values() if a.get("portada")]

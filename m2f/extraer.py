@@ -171,6 +171,8 @@ def extraer(ruta_pdf, salida, juego="aventuras", ocr="auto", imagenes_on=True, r
             m_ = re.match(r"(?i)(rumor|encuentro|suceso|evento|clima|tesoro|objeto|complicaci|reacci|criatura|monstruo|nombre)", col)
             if m_ and norm(m_.group(1)) not in norm(t["nombre"]) and len(col) < 40 and not re.match(r"(?i)tabla\b", t["nombre"]):
                 t["nombre"] = f"{col[:1].upper()}{col[1:]}: {t['nombre']}"
+        for t in tablas_out:
+            t["nombre"] = re.sub(r"(?i)\s*:?\s*⟦[^⟧]*⟧", "", t["nombre"]).strip() or "Tabla"
         # nombres repetidos → numerados
         vistos_t = collections.Counter(t["nombre"] for t in tablas_out)
         n_t = collections.Counter()
